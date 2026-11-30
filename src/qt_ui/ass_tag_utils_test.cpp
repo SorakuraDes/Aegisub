@@ -5,6 +5,7 @@
 #include "../ass_style.h"
 
 #include <cstdlib>
+#include <cmath>
 #include <iostream>
 #include <limits>
 
@@ -129,4 +130,154 @@ int main() {
     check(defaultAnchorPos(line, &style, 641, 481) == std::pair<double,double>{4.5, 6}, "moving line uses its start anchor");
     line.Text = R"({\move(4.5,6,7,8)\pos(10,20)}text)";
     check(defaultAnchorPos(line, &style, 641, 481) == std::pair<double,double>{10, 20}, "explicit pos has wx anchor precedence");
+
+    // --- Stage 22: Rotate XY -------------------------------------------------
+    RotationXYZ rotation;
+    check(parseRotationXY(R"({\frx10\fry-20\frz30})", nullptr, &rotation)
+          && rotation.x == 10 && rotation.y == -20 && rotation.z == 30,
+          "rotation xy reads frx/fry/frz");
+    check(parseRotationXY(R"({\frx10\t(\fry20\frx90)})", &style, &rotation)
+          && rotation.x == 10 && rotation.y == 0 && rotation.z == 29.5,
+          "rotation xy ignores transforms and falls back to the style angle");
+    check(!parseRotationXY(R"({\frxy\frx})", nullptr, &rotation)
+          && rotation.x == 0 && rotation.y == 0 && rotation.z == 0,
+          "rotation xy ignores malformed tags");
+    check(setRotationXYTags(R"({\frx10\fry20\fry30\frz40\i1})" + chinese, 190.5, -190.25)
+          == R"({\frx-169.5\fry169.8\frz40\i1})" + chinese,
+          "rotation xy normalizes, formats and deduplicates tags without touching frz");
+    check(setRotationXYTags(R"({\t(0,20,\frx9)}text)", 30, -30)
+          == R"({\frx30\fry-30\t(0,20,\frx9)}text)",
+          "rotation xy inserts missing tags before a transform block");
+    check(setRotationXYTags(chinese, 720, -900) == R"({\frx0\fry-180})" + chinese,
+          "rotation xy wraps full turns");
+    check(setRotationXYTags(chinese, std::numeric_limits<double>::quiet_NaN(), 0) == chinese,
+          "rotation xy rejects nonfinite values");
+
+    double fax = 9, fay = 9;
+    check(parseShear(R"({\fax0.5\fay-0.25\t(\fax2)})", &fax, &fay) && fax == 0.5 && fay == -0.25,
+          "shear reads top-level fax/fay only");
+    check(!parseShear(chinese, &fax, &fay) && fax == 0 && fay == 0, "shear defaults to zero");
+
+    // --- Stage 22: vector clips ---------------------------------------------
+    VectorClipPath clip;
+    check(parseVectorClip(R"({\iclip(2,m 0 0 l 100 0 100 100 0 100)}shape)", &clip) && clip.found
+          && clip.inverse && clip.scale == 2 && clip.curves.size() == 4,
+          "parse scaled inverse vector clip");
+    check(clip.curves[0].type == VectorClipType::Point && clip.curves[0].p1.x == 0
+          && clip.curves[1].type == VectorClipType::Line && clip.curves[1].p2.x == 50
+          && clip.curves[3].endPoint().y == 50,
+          "vector clip coordinates are scaled into script space");
+    check(!parseVectorClip(R"({\clip(1,2,3,4)}text)", &clip) && clip.curves.size() == 4,
+          "rectangular clips are not parsed as vectors");
+    check(setVectorClip(R"({\clip(1,2,3,4)}text)", clip)
+          == R"({\iclip(2,m 0 0 l 100 0 100 100 0 100 )\clip(1,2,3,4)}text)",
+          "vector clip serialization keeps rectangular clips and uses spline encoding");
+    check(removeVectorClip(R"({\clip(1,2,3,4)\clip(m 0 0 l 1 1)\iclip(2,m 0 0)}t)")
+          == R"({\clip(1,2,3,4)}t)",
+          "removing vector clips leaves rectangular clips untouched");
+    const std::string bezier = R"({\clip(m 0 0 b 10 0 20 10 20 20 )}x)";
+    VectorClipPath bezierPath;
+    check(parseVectorClip(bezier, &bezierPath) && bezierPath.curves.size() == 2
+          && bezierPath.curves[1].type == VectorClipType::Bicubic
+          && bezierPath.curves[1].p3.y == 10,
+          "parse cubic bezier segments");
+    check(setVectorClip(bezier, bezierPath) == bezier, "bezier serialization is stable");
+
+    VectorClipPath square;
+    check(parseVectorClip(R"({\clip(m 0 0 l 10 0 10 10 0 10)})", &square) && square.curves.size() == 4,
+          "parse closed square");
+    moveVectorClipPoint(square, 1, 1, Vec2{7, -3});
+    check(square.curves[1].p2.x == 7 && square.curves[1].p2.y == -3 && square.curves[2].p1.x == 7,
+          "moving a line endpoint moves the next segment start");
+    size_t closestCurve = 99;
+    double closestT = -1;
+    Vec2 closestPoint;
+    closestVectorClipPoint(square, Vec2{0, 5}, &closestCurve, &closestT, &closestPoint);
+    check(closestCurve == square.curves.size() && closestPoint.y > 4.9 && closestPoint.y < 5.1,
+          "closest point detects the implicit closing segment");
+    check(insertVectorClipPoint(square, Vec2{3.5, -1.5}) && square.curves.size() == 5
+          && square.curves[1].p2.x == 3.5 && square.curves[1].p2.y == -1.5
+          && square.curves[2].p1.y == -1.5,
+          "inserting a node splits the closest line");
+    check(deleteVectorClipPoint(square, 2, 1) && square.curves.size() == 4
+          && square.curves[2].p1.y == -1.5,
+          "deleting a line node merges its neighbours");
+    check(convertVectorClipCurve(square, 1) && square.curves[1].type == VectorClipType::Bicubic
+          && square.curves[1].p4.x == square.curves[1].endPoint().x,
+          "convert a line to a bicubic curve");
+    check(convertVectorClipCurve(square, 1) && square.curves[1].type == VectorClipType::Line,
+          "convert a bicubic curve back to a line");
+
+    // --- Stage 22: perspective ----------------------------------------------
+    Vec2 quad[4];
+    PerspectiveContext context;
+    context.bboxMin = {0, 0};
+    context.bboxMax = {100, 20};
+    context.align = 7;
+    PerspectiveParams flat;
+    flat.pos = {10, 20};
+    flat.org = flat.pos;
+    check(perspectiveTextToQuad(flat, context, quad) && quad[0].x == 10 && quad[0].y == 20
+          && quad[2].x == 110 && quad[2].y == 40,
+          "untransformed text projects to its bounding box");
+    const Vec2 rect[4] = {{10, 20}, {110, 20}, {110, 40}, {10, 40}};
+    PerspectiveSolution solved = perspectiveQuadToParams(rect, context);
+    check(solved.valid && std::abs(solved.params.pos.x - 10) < 1e-9
+          && std::abs(solved.params.pos.y - 20) < 1e-9
+          && std::abs(solved.params.fscx - 100) < 1e-9 && std::abs(solved.params.fscy - 100) < 1e-9
+          && std::abs(solved.params.rotation.x) < 1e-9 && std::abs(solved.params.fax) < 1e-9,
+          "an axis-aligned quad solves to an identity transform");
+    bool rewrite = false;
+    const std::string tagged = setPerspectiveTags(chinese + R"({\i1\fad(0,30)}x)", solved.params, context, &rewrite);
+    check(rewrite && tagged == R"({\pos(10,20)\org(60,30)})" + chinese + R"({\i1\fad(0,30)}x)",
+          "perspective writes only pos/org for an identity transform and keeps other tags");
+
+    PerspectiveParams tilted;
+    tilted.rotation = {30, -20, 10};
+    tilted.fscx = 140;
+    tilted.fscy = 80;
+    tilted.fax = 0.2;
+    tilted.fay = -0.1;
+    tilted.pos = {320, 240};
+    tilted.org = {300, 200};
+    tilted.hasOrg = true;
+    check(perspectiveTextToQuad(tilted, context, quad), "rotated text projects");
+    bool finite = true;
+    for (const auto& point : quad)
+        finite = finite && std::isfinite(point.x) && std::isfinite(point.y);
+    check(finite, "projected quad stays finite");
+    const PerspectiveSolution roundTrip = perspectiveQuadToParams(quad, context);
+    Vec2 again[4];
+    check(roundTrip.valid && perspectiveTextToQuad(roundTrip.params, context, again),
+          "inverse perspective solves a rotated quad");
+    double error = 0;
+    for (int i = 0; i < 4; ++i)
+        error = std::max({error, std::abs(again[i].x - quad[i].x), std::abs(again[i].y - quad[i].y)});
+    check(error < 1e-6, "text -> quad -> text round trip preserves the quad");
+
+    const Vec2 collinear[4] = {{0, 0}, {10, 0}, {20, 0}, {30, 0}};
+    check(!perspectiveQuadToParams(collinear, context).valid, "collinear quads are rejected");
+    const Vec2 selfIntersecting[4] = {{0, 0}, {100, 100}, {100, 0}, {0, 100}};
+    const PerspectiveSolution crossed = perspectiveQuadToParams(selfIntersecting, context);
+    bool crossedFinite = true;
+    for (const double value : {crossed.params.fax, crossed.params.fscx, crossed.params.fscy,
+                               crossed.params.rotation.x, crossed.params.rotation.y,
+                               crossed.params.rotation.z, crossed.params.pos.x, crossed.params.pos.y})
+        crossedFinite = crossedFinite && std::isfinite(value);
+    check(!crossed.valid || crossedFinite, "self-intersecting quads never produce NaN or inf");
+
+    Vec2 uv, mapped;
+    check(quadToUV(rect, Vec2{10, 20}, &uv) && std::abs(uv.x) < 1e-9 && std::abs(uv.y) < 1e-9,
+          "quad coordinates map to the unit square");
+    check(quadToUV(rect, Vec2{110, 40}, &uv) && std::abs(uv.x - 1) < 1e-9 && std::abs(uv.y - 1) < 1e-9,
+          "quad far corner maps to (1,1)");
+    check(quadFromUV(rect, Vec2{0.5, 0.5}, &mapped) && std::abs(mapped.x - 60) < 1e-9
+          && std::abs(mapped.y - 30) < 1e-9,
+          "quad midpoint round trips through UV space");
+    check(!quadToUV(collinear, Vec2{5, 0}, &uv) && !quadFromUV(collinear, Vec2{0.5, 0.5}, &mapped),
+          "degenerate quads reject UV mapping instead of dividing by zero");
+
+    check(lineAlignment(R"({\an7}x)", &style) == 7 && lineAlignment(chinese, &style) == 9
+          && lineAlignment(R"({\a5}x)", nullptr) == 7,
+          "line alignment honours an/a overrides and style fallbacks");
 }

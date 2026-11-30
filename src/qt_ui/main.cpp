@@ -106,6 +106,7 @@ int runStage19AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage19BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage20IntegrationTest(QQmlApplicationEngine &engine);
 int runStage21IntegrationTest(QQmlApplicationEngine &engine);
+int runStage22IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -131,6 +132,7 @@ int main(int argc, char *argv[]) {
     bool stage19BTest = false;
     bool stage20Test = false;
     bool stage21Test = false;
+    bool stage22Test = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -148,6 +150,7 @@ int main(int argc, char *argv[]) {
         stage19BTest |= QByteArray(argv[i]) == "--stage19b";
         stage20Test |= QByteArray(argv[i]) == "--stage20";
         stage21Test |= QByteArray(argv[i]) == "--stage21";
+        stage22Test |= QByteArray(argv[i]) == "--stage22";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -296,6 +299,11 @@ int main(int argc, char *argv[]) {
     qmlRegisterType<VisualOverlayItem>("Aegisub", 1, 0, "VisualOverlay");
     qmlRegisterType<AudioWaveformItem>("Aegisub", 1, 0, "AudioWaveform");
     qmlRegisterType<AssSyntaxHighlighter>("Aegisub", 1, 0, "AssSyntaxHighlighter");
+    // Stage 22: expose the visual tool enum values to QML. The instance itself
+    // stays the visualToolsVM context property.
+    qmlRegisterUncreatableType<VisualToolsViewModel>(
+        "Aegisub", 1, 0, "VisualToolsViewModel",
+        QStringLiteral("Use the visualToolsVM context property"));
 
     QQmlApplicationEngine engine;
     i18n.setQmlEngine(&engine);
@@ -418,6 +426,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage22Test) return runStage22IntegrationTest(engine);
     if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);
     if (stage19BTest) return runStage19BIntegrationTest(engine);

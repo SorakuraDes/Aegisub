@@ -220,6 +220,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage19b_integration_test.cpp',
         'stage20_integration_test.cpp',
         'stage21_integration_test.cpp',
+        'stage22_integration_test.cpp',
     ), qt6_resources,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -296,6 +297,12 @@ test('qt-stage21-editbox', stage15_integration_test,
     args: ['--stage21'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 240,
+)
+
+test('qt-stage22-visual-tools', stage15_integration_test,
+    args: ['--stage22'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 300,
 )
 
 ass_tag_utils_test = executable('qt-ass-tag-utils-test',

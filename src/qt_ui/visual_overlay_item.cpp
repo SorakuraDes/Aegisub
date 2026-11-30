@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <array>
@@ -228,6 +229,130 @@ void drawLabel(QPainter *painter, const QRectF &video, QPointF point, const QStr
     painter->drawRoundedRect(label, 3, 3);
     painter->setPen(color);
     painter->drawText(label, Qt::AlignCenter, text);
+}
+
+/// The wx tools draw their 3D grid through OpenGL.Wrapper's transform stack
+/// (translate, video/script scale, rotate X/Y/Z, scale, shear, perspective
+/// divide). The video/script scale cancels once the result is mapped back to
+/// script coordinates, so this reproduces the projection in script space.
+struct GridProjection {
+    QPointF origin{};
+    double zScale = 1;
+    double fax = 0, fay = 0;
+    double fscx = 100, fscy = 100;
+    double frx = 0, fry = 0, frz = 0;
+    double extraScale = 1;
+    QPointF offset{};
+
+    bool project(double gx, double gy, double gz, QPointF *out) const;
+};
+
+bool GridProjection::project(double gx, double gy, double gz, QPointF *out) const {
+    double x = (gx + offset.x()) * extraScale;
+    double y = (gy + offset.y()) * extraScale;
+    double z = gz;
+    // Shear then scale, matching SetShear -> SetScale(fsc) in object space.
+    const double shearedX = x + y * fax;
+    const double shearedY = x * fay + y;
+    x = shearedX * fscx / 100;
+    y = shearedY * fscy / 100;
+    // Rotate Z, X and Y in the order the GL wrapper applies them.
+    const double rz = -frz * radians_per_degree;
+    double rotatedX = x * std::cos(rz) - y * std::sin(rz);
+    double rotatedY = x * std::sin(rz) + y * std::cos(rz);
+    const double rx = -frx * radians_per_degree;
+    const double afterX = rotatedY * std::cos(rx) - z * std::sin(rx);
+    const double afterXz = rotatedY * std::sin(rx) + z * std::cos(rx);
+    const double ry = fry * radians_per_degree;
+    const double afterYx = rotatedX * std::cos(ry) - afterXz * std::sin(ry);
+    const double afterYz = rotatedX * std::sin(ry) + afterXz * std::cos(ry);
+    const double depth = afterYz * 8.0 / (zScale > 0 ? zScale : 1);
+    const double denominator = 2500.0 + depth;
+    if (!std::isfinite(denominator) || denominator <= 1)
+        return false;
+    const double factor = 2500.0 / denominator;
+    if (!std::isfinite(factor))
+        return false;
+    *out = origin + QPointF(afterYx * factor, afterX * factor);
+    return finite(*out);
+}
+
+void drawProjectedLine(QPainter *painter, const GridProjection &grid, const QPointF &from,
+                       const QPointF &to, double alpha, const QColor &color, double width) {
+    QPointF a, b;
+    if (!grid.project(from.x(), from.y(), 0, &a) || !grid.project(to.x(), to.y(), 0, &b))
+        return;
+    QColor stroke = color;
+    stroke.setAlphaF(std::clamp(alpha, 0.0, 1.0));
+    painter->setPen(QPen(stroke, width));
+    painter->drawLine(a, b);
+}
+
+/// 3D reference grid + X/Y rotation indicators, ported from
+/// visual_tool_rotatexy.cpp / visual_tool_perspective.cpp.
+void drawRotationGrid(QPainter *painter, const GridProjection &grid, const QColor &primary,
+                      const QColor &secondary) {
+    constexpr int radius = 15;
+    constexpr int spacing = 20;
+    constexpr int halfLine = spacing * (radius + 1);
+    for (int i = 0; i <= radius * 2; ++i) {
+        const double pos = spacing * (i - radius);
+        const double fade = 1.0 - std::abs(i - radius) * (0.9 / radius);
+        const bool axis = i == radius;
+        const QColor color = axis ? primary : secondary;
+        const double alpha = axis ? 0.85 : 0.5 * std::max(fade, 0.05);
+        const double width = axis ? 1.5 : 1.0;
+        drawProjectedLine(painter, grid, {pos, -halfLine}, {pos, halfLine}, alpha, color, width);
+        drawProjectedLine(painter, grid, {-halfLine, pos}, {halfLine, pos}, alpha, color, width);
+    }
+
+    // X/Y vectors with arrow heads.
+    const auto axis = [&](double tx, double ty) {
+        QPointF base, tip;
+        if (!grid.project(0, 0, 0, &base) || !grid.project(tx, ty, 0, &tip))
+            return;
+        painter->setPen(QPen(QColor(Qt::black), 3.0));
+        painter->drawLine(base, tip);
+        painter->setPen(QPen(primary, 1.5));
+        painter->drawLine(base, tip);
+        painter->setBrush(primary);
+        painter->setPen(QPen(Qt::black, 1.0));
+        const QPointF direction = unit(tip - base);
+        const QPointF normal(-direction.y(), direction.x());
+        painter->drawPolygon(QPolygonF(QList<QPointF>{
+            tip, tip - direction * 8 + normal * 3.5, tip - direction * 8 - normal * 3.5}));
+    };
+    axis(60, 0);
+    axis(0, 60);
+}
+
+QPainterPath vectorClipPainterPath(const QVariantList &curves, const QRectF &video, const QSize &res) {
+    QPainterPath path;
+    for (const auto &entry : curves) {
+        const auto curve = entry.toMap();
+        const int type = curve.value(QStringLiteral("type")).toInt();
+        const auto point = [&](const char *x, const char *y) {
+            return fromScript({curve.value(QLatin1String(x)).toDouble(),
+                               curve.value(QLatin1String(y)).toDouble()}, video, res);
+        };
+        const QPointF p1 = point("p1x", "p1y");
+        if (type == 0) {
+            path.moveTo(p1);
+            continue;
+        }
+        if (path.elementCount() == 0)
+            path.moveTo(p1);
+        else
+            path.lineTo(p1);
+        if (type == 1)
+            path.lineTo(point("p2x", "p2y"));
+        else if (type == 2) {
+            path.cubicTo(point("p2x", "p2y"), point("p3x", "p3y"), point("p4x", "p4y"));
+        }
+    }
+    if (path.elementCount() > 0)
+        path.closeSubpath();
+    return path;
 }
 } // namespace
 
@@ -497,6 +622,171 @@ void VisualOverlayItem::paint(QPainter *painter) {
             painter->drawRect(around(center, handle_radius));
         }
     }
+    else if (tool == VisualToolsViewModel::RotateXY) {
+        const QPointF origin = fromScript({vm_->orgX(), vm_->orgY()}, video, res);
+        if (!finite(origin))
+            return;
+        GridProjection grid;
+        grid.origin = origin;
+        grid.zScale = vm_->gridZScale();
+        grid.fax = vm_->shearX();
+        grid.fay = vm_->shearY();
+        grid.fscx = vm_->scaleX();
+        grid.fscy = vm_->scaleY();
+        grid.frx = vm_->rotX();
+        grid.fry = vm_->rotY();
+        grid.frz = vm_->rotZ();
+        painter->setBrush(Qt::NoBrush);
+        // The wx tool draws inside the GL video viewport, so the guide grid is
+        // clipped to the frame instead of bleeding into the letterbox.
+        painter->save();
+        painter->setClipRect(video);
+        drawRotationGrid(painter, grid, accent_color_, outline);
+        painter->restore();
+        painter->setPen(QPen(Qt::black, 3.5));
+        painter->setBrush(highlight_color_);
+        painter->drawEllipse(around(origin, handle_radius + 1));
+        painter->setPen(QPen(accent_color_, 1.5));
+        painter->setBrush(vm_->hasExplicitOrg() ? accent_color_ : QBrush(Qt::black));
+        painter->drawEllipse(around(origin, handle_radius));
+        drawLabel(painter, video, origin + QPointF(8, 8),
+                  QStringLiteral("X %1°  Y %2°").arg(vm_->rotX(), 0, 'f', 1).arg(vm_->rotY(), 0, 'f', 1),
+                  Qt::white);
+    }
+    else if (tool == VisualToolsViewModel::VectorClip) {
+        const auto curves = vm_->vectorClipPath();
+        if (curves.isEmpty())
+            return;
+        const QPainterPath path = vectorClipPainterPath(curves, video, res);
+        // Shade the clipped-out area, like the wx tool's DrawMultiPolygon.
+        QPainterPath shade;
+        shade.addRect(video);
+        shade.addPath(path);
+        shade.setFillRule(Qt::OddEvenFill);
+        if (vm_->vectorClipInverse()) {
+            painter->fillPath(shade, QColor(0, 0, 0, int(shaded_area_alpha_ * 255)));
+        }
+        else {
+            painter->fillPath(path, QColor(0, 0, 0, int(shaded_area_alpha_ * 255)));
+        }
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(Qt::black, 3.0));
+        painter->drawPath(path);
+        painter->setPen(QPen(accent_color_, 1.5));
+        painter->drawPath(path);
+
+        // Dashed handles for cubic control points.
+        for (const auto &entry : curves) {
+            const auto curve = entry.toMap();
+            if (curve.value(QStringLiteral("type")).toInt() != 2)
+                continue;
+            const auto script = [&](const char *x, const char *y) {
+                return fromScript({curve.value(QLatin1String(x)).toDouble(),
+                                   curve.value(QLatin1String(y)).toDouble()}, video, res);
+            };
+            const QPointF p1 = script("p1x", "p1y");
+            const QPointF p2 = script("p2x", "p2y");
+            const QPointF p3 = script("p3x", "p3y");
+            const QPointF p4 = script("p4x", "p4y");
+            QPen dashed(accent_color_, 1.0, Qt::DashLine);
+            painter->setPen(dashed);
+            painter->drawLine(p1, p2);
+            painter->drawLine(p3, p4);
+        }
+
+        const auto nodes = vm_->vectorClipNodes();
+        int hovered = -1;
+        double nearest = hit_radius * hit_radius;
+        for (int i = 0; i < nodes.size() && pointer_; ++i) {
+            const auto node = nodes[i].toMap();
+            const auto center = fromScript({node.value(QStringLiteral("x")).toDouble(),
+                                            node.value(QStringLiteral("y")).toDouble()}, video, res);
+            const double distance = QPointF::dotProduct(*pointer_ - center, *pointer_ - center);
+            if (distance < nearest) {
+                nearest = distance;
+                hovered = i;
+            }
+        }
+        for (int i = 0; i < nodes.size(); ++i) {
+            const auto node = nodes[i].toMap();
+            const auto center = fromScript({node.value(QStringLiteral("x")).toDouble(),
+                                            node.value(QStringLiteral("y")).toDouble()}, video, res);
+            const bool square = node.value(QStringLiteral("shape")).toInt() != 0;
+            const bool active = hovered == i || (drag_ == Drag::VectorNode
+                && vector_curve_ == node.value(QStringLiteral("curve")).toInt()
+                && vector_point_ == node.value(QStringLiteral("point")).toInt());
+            const QColor color = active ? highlight_color_ : accent_color_;
+            painter->setPen(QPen(Qt::black, 1.5));
+            painter->setBrush(color);
+            if (square)
+                painter->drawRect(around(center, handle_radius));
+            else
+                painter->drawEllipse(around(center, handle_radius));
+        }
+    }
+    else if (tool == VisualToolsViewModel::Perspective) {
+        const auto quadValues = vm_->perspectiveQuad();
+        if (quadValues.size() != 4)
+            return;
+        std::array<QPointF, 4> quadScript;
+        std::array<QPointF, 4> quad;
+        for (int i = 0; i < 4; ++i) {
+            quadScript[i] = quadValues[i].toPointF();
+            quad[i] = fromScript(quadScript[i], video, res);
+        }
+        const QPointF center = (quad[0] + quad[1] + quad[2] + quad[3]) / 4;
+        GridProjection grid;
+        grid.origin = fromScript({vm_->orgX(), vm_->orgY()}, video, res);
+        grid.zScale = vm_->gridZScale();
+        grid.fax = vm_->shearX();
+        grid.fay = vm_->shearY();
+        grid.fscx = vm_->scaleX();
+        grid.fscy = vm_->scaleY();
+        grid.frx = vm_->rotX();
+        grid.fry = vm_->rotY();
+        grid.frz = vm_->rotZ();
+        grid.extraScale = vm_->perspectiveGridScale();
+        const QPointF midpointScript = (quadScript[0] + quadScript[1] + quadScript[2] + quadScript[3]) / 4;
+        if (grid.extraScale > 0) {
+            grid.offset = (midpointScript - QPointF(vm_->orgX(), vm_->orgY())) / grid.extraScale;
+        }
+        painter->setBrush(Qt::NoBrush);
+        painter->save();
+        painter->setClipRect(video);
+        drawRotationGrid(painter, grid, accent_color_, outline);
+        painter->restore();
+
+        // Quad outline (dashed like the wx tool's surrounding plane).
+        painter->setPen(QPen(Qt::black, 3.0, Qt::DashLine));
+        for (int i = 0; i < 4; ++i)
+            painter->drawLine(quad[i], quad[(i + 1) % 4]);
+        painter->setPen(QPen(accent_color_, 1.5, Qt::DashLine));
+        for (int i = 0; i < 4; ++i)
+            painter->drawLine(quad[i], quad[(i + 1) % 4]);
+
+        painter->setPen(QPen(Qt::black, 1.0));
+        painter->setBrush(QColor(0, 0, 0, 60));
+        painter->drawPolygon(QPolygonF(QList<QPointF>{quad[0], quad[1], quad[2], quad[3]}));
+
+        // Centre handle: moving it translates the whole quad.
+        painter->setPen(QPen(Qt::black, 3.5));
+        painter->setBrush(Qt::black);
+        painter->drawEllipse(around(center, handle_radius + 1));
+        painter->setPen(QPen(highlight_color_, 1.5));
+        painter->setBrush(accent_color_);
+        painter->drawEllipse(around(center, handle_radius));
+        painter->drawLine(center - QPointF(6, 0), center + QPointF(6, 0));
+        painter->drawLine(center - QPointF(0, 6), center + QPointF(0, 6));
+
+        for (int i = 0; i < 4; ++i) {
+            const bool hovered = pointer_ && around(quad[i], hit_radius).contains(*pointer_);
+            const QColor color = hovered || (drag_ == Drag::PerspectiveCorner && perspective_index_ == i)
+                ? highlight_color_ : accent_color_;
+            painter->setPen(QPen(Qt::black, 1.5));
+            painter->setBrush(color);
+            painter->drawEllipse(around(quad[i], handle_radius + 1));
+        }
+    }
 }
 
 void VisualOverlayItem::geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) {
@@ -610,6 +900,86 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
         else
             drag = Drag::NewClip;
     }
+    else if (tool == VisualToolsViewModel::RotateXY) {
+        if (!in_video)
+            return;
+        drag = Drag::RotateXY;
+    }
+    else if (tool == VisualToolsViewModel::VectorClip) {
+        const auto nodes = vm_->vectorClipNodes();
+        int bestNode = -1;
+        double nearest = hit_radius * hit_radius;
+        for (int i = 0; i < nodes.size(); ++i) {
+            const auto node = nodes[i].toMap();
+            const auto center = fromScript({node.value(QStringLiteral("x")).toDouble(),
+                                            node.value(QStringLiteral("y")).toDouble()}, video, res);
+            const double distance = QPointF::dotProduct(point - center, point - center);
+            if (distance < nearest) {
+                nearest = distance;
+                bestNode = i;
+            }
+        }
+        if (bestNode >= 0) {
+            const auto node = nodes[bestNode].toMap();
+            vector_curve_ = node.value(QStringLiteral("curve")).toInt();
+            vector_point_ = node.value(QStringLiteral("point")).toInt();
+            // Alt+click (or the Remove subtool) deletes the node in one step.
+            if (event->modifiers().testFlag(Qt::AltModifier)
+                || vm_->vectorClipMode() == VisualToolsViewModel::VClipRemove) {
+                vm_->deleteVectorNode(vector_curve_, vector_point_);
+                event->accept();
+                return;
+            }
+            drag = Drag::VectorNode;
+        }
+        else {
+            const int mode = vm_->vectorClipMode();
+            if (event->modifiers().testFlag(Qt::ControlModifier)
+                || mode == VisualToolsViewModel::VClipInsert) {
+                vm_->insertVectorNode(coord.x(), coord.y());
+                event->accept();
+                return;
+            }
+            if (mode == VisualToolsViewModel::VClipConvert) {
+                const int curve = vm_->closestVectorCurve(coord.x(), coord.y());
+                if (curve >= 0)
+                    vm_->convertVectorSegment(curve);
+                event->accept();
+                return;
+            }
+            if (mode == VisualToolsViewModel::VClipLine || mode == VisualToolsViewModel::VClipBicubic) {
+                vm_->appendVectorNode(coord.x(), coord.y(),
+                                      mode == VisualToolsViewModel::VClipBicubic);
+                event->accept();
+                return;
+            }
+            return;
+        }
+    }
+    else if (tool == VisualToolsViewModel::Perspective) {
+        const auto quadValues = vm_->perspectiveQuad();
+        if (quadValues.size() != 4)
+            return;
+        perspective_index_ = -1;
+        double nearest = (hit_radius + 2) * (hit_radius + 2);
+        QPointF midpoint;
+        for (int i = 0; i < 4; ++i) {
+            const auto center = fromScript(quadValues[i].toPointF(), video, res);
+            midpoint += center;
+            const double distance = QPointF::dotProduct(point - center, point - center);
+            if (distance < nearest) {
+                nearest = distance;
+                perspective_index_ = i;
+            }
+        }
+        midpoint /= 4;
+        const double centerDistance = QPointF::dotProduct(point - midpoint, point - midpoint);
+        if (centerDistance < nearest)
+            perspective_index_ = 4;
+        if (perspective_index_ < 0)
+            return;
+        drag = Drag::PerspectiveCorner;
+    }
     if (drag == Drag::None || !vm_->beginDrag())
         return;
 
@@ -626,6 +996,8 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
         rotation_delta_ = 0;
         rotation_start_ = vm_->rotZ();
     }
+    if (drag == Drag::RotateXY)
+        rotate_xy_start_ = {vm_->rotX(), vm_->rotY()};
     if (scale_geometry) {
         scale_start_ = QPointF(vm_->scaleX(), vm_->scaleY());
         scale_pixels_per_doubling_ = scale_geometry->pixels_per_doubling;
@@ -664,6 +1036,35 @@ void VisualOverlayItem::moveDrag(const QPointF &point, Qt::KeyboardModifiers mod
 
     const bool shift = modifiers.testFlag(Qt::ShiftModifier);
     const QPointF screen_delta = point - drag_start_screen_;
+    if (drag_ == Drag::RotateXY) {
+        QPointF offset = delta * 2.0;
+        // Shift locks to a single axis, Shift+Ctrl snaps to 30 degree steps.
+        if (shift) {
+            if (std::abs(screen_delta.x()) >= std::abs(screen_delta.y()))
+                offset.setY(0);
+            else
+                offset.setX(0);
+        }
+        double angleX = rotate_xy_start_[0] - offset.y();
+        double angleY = rotate_xy_start_[1] + offset.x();
+        if (modifiers.testFlag(Qt::ControlModifier)) {
+            angleX = std::floor(angleX / 30 + 0.5) * 30;
+            angleY = std::floor(angleY / 30 + 0.5) * 30;
+        }
+        if (std::isfinite(angleX) && std::isfinite(angleY))
+            vm_->updateRotationXY(angleX, angleY);
+        return;
+    }
+    if (drag_ == Drag::VectorNode) {
+        vm_->moveVectorNode(vector_curve_, vector_point_, coord.x(), coord.y());
+        return;
+    }
+    if (drag_ == Drag::PerspectiveCorner) {
+        vm_->updatePerspectiveHandle(perspective_index_, coord.x(), coord.y(), shift,
+                                     modifiers.testFlag(Qt::ControlModifier),
+                                     modifiers.testFlag(Qt::AltModifier));
+        return;
+    }
     if (drag_ == Drag::MoveStart || drag_ == Drag::MoveEnd) {
         auto offset = delta;
         if (shift) {

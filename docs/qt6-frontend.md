@@ -4,6 +4,27 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 22：Rotate XY / Vector Clip / Perspective（视频视觉工具 8/8 齐备）
+
+基线 `feature@589e11a57`（Stage 21 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
+
+- **原版核对**：
+  - **Rotate XY**（[visual_tool_rotatexy.cpp](../src/visual_tool_rotatexy.cpp)）：拖动量 `delta = (mouse − drag_start) × 2`，`angle_x = orig_x − delta.Y`、`angle_y = orig_y + delta.X`；`Shift` 走 `Vector2D::SingleAxis()` 锁单轴，`Ctrl` 吸附 30°，写标签前 `fmod(angle + 360, 360)`，值用 `%.4g`。Qt 版按本阶段约定归一到 `[-180,180]`、最多 1 位小数（libass 内部同样对 360° 取模，二者渲染等价）；网格与三条坐标轴由 [gl_wrap.cpp](../src/gl_wrap.cpp) 的变换栈复刻：translate → video/script 缩放 → Z/X/Y 旋转（`zScale = PlayResY / layoutY`）→ `\fsc` → `\fax/\fay` → 透视除法（`w = z + 2500`）。
+  - **Vector Clip**（[visual_tool_vector_clip.cpp](../src/visual_tool_vector_clip.cpp) + [spline.cpp](../src/spline.cpp)）：`\clip([scale,]m …)` / `\iclip(…)` 的 `m/l/b` 解析、`float_to_string(x,2)` 编码（最多 2 位小数去尾零）、`m/l/b` 游程前缀、坐标 = 绘制单位 ÷ `2^(scale-1)`；节点移动（`MovePoint`）、插点（closest t + 线段/三次贝塞尔 de Casteljau 分割）、删点（端点合并、控制柄降级为直线）、线↔贝塞尔转换逐条对照原版。路径与原版一样**隐式闭合**（闭合段参与命中与插点，但不写入标签）。
+  - **Perspective**（[visual_tool_perspective.cpp](../src/visual_tool_perspective.cpp)，arch1t3cht）：四角 → 标签的正逆求解完整移植：`Solve2x2` 求透视系数 `z1/z3`、以屏幕平面作 `screenZ = 312.5 × PlayResY / layoutY` 归一、求 rotX/rotY/rotZ、求剪切与缩放，`pos = org + r0 − bbox.first × scale + 对齐偏移`；标签组 `\fax \fay \fscx \fscy \frz \frx \fry` 用 `WrapSetOverride`（等于样式默认值或 0 的标签删除）+ 恒写 `\pos`/`\org`。Qt 版只实现原版默认的 **org mode center**（org = 四边形中点），未移植 nofax/keep 两种 org 模式、环境平面（Surrounding Plane）与 `\xbord/\ybord/\xshad/\yshad` 重算。
+- **[标签工具](../src/qt_ui/ass_tag_utils.cpp) 扩展**：`parseRotationXY` / `setRotationXYTags`（`\frx`/`\fry`，去重、缺省插入首个覆写块，`\frz` 与 `\t(...)` 内标签不动）、`parseShear`、`lineAlignment`；`VectorClipPath` + `parseVectorClip` / `setVectorClip` / `removeVectorClip` / `parseDrawing` / `moveVectorClipPoint` / `insertVectorClipPoint` / `deleteVectorClipPoint` / `convertVectorClipCurve` / `closestVectorClipPoint`（只改第一个矢量裁剪，普通矩形 `\clip(x1,y1,x2,y2)` 永不触碰）；`PerspectiveParams` / `PerspectiveContext` / `perspectiveTextToQuad` / `perspectiveQuadToParams` / `setPerspectiveTags` / `quadToUV` / `quadFromUV` / `quadIsConvex`（奇异、共线、自交返回 `valid=false`，绝不输出 `NaN`/`inf`）。
+- **[VisualToolsViewModel](../src/qt_ui/viewmodels/visual_tools_vm.cpp)**：工具枚举扩到 9 个互斥模式（`Standard/DragPos/Move/RotateZ/Scale/RectClip/RotateXY/VectorClip/Perspective`）；新增 `rotX/rotY/shearX/shearY/vectorClipPath/vectorClipNodes/vectorClipInverse/vectorClipMode/perspectiveQuad/gridZScale/perspectiveGridScale`。拖动仍复用 Stage 12 的 `COMMIT_DIAG_TEXT` 合并提交：整次手势一条 Undo，实时刷新 EditBox/网格/libass（16 ms 合并）。**拖动期间不重新解析自己的矢量/透视内存状态**（标签只有 1–2 位小数，回读会让手柄逐帧漂移），松手 `endDrag()` 再从标签同步；perspective 的 `screenZ`、bbox 与样式默认值在切行/切工具/文档重载时重算，文本尺寸用 `QFontMetricsF`（对应原版 `Automation4::CalculateTextExtents` 的 GDI 度量）。
+- **[覆盖层](../src/qt_ui/visual_overlay_item.cpp)**：仍与画面共用 `contentRect_`，`QPainter::Antialiasing`。Rotate XY 画 3D 参考网格 + X/Y 箭头 + 原点手柄与角度读数；Vector Clip 画闭合路径 + 圆/方手柄 + 贝塞尔控制柄虚线，`\iclip` 时用奇偶填充遮罩裁剪外区域；Perspective 画四角虚线四边形、中心平移手柄、透视网格与角点手柄。网格按原版 GL 视口裁到画面矩形内，不渗入黑边。交互：Rotate XY 任意点拖动（`Shift` 单轴、`Shift+Ctrl` 30°）；Vector Clip 拖节点、`Ctrl+左键` 插点、`Alt+左键` 删点、6 个子模式按钮、`\clip`↔`\iclip` 与清除；Perspective 拖四角（`Shift` 沿四边形透视轴吸附、`Ctrl` 中心对称、`Alt` 禁用吸附）、拖中心整体平移，非法/共线/自交四边形拒绝写标签。
+- **工具栏/图标/热键**：[VideoPanel.qml](../src/qt_ui/VideoPanel.qml) 左侧 36 px 工具栏新增 3 个 28×28 工具按钮与 Vector Clip 子工具列（`drag/line/bez/conv/ins/del` + `clip/iclip` + `clear`，9 px 文本按钮，仍随 36 px 栏纵向滚动并可键盘滚动露出）。图标为 Google Material Symbols Outlined 官方 24 px SVG（固定提交 `10ecc14…`）：`3d_rotation.svg`（Rotate XY）、`polyline.svg`（Vector Clip）、`transform.svg`（Perspective；该提交没有 `perspective` 符号，取官方等价图标），已进 [resources.qrc](../src/qt_ui/resources.qrc) 与 [icons/README.md](../src/qt_ui/icons/README.md)，沿用 Apache-2.0 说明。[hotkey_commands.inc](../src/qt_ui/hotkey_commands.inc) 登记 `video/tool/rotate/xy`、`video/tool/vector_clip`、`video/tool/perspective`，直接采用 [default_hotkey.json](../src/libresrc/default_hotkey.json) 的 Video 默认键 `F`/`K`/`G`；默认 91 个命令 ID 已接 **81 个（89%）**，剩余缺口是 Help、`time/align`、Styling/Translation Assistant 与 `video/play/line`。
+- **验证**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe` 与全量双轨 `bash .build-tools/build_ninja.sh` 均 `EXIT 0`（`aegisub.exe` 与 `aegisub-qt.exe` 正常链接）。[ass_tag_utils_test.cpp](../src/qt_ui/ass_tag_utils_test.cpp) 增补三组纯 C++ 单测（旋转归一/去重/样式回退、矢量裁剪解析-序列化往返与节点增删改/矩形隔离、透视正逆往返 <1e-6、共线/自交拒绝、UV 往返）。新增 [Stage 22 集成测试](../src/qt_ui/stage22_integration_test.cpp)（`--stage22`，注册为 `qt-stage22-visual-tools`）：8 个 `video/tool/*` 热键与默认键位、9 个工具按钮与 3 个新图标、Rotate XY 拖动/`Shift` 单轴/一次撤销/libass 画面像素变化、Vector Clip 多边形创建/拖节点/`Ctrl` 插点/`Alt` 删点/线↔贝塞尔/`\clip`↔`\iclip`/清除/矩形隔离/一次撤销、Perspective 角点拖动/标签有限性/中文与 `\i1\fad` 保留/一次撤销/共线拒绝/200% 缩放 + Pan 与非方形 DAR（2:1）下 `contentRect` 映射与落点、窄视频高度下工具栏滚动。Qt 6.6.3 SDK（`QT_PLUGIN_PATH`、`QML_IMPORT_PATH`）、离屏软件渲染、隔离 `TEMP/TMP`、`QT_QPA_FONTDIR=C:/Windows/Fonts` 下 `meson test -C build --no-rebuild -j1 'qt-*'`：**16/16 通过，退出 0**。设置 `AEGISUB_STAGE22_SCREENSHOTS` 可输出 `stage22-{rotatexy,vectorclip,perspective}-{dark,light}.png`，本机已采集到 `.build-tools/stage22/`（不入库）。
+- **已知差异**：
+  - Rotate XY 只写 `\frx`/`\fry`（1 位小数、`[-180,180]`），原版是 `%.4g` + `[0,360)`；Qt 版不提供拖动 `\org` 三角手柄（原点跟随显式 `\org` 或字幕锚点）。
+  - Vector Clip 的“闭合多边形”沿用原版隐式闭合语义，不额外写闭合段；没有原版手绘（freehand/freehand smooth）与框选（drag）子工具，只有拖动/直线/贝塞尔/转换/插点/删点 6 个模式；坐标按 2 位小数重写（与原版 `float_to_string(...,2)` 一致，但会损失更高精度的输入）。
+  - 三个新工具都只写**活动行**（原版 `SetSelectedOverride` 会作用于全部选中行）；这与 Stage 12/14 的 Pos/Move/RotZ/Scale/Clip 既有实现一致，多选批量视觉编辑仍未做。
+  - Perspective 只实现 org mode center；不写 `\xbord/\ybord/\xshad/\yshad`（原版会把描边/阴影按缩放带过去），因此缩放后描边粗细与原版略有差异；文本 bbox 用 `QFontMetricsF` 近似 `Automation4::CalculateTextExtents`，特殊字体的引导框可能略大/略小；`\fax=0` 等等于默认值的标签按原版规则**删除**。
+  - 覆盖层网格是原版 GL 网格的等价复刻（同样的间距/衰减/透视），但原版的颜色数组实现只让部分线段可见，Qt 版按设计意图对称绘制；环境平面与 nofax/keep org 模式未画。
+  - 离屏测试里 `QTest` 的窗口级鼠标事件不会路由到 `QQuickPaintedItem` 覆盖层（实测只到 viewport），因此 Stage 22 测试把 `QMouseEvent` 直接投递给覆盖层（`mapFromScene` 后发送），走的是同一套 `mousePress/Move/Release` 与 VM 路径；真实桌面输入仍由窗口路由，Stage 14 已做过桌面验收。
+
 ## Stage 21：EditBox 三边距、Time/Frame 按帧编辑、Show Original 与多选差异
 
 基线 `feature@f43f8ae49`（Stage 20 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
@@ -328,6 +349,10 @@ Stage 21 增加 `stage21_integration_test.cpp`（`--stage21`，注册为
 `qt-stage21-editbox`）与 `icons/edit.svg`，并扩展 `EditBoxViewModel` 的边距、
 时基/帧、原稿与多选差异接口。
 
+Stage 22 增加 `stage22_integration_test.cpp`（`--stage22`，注册为
+`qt-stage22-visual-tools`）与 `icons/{3d_rotation,polyline,transform}.svg`，并把
+`ass_tag_utils` 扩展成包含 3D 旋转、矢量裁剪路径与透视正逆求解的纯 C++ 模块。
+
 ## 3. 架构
 
 ```
@@ -500,6 +525,9 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 65. **两个 ScrollView 不要直接放进同一个 RowLayout**：两个 `TextArea` 的 `height: implicitHeight` 会经 ScrollView 的 implicit 尺寸反馈给 RowLayout，ColumnLayout 在初始布局时报告 `Layout polish loop detected ... Aborting after two iterations`。Stage 21 的 Show Original 分栏改成普通 `Item` + 两个锚定 `ScrollView`（左窗宽度按父宽比例），尺寸只由父 Item 决定，警告消失。定位这类问题的办法是先把可疑布局换成单 ScrollView 二分。
 66. **Duration 的帧定义是 `endFrame - startFrame + 1`，不是差值**：Start 用 `FrameAtTime(Start, START)`，End 用 `FrameAtTime(End, END)`；按帧写 Duration N 时 `End = TimeAtFrame(startFrame + N - 1, END)`。直接写 `startFrame + N` 会让每行差一帧，VFR 下更明显。
 67. **撤销会换入新的 `AssDialogue` 副本**：`UndoManager` 恢复的是整份 `AssFile` 快照，拷贝构造会给每行分配新的全局 `Id`，因此按 Id 跟踪的 `originalText` 会在撤销后重新捕获还原文本（原版 `InitialLineState` 同样按 Id 判断，行为一致）。不要把 `AssDialogue*` 跨 Undo 保存使用。
+68. **离屏 `QTest` 的窗口级鼠标事件不会到达 `QQuickPaintedItem` 覆盖层**：Stage 22 实测 `QTest::mousePress(window, …)` 能驱动 `VideoViewport` 的中键 Pan（Stage 20 用例），但左键事件不会路由到叠在它上面的 `VisualOverlay`（hover 坐标始终为空），原因与 QQuickWindow 对 pointer handler/覆盖层的合成事件分发有关。测试改为把 `QMouseEvent` 在 `overlay->mapFromScene()` 后直接 `QCoreApplication::sendEvent(overlay, …)`，仍然经过覆盖层真实的 `mousePress/Move/Release`、`setKeepMouseGrab` 之外的全部逻辑与 VM 提交路径；真实桌面输入不受影响。同一用例里若要校验 `menuShortcut`，还必须先把焦点放到视频面板（菜单提示跟随 `focusInfo` 的 `hotkeyContext`，而不是调用方传的 context）。
+69. **打开字幕时的 “Load Linked Files?” 对话框会污染截图**：`DocumentViewModel::requestLinkedMedia()` 在 `App/Auto/Load Linked Files` 为 Ask（默认 2）时对每次 `openLocalPath()` 都发 `linkedMediaRequested`，QML 弹模态框；测试里反复重开同一份字幕时它会一直挡在画面上（且 `hotkeysBlocked` 变真）。用例开头把该选项设为 `0`（Never）即可；`1`（Always）会按字幕里的空关联把已打开的 Dummy 视频关掉。
+70. **矢量/透视拖动期间不要回读刚写的标签**：`setVectorClip` 与 `setPerspectiveTags` 按原版规则只写 1–2 位小数，拖动时若每帧从文本重解析内存状态，手柄会随舍入逐帧漂移（表现为拖到某点又弹回）。`VisualToolsViewModel::refresh()` 用 `dragging_ && committing_` 区分“自己拖动中的提交”，此时保留内存里的 `VectorClipPath` / `PerspectiveParams` 与四边形，只继续重读其它工具属性；`endDrag()` 再统一从标签同步。
 
 ### Stage 12：视频视觉工具（M3 路线 B）
 
@@ -539,6 +567,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Shift Times（Stage 11A）限制**：只平移 Start/End（不动样式/文本/图层），没有原版的 `shift_history.json`（最近 50 条历史）；没有预览/试算；时间输入按厘秒取整（`agi::Time` 的 int 转换），亚厘秒会丢；`Selection onward` 以首个选中行起算（无选中时用活动行），与原版「从第一个命中行往后全部行」一致；帧模式完全依赖已打开视频的帧率/时间戳映射（VFR 用 `FrameAtTime`/`TimeAtFrame` 的 START/END 语义），没有视频时该选项禁用；`Apply` 不关闭窗口（原版 Apply 即关窗），可连续调整多次，每次都是一条独立 Undo。
 - **SRT 读写（Stage 11A）限制**：写出固定 UTF-8（没有编码选择器，读入时仍自动检测）；ASS→SRT 会按原版规则丢样式/注释行、拆分或合并重叠/相同行（样式全部落到 `Default`，SRT 本身没有样式）；`SRTSubtitleFormat::CanSave()` 只在 `GetWriter` 时代替不了——Qt 侧直接实例化写出，不兼容的脚本（附件/非 Default 样式/不支持的覆写标签）不会提前弹警告，只是内容有损；没有 SRT 专属导入/导出选项（帧率、编码、默认样式目录仍走 `agi::Options` 默认值）；SRT 的 `<font color=...>` 等标签按原版 `SrtTagParser` 能力处理，不支持全部 HTML。
 - **bestsource** 在本机构建中被禁用（子模块 `libp2p` 在 bitbucket 需要认证），视频源只有 ffms2。
+- **视频视觉工具（Stage 22）限制**：三个新工具与既有视觉工具一样只改活动行（原版作用于全部选中行），Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与环境平面，不重算 `\xbord/\ybord/\xshad/\yshad`（缩放后描边/阴影粗细与原版略不同），文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见；`video/play/line` 等 10 个默认命令仍未接入。
 
 ## 7. 验证方式
 

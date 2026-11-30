@@ -3,10 +3,15 @@
 #include <libaegisub/signal.h>
 #include <QObject>
 #include <QString>
+#include <QVariantList>
+#include <array>
 #include <string>
+
+#include "../ass_tag_utils.h"
 
 class AssDialogue;
 class AssFile;
+class AssStyle;
 class SubtitleGridModel;
 class UndoManager;
 class VideoViewModel;
@@ -26,6 +31,10 @@ class VisualToolsViewModel final : public QObject {
     Q_PROPERTY(double moveY2 READ moveY2 NOTIFY visualStateChanged)
     Q_PROPERTY(bool hasExplicitMove READ hasExplicitMove NOTIFY visualStateChanged)
     Q_PROPERTY(double rotZ READ rotZ NOTIFY visualStateChanged)
+    Q_PROPERTY(double rotX READ rotX NOTIFY visualStateChanged)
+    Q_PROPERTY(double rotY READ rotY NOTIFY visualStateChanged)
+    Q_PROPERTY(double shearX READ shearX NOTIFY visualStateChanged)
+    Q_PROPERTY(double shearY READ shearY NOTIFY visualStateChanged)
     Q_PROPERTY(double orgX READ orgX NOTIFY visualStateChanged)
     Q_PROPERTY(double orgY READ orgY NOTIFY visualStateChanged)
     Q_PROPERTY(bool hasExplicitOrg READ hasExplicitOrg NOTIFY visualStateChanged)
@@ -36,11 +45,35 @@ class VisualToolsViewModel final : public QObject {
     Q_PROPERTY(int clipX2 READ clipX2 NOTIFY visualStateChanged)
     Q_PROPERTY(int clipY2 READ clipY2 NOTIFY visualStateChanged)
     Q_PROPERTY(bool hasRectClip READ hasRectClip NOTIFY visualStateChanged)
+    Q_PROPERTY(bool hasVectorClip READ hasVectorClip NOTIFY visualStateChanged)
+    Q_PROPERTY(bool vectorClipInverse READ vectorClipInverse NOTIFY visualStateChanged)
+    Q_PROPERTY(int vectorClipScale READ vectorClipScale NOTIFY visualStateChanged)
+    Q_PROPERTY(int vectorClipMode READ vectorClipMode WRITE setVectorClipMode NOTIFY vectorClipModeChanged)
+    Q_PROPERTY(QVariantList vectorClipPath READ vectorClipPath NOTIFY visualStateChanged)
+    Q_PROPERTY(QVariantList vectorClipNodes READ vectorClipNodes NOTIFY visualStateChanged)
+    Q_PROPERTY(QVariantList perspectiveQuad READ perspectiveQuad NOTIFY visualStateChanged)
+    Q_PROPERTY(double gridZScale READ gridZScale NOTIFY visualStateChanged)
+    Q_PROPERTY(double perspectiveGridScale READ perspectiveGridScale NOTIFY visualStateChanged)
     Q_PROPERTY(QString hoverCoordText READ hoverCoordText NOTIFY hoverCoordTextChanged)
 
 public:
-    enum Tool { Standard = 0, DragPos = 1, Move = 2, RotateZ = 3, Scale = 4, RectClip = 5 };
+    enum Tool {
+        Standard = 0,
+        DragPos = 1,
+        Move = 2,
+        RotateZ = 3,
+        Scale = 4,
+        RectClip = 5,
+        RotateXY = 6,
+        VectorClip = 7,
+        Perspective = 8,
+    };
     Q_ENUM(Tool)
+
+    /// Subtools of the vector clip tool, mirroring VisualToolVectorClipMode.
+    enum VectorClipMode { VClipDrag = 0, VClipLine = 1, VClipBicubic = 2,
+                          VClipConvert = 3, VClipInsert = 4, VClipRemove = 5 };
+    Q_ENUM(VectorClipMode)
 
     VisualToolsViewModel(AssFile *file, SubtitleGridModel *gridModel,
                          VideoViewModel *videoVM, UndoManager *undoManager);
@@ -59,6 +92,10 @@ public:
     double moveY2() const { return move_y2_; }
     bool hasExplicitMove() const { return has_explicit_move_; }
     double rotZ() const { return rot_z_; }
+    double rotX() const { return rot_x_; }
+    double rotY() const { return rot_y_; }
+    double shearX() const { return shear_x_; }
+    double shearY() const { return shear_y_; }
     double orgX() const { return org_x_; }
     double orgY() const { return org_y_; }
     bool hasExplicitOrg() const { return has_explicit_org_; }
@@ -69,32 +106,67 @@ public:
     int clipX2() const { return clip_x2_; }
     int clipY2() const { return clip_y2_; }
     bool hasRectClip() const { return has_rect_clip_; }
+    bool hasVectorClip() const { return vector_clip_.found; }
+    bool vectorClipInverse() const { return vector_clip_.inverse; }
+    int vectorClipScale() const { return vector_clip_.scale; }
+    int vectorClipMode() const { return vector_clip_mode_; }
+    void setVectorClipMode(int mode);
+    QVariantList vectorClipPath() const;
+    QVariantList vectorClipNodes() const;
+    QVariantList perspectiveQuad() const;
+    double gridZScale() const { return grid_z_scale_; }
+    double perspectiveGridScale() const { return perspective_grid_scale_; }
     QString hoverCoordText() const { return hover_coord_text_; }
 
     bool beginDrag();
     void updatePos(double sx, double sy);
     void updateMove(double x1, double y1, double x2, double y2);
     void updateRotationZ(double angleDeg);
+    void updateRotationXY(double frx, double fry);
     void updateScale(double sx, double sy);
     void updateRectClip(int x1, int y1, int x2, int y2);
+    /// Move one vector clip node. `curve`/`point` match vectorClipNodes().
+    bool moveVectorNode(int curve, int point, double sx, double sy);
+    /// Split the closest segment at the point nearest to (sx, sy).
+    bool insertVectorNode(double sx, double sy);
+    /// Delete a whole node: line/bicubic endpoints merge, control handles flatten.
+    bool deleteVectorNode(int curve, int point);
+    /// Convert the given segment between line and cubic bezier.
+    bool convertVectorSegment(int curve);
+    /// Index of the segment closest to (sx, sy), or -1 when there is no path.
+    int closestVectorCurve(double sx, double sy) const;
+    /// Append a node at (sx, sy), continuing from the current end point.
+    bool appendVectorNode(double sx, double sy, bool cubic);
+    /// Move one corner (0..3) or the whole quad when `index` is 4.
+    bool updatePerspectiveHandle(int index, double sx, double sy,
+                                 bool shift, bool ctrl, bool alt);
     void endDrag();
     void setHoverCoord(double sx, double sy);
     void clearHoverCoord();
     void handleDocumentReload();
     Q_INVOKABLE void clearRectClip();
+    Q_INVOKABLE void clearVectorClip();
+    Q_INVOKABLE void toggleVectorClipInverse();
 
 signals:
     void activeToolChanged();
     void visualStateChanged();
+    void vectorClipModeChanged();
     void hoverCoordTextChanged();
     void dragEnded();
 
 private:
     AssDialogue *activeLine() const;
+    const AssStyle *activeStyle() const;
     void syncSelection();
     void refresh();
+    void refreshFromTags();
+    void refreshPerspective();
     void onFileCommitted(int type, const AssDialogue *line);
     void commitText(AssDialogue *line, std::string text, const char *description, bool amend);
+    void commitVectorClip(const char *description, bool amend);
+    std::pair<aegisub_qt::Vec2, aegisub_qt::Vec2> lineBaseExtents(const AssDialogue &line,
+                                                                 const AssStyle *style) const;
 
     AssFile *file_;
     SubtitleGridModel *grid_model_;
@@ -107,11 +179,22 @@ private:
     bool has_explicit_pos_ = false;
     double move_x1_ = 0, move_y1_ = 0, move_x2_ = 0, move_y2_ = 0;
     bool has_explicit_move_ = false;
-    double rot_z_ = 0, org_x_ = 0, org_y_ = 0;
+    double rot_z_ = 0, rot_x_ = 0, rot_y_ = 0;
+    double shear_x_ = 0, shear_y_ = 0;
+    double org_x_ = 0, org_y_ = 0;
     bool has_explicit_org_ = false;
     double scale_x_ = 100, scale_y_ = 100;
     int clip_x1_ = 0, clip_y1_ = 0, clip_x2_ = 384, clip_y2_ = 288;
     bool has_rect_clip_ = false;
+    aegisub_qt::VectorClipPath vector_clip_;
+    int vector_clip_mode_ = VClipLine;
+    double grid_z_scale_ = 1;
+    double perspective_grid_scale_ = 1;
+    aegisub_qt::PerspectiveParams perspective_;
+    aegisub_qt::PerspectiveContext perspective_context_;
+    std::array<aegisub_qt::Vec2, 4> perspective_quad_{};
+    bool perspective_ready_ = false;
+
     QString hover_coord_text_;
     bool dragging_ = false;
     bool committing_ = false;

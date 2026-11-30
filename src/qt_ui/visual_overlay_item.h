@@ -52,7 +52,8 @@ protected:
 
 private:
     enum class Drag { None, Position, TranslateClip, ResizeClip, NewClip,
-                      MoveStart, MoveEnd, Rotation, ScaleX, ScaleY, ScaleCorner };
+                      MoveStart, MoveEnd, Rotation, RotateXY, ScaleX, ScaleY, ScaleCorner,
+                      VectorNode, PerspectiveCorner };
 
     QSize playRes() const;
     QRectF videoRect() const;
@@ -81,6 +82,10 @@ private:
     QPointF scale_start_;
     double scale_pixels_per_doubling_ = 0;
     QPointF drag_start_screen_;
+    std::array<double, 2> rotate_xy_start_{};
+    int vector_curve_ = -1;
+    int vector_point_ = 0;
+    int perspective_index_ = -1;
     QColor accent_color_{"#4fc3f7"};
     QColor highlight_color_{"#b4ecff"};
     qreal shaded_area_alpha_ = 115.0 / 255;

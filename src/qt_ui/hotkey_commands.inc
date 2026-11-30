@@ -159,6 +159,11 @@
     command("video/tool/rotate/z", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RotateZ); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/scale", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::Scale); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/clip", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RectClip); }, [&] { return videoVM.hasVideo(); });
+    // Stage 22: the three remaining wx visual tools use the default_hotkey.json
+    // Video bindings (F/G/K) automatically because they are registered here.
+    command("video/tool/rotate/xy", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RotateXY); }, [&] { return videoVM.hasVideo(); });
+    command("video/tool/vector_clip", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::VectorClip); }, [&] { return videoVM.hasVideo(); });
+    command("video/tool/perspective", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::Perspective); }, [&] { return videoVM.hasVideo(); });
     command("audio/play/selection", "Audio", [&] {
         if (karaokeVM.karaokeMode())
             karaokeVM.playSyllable(karaokeVM.activeSyllableIndex());

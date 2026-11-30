@@ -25,6 +25,42 @@ Item {
         }
     }
 
+    // Small text button for the vector clip subtool column: the toolbar is only
+    // 36 px wide, so words are abbreviated instead of using icons.
+    component ToolTextButton: Button {
+        id: textControl
+        property bool selected: false
+        implicitWidth: 30
+        implicitHeight: 18
+        padding: 0
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 0
+        bottomPadding: 0
+        leftInset: 0
+        rightInset: 0
+        topInset: 0
+        bottomInset: 0
+        flat: true
+        contentItem: Label {
+            text: textControl.text
+            font.pixelSize: 9
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: textControl.enabled
+                ? (textControl.selected ? themeVM.onPrimaryContainer : themeVM.onSurface)
+                : themeVM.onSurfaceVariant
+        }
+        background: Rectangle {
+            radius: themeVM.radiusSmall
+            color: textControl.selected ? themeVM.primaryContainer
+                 : textControl.down ? themeVM.surfaceContainerHighest
+                 : textControl.hovered ? themeVM.surfaceContainerHigh : "transparent"
+            border.color: textControl.visualFocus ? themeVM.primary : "transparent"
+        }
+    }
+
     component VideoContextMenuItem: ShortcutMenuItem {
         property string commandId
         property string hotkeyContext: "Video"
@@ -112,6 +148,7 @@ Item {
 
                 Flickable {
                     id: toolViewport
+                    objectName: "videoToolViewport"
                     anchors.fill: parent
                     clip: true
                     contentWidth: width
@@ -194,6 +231,89 @@ Item {
                             ButtonGroup.group: toolGroup
                             checked: visualToolsVM.activeTool === 5
                             onClicked: visualToolsVM.activeTool = 5
+                        }
+                        VideoTool {
+                            text: i18n.t("Rotate subtitles on the X and Y axes")
+                            icon.source: "qrc:/icons/3d_rotation.svg"
+                            objectName: "visualRotateXYButton"
+                            checkable: true
+                            ButtonGroup.group: toolGroup
+                            checked: visualToolsVM.activeTool === VisualToolsViewModel.RotateXY
+                            onClicked: visualToolsVM.activeTool = VisualToolsViewModel.RotateXY
+                        }
+                        VideoTool {
+                            text: i18n.t("Clip subtitles to a vectorial area")
+                            icon.source: "qrc:/icons/polyline.svg"
+                            objectName: "visualVectorClipButton"
+                            checkable: true
+                            ButtonGroup.group: toolGroup
+                            checked: visualToolsVM.activeTool === VisualToolsViewModel.VectorClip
+                            onClicked: visualToolsVM.activeTool = VisualToolsViewModel.VectorClip
+                        }
+                        VideoTool {
+                            text: i18n.t("Apply 3D perspective")
+                            icon.source: "qrc:/icons/transform.svg"
+                            objectName: "visualPerspectiveButton"
+                            checkable: true
+                            ButtonGroup.group: toolGroup
+                            checked: visualToolsVM.activeTool === VisualToolsViewModel.Perspective
+                            onClicked: visualToolsVM.activeTool = VisualToolsViewModel.Perspective
+                        }
+                        // Vector clip subtools (drag/line/bezier/convert/insert/remove),
+                        // the \clip <-> \iclip toggle and the clear action.
+                        Column {
+                            objectName: "visualVectorClipTools"
+                            width: parent.width
+                            spacing: 1
+                            visible: visualToolsVM.activeTool === VisualToolsViewModel.VectorClip
+                            ToolTextButton {
+                                objectName: "visualVectorClipDragButton"
+                                text: i18n.t("drag")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipDrag
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipDrag
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipLineButton"
+                                text: i18n.t("line")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipLine
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipLine
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipBezierButton"
+                                text: i18n.t("bez")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipBicubic
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipBicubic
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipConvertButton"
+                                text: i18n.t("conv")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipConvert
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipConvert
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipInsertButton"
+                                text: i18n.t("ins")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipInsert
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipInsert
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipRemoveButton"
+                                text: i18n.t("del")
+                                selected: visualToolsVM.vectorClipMode === VisualToolsViewModel.VClipRemove
+                                onClicked: visualToolsVM.vectorClipMode = VisualToolsViewModel.VClipRemove
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipInverseButton"
+                                text: visualToolsVM.vectorClipInverse ? "iclip" : "clip"
+                                selected: visualToolsVM.vectorClipInverse
+                                onClicked: visualToolsVM.toggleVectorClipInverse()
+                            }
+                            ToolTextButton {
+                                objectName: "visualVectorClipClearButton"
+                                text: i18n.t("clear")
+                                enabled: visualToolsVM.hasVectorClip
+                                onClicked: visualToolsVM.clearVectorClip()
+                            }
                         }
                         VideoTool {
                             text: i18n.t("Clear rectangular clip")
