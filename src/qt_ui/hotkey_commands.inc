@@ -1,5 +1,6 @@
     command("subtitle/new", "Default", [main] { showCommandUi(main, "subtitle/new"); });
     command("subtitle/open", "Default", [main] { showCommandUi(main, "subtitle/open"); });
+    command("subtitle/open/autosave", "Default", [main] { showCommandUi(main, "subtitle/open/autosave"); });
     command("subtitle/save", "Default", [main] { showCommandUi(main, "subtitle/save"); });
     command("subtitle/save/as", "Default", [main] { showCommandUi(main, "subtitle/save/as"); });
     command("tool/export", "Default", [main] { showCommandUi(main, "tool/export"); }, [&] { return !automationVM.busy(); });
@@ -49,7 +50,7 @@
     command("time/lead/out", "Audio", [&] { audioVM.addLeadOut(); }, [&] { return gridModel.selectionCount() > 0; });
     command("video/open", "Default", [main] { showCommandUi(main, "video/open"); });
     command("video/close", "Default", [&] { videoVM.closeVideo(); }, [&] { return videoVM.hasVideo(); });
-    command("video/open/dummy", "Default", [&] { videoVM.openDummyVideo(0, 0, 0, 0); });
+    command("video/open/dummy", "Default", [main] { showCommandUi(main, "video/open/dummy"); });
     command("video/details", "Default", [main] { showCommandUi(main, "video/details"); }, [&] { return videoVM.hasVideo(); });
     command("video/jump", "Default", [main] { showCommandUi(main, "video/jump"); }, [&] { return videoVM.hasVideo(); });
     command("video/jump/start", "Default", [&] { videoVM.seekToActiveLine(); }, [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });

@@ -29,6 +29,7 @@
 #include "viewmodels/select_lines_vm.h"
 #include "viewmodels/paste_over_vm.h"
 #include "viewmodels/attachments_vm.h"
+#include "viewmodels/color_picker_vm.h"
 #include "viewmodels/fonts_collector_vm.h"
 #include "viewmodels/shift_times_vm.h"
 #include "viewmodels/styles_vm.h"
@@ -107,6 +108,7 @@ int runStage19BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage20IntegrationTest(QQmlApplicationEngine &engine);
 int runStage21IntegrationTest(QQmlApplicationEngine &engine);
 int runStage22IntegrationTest(QQmlApplicationEngine &engine);
+int runStage23IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -133,6 +135,7 @@ int main(int argc, char *argv[]) {
     bool stage20Test = false;
     bool stage21Test = false;
     bool stage22Test = false;
+    bool stage23Test = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -151,6 +154,7 @@ int main(int argc, char *argv[]) {
         stage20Test |= QByteArray(argv[i]) == "--stage20";
         stage21Test |= QByteArray(argv[i]) == "--stage21";
         stage22Test |= QByteArray(argv[i]) == "--stage22";
+        stage23Test |= QByteArray(argv[i]) == "--stage23";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -205,6 +209,7 @@ int main(int argc, char *argv[]) {
     HotkeyViewModel hotkeyVM;
     ThemeViewModel themeVM;
     PropertiesViewModel propertiesVM(&script, &i18n, &undoManager);
+    ColorPickerViewModel colorPickerVM;
     // The grid model is constructed before the edit box so that it rebuilds its
     // row index first when UndoManager::restored fires (see undo_manager.h).
     SubtitleGridModel gridModel(&script, &undoManager);
@@ -217,6 +222,7 @@ int main(int argc, char *argv[]) {
     FontsCollectorViewModel fontsCollectorVM(&script, &documentVM);
     StylesViewModel stylesVM(&script, &undoManager);
     VideoViewModel videoVM(&script, &gridModel, &undoManager);
+    propertiesVM.setVideoViewModel(&videoVM);
     AudioViewModel audioVM(&script, &gridModel, &undoManager);
     // Stage 19B: karaoke split/timing view model. It shares the wx-free
     // AssKaraoke parser and auditions syllables through AudioViewModel.
@@ -329,6 +335,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("attachmentsVM", &attachmentsVM);
     engine.rootContext()->setContextProperty("fontsCollectorVM", &fontsCollectorVM);
     engine.rootContext()->setContextProperty("stylesVM", &stylesVM);
+    engine.rootContext()->setContextProperty("colorPickerVM", &colorPickerVM);
     engine.rootContext()->setContextProperty("videoVM", &videoVM);
     engine.rootContext()->setContextProperty("visualToolsVM", &visualToolsVM);
     engine.rootContext()->setContextProperty("audioVM", &audioVM);
@@ -426,6 +433,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage22Test) return runStage22IntegrationTest(engine);
     if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);

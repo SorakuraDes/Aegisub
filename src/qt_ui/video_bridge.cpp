@@ -231,12 +231,18 @@ std::vector<MediaTrackInfo> VideoBridge::ProbeVideoTracks(agi::fs::path const &p
     return tracks;
 }
 
-bool VideoBridge::OpenDummy(int width, int height, double fps, int frame_count,
-                            std::string *error) {
+bool VideoBridge::OpenDummy(int width, int height, std::string const &fps, int frame_count,
+                            int red, int green, int blue, bool pattern, std::string *error) {
     Close();
     Initialize();
 
-    if (width <= 0 || height <= 0 || frame_count <= 0 || fps <= 0.0) {
+    agi::vfr::Framerate framerate;
+    if (!DummyVideoProvider::TryParseFramerate(fps, framerate) || !framerate.IsLoaded()) {
+        if (error)
+            *error = "Invalid frame rate: " + fps;
+        return false;
+    }
+    if (width <= 0 || height <= 0 || frame_count <= 0) {
         if (error)
             *error = "Invalid dummy video parameters";
         return false;
@@ -244,8 +250,11 @@ bool VideoBridge::OpenDummy(int width, int height, double fps, int frame_count,
 
     try {
         impl_->provider = agi::make_unique<DummyVideoProvider>(
-            agi::vfr::Framerate(fps), frame_count, width, height,
-            agi::Color(31, 31, 31), true);
+            framerate, frame_count, width, height,
+            agi::Color(static_cast<unsigned char>(std::clamp(red, 0, 255)),
+                       static_cast<unsigned char>(std::clamp(green, 0, 255)),
+                       static_cast<unsigned char>(std::clamp(blue, 0, 255))),
+            pattern);
         // The dummy provider reports no keyframes (GetKeyFrames() == {}).
         impl_->provider_fps = impl_->provider->GetFPS();
         impl_->provider_keyframe_frames.clear();
@@ -348,6 +357,14 @@ std::vector<int> const &VideoBridge::GetEffectiveKeyframeFrames() const {
 
 std::string VideoBridge::DecoderName() const {
     return impl_->provider ? impl_->provider->GetDecoderName() : std::string();
+}
+
+std::string VideoBridge::ColorSpace() const {
+    return impl_->provider ? impl_->provider->GetColorSpace() : std::string();
+}
+
+std::string VideoBridge::RealColorSpace() const {
+    return impl_->provider ? impl_->provider->GetRealColorSpace() : std::string();
 }
 
 int VideoBridge::TimeAtFrame(int frame) const {

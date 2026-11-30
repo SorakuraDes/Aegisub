@@ -34,6 +34,35 @@ Window {
         return /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#000000"
     }
 
+    // 0 primary, 1 secondary, 2 outline, 3 shadow. The picker returns the
+    // colour and opacity together and StylesViewModel applies both in one
+    // commit, so choosing a colour is a single undo step.
+    function pickStyleColor(which) {
+        let hex = "#FFFFFF"
+        let alpha = 255
+        if (which === 0) {
+            hex = stylesVM.primaryColor
+            alpha = stylesVM.primaryAlpha
+        } else if (which === 1) {
+            hex = stylesVM.secondaryColor
+            alpha = stylesVM.secondaryAlpha
+        } else if (which === 2) {
+            hex = stylesVM.outlineColor
+            alpha = stylesVM.outlineAlpha
+        } else {
+            hex = stylesVM.shadowColor
+            alpha = stylesVM.shadowAlpha
+        }
+        styleColorPicker.openForColor(hex, 1, alpha, function(chosenHex, chosenAlpha) {
+            stylesVM.setStyleColor(which, chosenHex, chosenAlpha)
+            stylesWindow.loadStyleForm()
+        })
+    }
+
+    ColorPickerDialog {
+        id: styleColorPicker
+    }
+
     function loadStyleForm() {
         if (stylesVM.currentIndex < 0)
             return
@@ -259,11 +288,17 @@ Window {
 
                         Label { text: i18n.t("Primary"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
                         Rectangle {
+                            objectName: "stylePrimarySwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
                             radius: 3
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(primaryHex.text)
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: stylesWindow.pickStyleColor(0)
+                            }
                         }
                         TextField {
                             id: primaryHex
@@ -296,11 +331,17 @@ Window {
 
                         Label { text: i18n.t("Secondary"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
                         Rectangle {
+                            objectName: "styleSecondarySwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
                             radius: 3
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(secondaryHex.text)
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: stylesWindow.pickStyleColor(1)
+                            }
                         }
                         TextField {
                             id: secondaryHex
@@ -333,11 +374,17 @@ Window {
 
                         Label { text: i18n.t("Outline"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
                         Rectangle {
+                            objectName: "styleOutlineSwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
                             radius: 3
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(outlineHex.text)
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: stylesWindow.pickStyleColor(2)
+                            }
                         }
                         TextField {
                             id: outlineHex
@@ -370,11 +417,17 @@ Window {
 
                         Label { text: i18n.t("Shadow"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
                         Rectangle {
+                            objectName: "styleShadowSwatch"
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 24
                             radius: 3
                             border.color: themeVM.outline
                             color: stylesWindow.safeColor(shadowHex.text)
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: stylesWindow.pickStyleColor(3)
+                            }
                         }
                         TextField {
                             id: shadowHex

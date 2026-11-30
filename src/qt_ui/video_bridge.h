@@ -52,7 +52,12 @@ public:
     /// Returns false and fills `error` on failure.
     bool OpenFile(agi::fs::path const &path, std::string *error, int preferredTrack = -1);
     /// Open the dummy (checkerboard) video without touching the filesystem.
-    bool OpenDummy(int width, int height, double fps, int frame_count, std::string *error);
+    ///
+    /// `fps` accepts the same syntax as the original dialog (decimal like
+    /// "23.976" or a rational like "24000/1001"); `color` is the flat colour or
+    /// the first checkerboard colour; `pattern` toggles the checkerboard.
+    bool OpenDummy(int width, int height, std::string const &fps, int frame_count,
+                   int red, int green, int blue, bool pattern, std::string *error);
     void Close();
     bool IsOpen() const;
 
@@ -75,6 +80,9 @@ public:
     agi::vfr::Framerate FramerateSnapshot() const;
     bool HasAudio() const;
     std::string DecoderName() const;
+    /// Provider colour space and the source (pre-conversion) colour space.
+    std::string ColorSpace() const;
+    std::string RealColorSpace() const;
 
     /// Replace the effective timecodes with an externally loaded VFR file.
     /// Opening a new video drops the override and returns to the provider's

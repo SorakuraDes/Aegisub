@@ -615,6 +615,28 @@ void StylesViewModel::setShadowAlpha(int value) {
     finishChange(QStringLiteral("Edit shadow alpha"));
 }
 
+void StylesViewModel::setStyleColor(int which, const QString &hex, int opacity) {
+    AssStyle *style = current();
+    if (!style)
+        return;
+    agi::Color *target = nullptr;
+    const char *description = nullptr;
+    switch (which) {
+    case 0: target = &style->primary; description = "Edit primary color"; break;
+    case 1: target = &style->secondary; description = "Edit secondary color"; break;
+    case 2: target = &style->outline; description = "Edit outline color"; break;
+    case 3: target = &style->shadow; description = "Edit shadow color"; break;
+    default: return;
+    }
+    agi::Color color = *target;
+    setColorHex(color, hex);
+    setColorOpacity(color, opacity);
+    if (color == *target)
+        return;
+    *target = color;
+    finishChange(QString::fromLatin1(description));
+}
+
 // ---------------------------------------------------------------------------
 // Layout
 // ---------------------------------------------------------------------------

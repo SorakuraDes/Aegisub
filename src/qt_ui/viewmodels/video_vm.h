@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <memory>
 #include <vector>
@@ -87,6 +88,23 @@ class VideoViewModel final : public QObject {
     Q_PROPERTY(qreal panY READ panY NOTIFY panChanged)
     /// Path written by the most recent frame snapshot.
     Q_PROPERTY(QString lastSnapshotPath READ lastSnapshotPath NOTIFY snapshotChanged)
+    /// True when the current provider is the synthetic Dummy video.
+    Q_PROPERTY(bool isDummyVideo READ isDummyVideo NOTIFY videoInfoChanged)
+    /// Parameters of the currently open Dummy video (empty for real videos).
+    Q_PROPERTY(QString dummyFpsString READ dummyFpsString NOTIFY videoInfoChanged)
+    Q_PROPERTY(QString dummyColor READ dummyColor NOTIFY videoInfoChanged)
+    Q_PROPERTY(bool dummyPattern READ dummyPattern NOTIFY videoInfoChanged)
+    /// Video Details fields (all read-only).
+    Q_PROPERTY(QString providerName READ providerName NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString colorSpace READ colorSpace NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString realColorSpace READ realColorSpace NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString videoDurationText READ videoDurationText NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString frameRateText READ frameRateText NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString aspectRatioText READ aspectRatioText NOTIFY videoDetailsChanged)
+    Q_PROPERTY(int displayWidth READ displayWidth NOTIFY videoDetailsChanged)
+    Q_PROPERTY(int displayHeight READ displayHeight NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString keyframeSourceText READ keyframeSourceText NOTIFY videoDetailsChanged)
+    Q_PROPERTY(QString videoDetailsText READ videoDetailsText NOTIFY videoDetailsChanged)
 
 public:
     VideoViewModel(AssFile *file, SubtitleGridModel *gridModel, UndoManager *undoManager,
@@ -135,6 +153,29 @@ public:
     qreal panX() const { return pan_x_; }
     qreal panY() const { return pan_y_; }
     QString lastSnapshotPath() const { return last_snapshot_path_; }
+
+    bool isDummyVideo() const { return dummy_video_; }
+    QString dummyFpsString() const { return dummy_fps_string_; }
+    QString dummyColor() const { return dummy_color_; }
+    bool dummyPattern() const { return dummy_pattern_; }
+
+    QString providerName() const;
+    QString colorSpace() const;
+    QString realColorSpace() const;
+    QString videoDurationText() const;
+    QString frameRateText() const;
+    QString aspectRatioText() const;
+    int displayWidth() const;
+    int displayHeight() const;
+    QString keyframeSourceText() const;
+    /// Plain-text block used by the Video Details Copy button and the tests.
+    QString videoDetailsText() const;
+    /// Persisted Dummy video defaults ({fpsString,width,height,length,color,pattern}).
+    Q_INVOKABLE QVariantMap dummyVideoDefaults() const;
+    /// Duration of `frames` frames at `fps` in H:MM:SS.CC, or "-" if invalid.
+    Q_INVOKABLE QString dummyDurationText(const QString &fps, int frames) const;
+    /// Copy videoDetailsText() to the system clipboard.
+    Q_INVOKABLE bool copyVideoDetails();
     /// Middle-button drag from VideoViewportItem.
     Q_INVOKABLE void panBy(qreal dx, qreal dy);
     Q_INVOKABLE void resetPan();
@@ -211,6 +252,11 @@ public:
     /// defaults".
     Q_INVOKABLE bool openDummyVideo(int width = 1280, int height = 720,
                                     double fps = 23.976, int length = 36000);
+    /// Open the Dummy video with the values collected by DummyVideoDialog and
+    /// persist them under the original Video/Dummy/* and Colour/... keys.
+    Q_INVOKABLE bool openDummyVideoOptions(int width, int height, const QString &fps,
+                                           int length, const QString &color,
+                                           bool pattern);
     Q_INVOKABLE void closeVideo();
 
     Q_INVOKABLE void seekFrame(int frame);
@@ -252,6 +298,7 @@ signals:
     void aspectRatioChanged();
     void overscanMaskChanged();
     void showSliderKeyframesChanged();
+    void videoDetailsChanged();
     void panChanged();
     void snapshotChanged();
     void snapshotSaved(const QString &path);
@@ -265,6 +312,9 @@ signals:
 
 private:
     bool openLocalPathImpl(const QString &path, int trackId, bool interactive);
+    /// Shared Dummy-video opener. `persist` writes the Video/Dummy/* options.
+    bool openDummyParams(int width, int height, QString fps, int length,
+                         int red, int green, int blue, bool pattern, bool persist);
     void onVideoOpened(const QString &name);
     void rebuildKeyframes();
     void rebuildKeyframeData();
@@ -330,6 +380,10 @@ private:
     qreal pan_x_ = 0.0;
     qreal pan_y_ = 0.0;
     QString last_snapshot_path_;
+    bool dummy_video_ = false;
+    QString dummy_fps_string_;
+    QString dummy_color_ = QStringLiteral("#1F1F1F");
+    bool dummy_pattern_ = true;
     agi::signal::Connection overscan_option_;
     agi::signal::Connection slider_keyframes_option_;
     /// True while playback is clocked by the audio player instead of the wall

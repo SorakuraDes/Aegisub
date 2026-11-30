@@ -4,6 +4,30 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 23：5 个核心半成品弹窗补全（Properties / Dummy / Autosave / Video Details / ColorPicker）
+
+基线 `feature@b34ae5b2a`（Stage 22 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
+
+- **原版核对**：
+  - [dialog_properties.cpp](../src/dialog_properties.cpp)：8 个 Script Info 文本域（`Title` / `Original Script` / `Original Translation` / `Original Editing` / `Original Timing` / `Synch Point` / `Script Updated By` / `Update Details`）、`PlayResX/Y`、`LayoutResX/Y`（两个 From Video 按钮都按 DAR 换算显示尺寸）、`WrapStyle` 0–3、`ScaledBorderAndShadow`（`boost::iequals(...,"yes")`）、`YCbCr Matrix`（`resolution_resampler.cpp` 的 9 个只读选项）。原版 `OnOK` 逐字段比较，只有确有变化才 `Commit(_("property changes"), COMMIT_SCRIPTINFO)`。
+  - [dialog_dummy_video.cpp](../src/dialog_dummy_video.cpp)：11 个分辨率预设、宽/高 1–100000、`Video/Dummy/FPS String`（小数或 `num/den`）、`Video/Dummy/Last/{Width,Height,Length}`、`Colour/Video Dummy/Last Colour`、`Video/Dummy/Pattern`，时长用 `Framerate::TimeAtFrame(length)` 实时显示，确认后把全部参数交给 `DummyVideoProvider::MakeFilename`。
+  - [dialog_autosave.cpp](../src/dialog_autosave.cpp)：扫描 `Path/Auto/Save`，按版本时间倒序；双击版本即打开。Qt 版按任务要求只扫描该目录的 `.ass`，不扫描 Backup/recovered 目录，但同样按最后修改时间倒序。
+  - [dialog_video_details.cpp](../src/dialog_video_details.cpp)：`File name` / `FPS` / `Resolution`（含 AR 约分）/ `Length`（帧数 + 时长）/ `Decoder`；Qt 版按任务扩展为完整只读信息 + Copy。
+  - [dialog_colorpicker.cpp](../src/dialog_colorpicker.cpp)：光谱 + 色相条 + Alpha 条、RGB/HSV、ASS/HTML/Alpha、8×4 最近色（`Tool/Colour Picker/Recent Colours`）、新旧对比。Qt 版不移植屏幕取色器与 HSL 列。
+- **Properties**：[`PropertiesViewModel`](../src/qt_ui/viewmodels/properties_vm.cpp) 新增 `scriptInfo`（固定白名单的 `[Script Info]` 快照）、`ycbcrMatrixOptions`（从 `MatrixNames()` 逐字复制的 `None`/`TV.601`/`PC.601`/`TV.709`/`PC.709`/`TV.FCC`/`PC.FCC`/`TV.240M`/`PC.240M`）、`videoResolution()` 与 `applyScriptInfo(QVariantMap)`。`applyScriptInfo` 只处理白名单字段、逐字段比较后写入，最后用 **`amend_id = -1` 单次** `COMMIT_SCRIPTINFO`；因此一次 `Ctrl+Z` 整体回退，未编辑的自定义 `[Script Info]` 字段不会丢。[`PropertiesWindow.qml`](../src/qt_ui/PropertiesWindow.qml) 重写为可滚动全字段表单，显式回填（坑 26），`From Video` 只改表单、不提交，OK 才批量应用；`Dump ASS` 保留。
+- **Dummy Video**：[`VideoBridge::OpenDummy`](../src/qt_ui/video_bridge.cpp) 改为接收 FPS 字符串、RGB 与 pattern，并用原版 `DummyVideoProvider::TryParseFramerate` 解析 `24000/1001` 这类有理数；`VideoViewModel::openDummyVideoOptions()` 把参数交给 provider 后，按原键持久化并立即 `FlushOptions`，`dummyVideoDefaults()` 供对话框重开回填。新增 [`DummyVideoDialog.qml`](../src/qt_ui/DummyVideoDialog.qml)：11 个预设（非预设值显示 `Custom`）、宽/高、FPS、帧数、实时 `H:MM:SS.CC` 时长、颜色块（打开 ColorPicker）与棋盘格。无头/测试路径的无参快捷调用 `openDummyVideo(width,height,fps,length)` 保持原有暗色棋盘格行为。
+- **Open Autosaved**：[`hotkey_commands.inc`](../src/qt_ui/hotkey_commands.inc) 登记 `subtitle/open/autosave`，[`Main.qml`](../src/qt_ui/Main.qml) 按 `default_menu.json` 放在 Open Subtitles 之后。[`DocumentViewModel`](../src/qt_ui/viewmodels/document_vm.cpp) 新增 `autosaveFiles()`（`Path/Auto/Save`、`*.ass`、按 mtime 倒序、返回文件名/路径/修改时间/大小）、`autosaveDirectory()` 与 `openAutosave()`。打开时走**未命名恢复文档**：`loadFromPath(..., asAutosave=true)` 保留内容但清空 `filePath`，显示名 `<原名>.ass [Autosaved]`，不写 MRU、不做原文件备份，避免把 `?autosave` 路径当成 Ctrl+S 的覆盖目标。[`AutosaveDialog.qml`](../src/qt_ui/AutosaveDialog.qml) 空目录显示提示并禁用 Open，双击/回车打开；打开前由 Main.qml 的 `requestAction("autosave", path)` 走统一 Dirty Guard。
+- **Video Details**：[`VideoViewModel`](../src/qt_ui/viewmodels/video_vm.cpp) 暴露 `providerName`（Dummy / FFmpegSource+decoder）、`colorSpace`/`realColorSpace`、`videoDurationText`（总时长，按 `Framerate::TimeAtFrame(frameCount)` 计算）、`frameRateText`（CFR/VFR + external timecodes）、`aspectRatioText`（DAR + 原生比例 + 模式）、`displayWidth/Height`、`keyframeSourceText`（External/Provider/None）、`videoDetailsText` 与 `copyVideoDetails()`。新增 [`VideoDetailsDialog.qml`](../src/qt_ui/VideoDetailsDialog.qml)，14 行只读字段 + Copy/Close；打开时先 `refresh()` 再 `open()`（Material Dialog 的 `opened` 在入场动画后才发）。
+- **ColorPicker**：新增 [`ColorPickerViewModel`](../src/qt_ui/viewmodels/color_picker_vm.cpp)（RGB/HSV/hex 转换、`#RGB` 展开、最近色去重并持久化到 `Tool/Colour Picker/Recent Colours`，上限 32）与全站复用的 [`ColorPickerDialog.qml`](../src/qt_ui/ColorPickerDialog.qml)：SV 色板/色相条/Alpha 条都是 Canvas + MouseArea，支持点击与拖动；RGB/HSV/Hex 数值联动；新旧色块对比；普通透明度（0–255）与 ASS 透明度（`&HAA`，00 不透明）两种模式；OK 时记录最近色并通过回调回填。[`StylesWindow.qml`](../src/qt_ui/StylesWindow.qml) 的 4 个色块点击即弹选，`StylesViewModel::setStyleColor()` 把颜色与不透明度合成**一条**提交；[`DummyVideoDialog.qml`](../src/qt_ui/DummyVideoDialog.qml) 背景色与 [`PreferencesWindow.qml`](../src/qt_ui/PreferencesWindow.qml) Colors 色块（与既有 hex 输入并存）也接入同一组件。
+- **验证**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe` 与全量双轨 `bash .build-tools/build_ninja.sh` 均 `EXIT 0`。新增 [Stage 23 集成测试](../src/qt_ui/stage23_integration_test.cpp)（`--stage23`，注册为 `qt-stage23-dialogs`），覆盖：Properties 全字段/From Video/单次撤销/自定义字段保留/ASS 重开、Dummy 自定义参数与配置持久化、隔离 `?autosave` 目录的中文文件倒序/空目录禁用/恢复副本不覆盖原文件/Dirty Guard、Video Details 的 VFR/外部关键帧/时长/AR/色彩空间与 Copy 剪贴板、ColorPicker 的 SV/Hue/Alpha 选色、RGB/HSV/Hex 联动、Recent Colors 持久化及 Styles/Dummy/Preferences 回填（一次撤销、无多余脏标记）。Qt 6.6.3 SDK、离屏软件渲染、可写 `TEMP`（本机用 `build/qt-test-tmp`）、`QT_QPA_FONTDIR=C:/Windows/Fonts` 下 `meson test -C build --no-rebuild -j1 'qt-*'`：**17/17 通过，退出 0**。设置 `AEGISUB_STAGE23_SCREENSHOTS` 可输出 `stage23-{properties,dummy-video,autosave,video-details,colorpicker}-{dark,light}.png`，本机已采集到 `.build-tools/stage23/`（不入库）。
+- **已知差异**：
+  - Properties 是一次性批次提交，而不是原版“逐字段比较后一次提交”的等价结果；行为与 Undo 粒度一致。表单用滚动容纳全部字段，700px 高窗口下 ScaledBorderAndShadow 下方的说明文字可能需要滚动。
+  - Dummy 的视频名显示实际解析后的 FPS 字符串（如 `30000/1001`），原版是原始输入；非预设分辨率在预设下拉里显示 `Custom`（原版是空选择）。
+  - Autosave 仅扫描 `Path/Auto/Save`（任务范围），不含原版的 `?user/autoback` `.ORIGINAL.ass` 与 `?user/recovered`；恢复文档使用 `[Autosaved]` 后缀且强制 Save As，这是有意的原文件保护，比原版“直接以 autosave 路径打开”更安全。
+  - Video Details 的时长用 `H:MM:SS.CC`（原版 `GetAssFormatted(true)` 是毫秒）；DAR 行同时给原生约分比例与当前模式，显示尺寸按生效 DAR 计算。
+  - ColorPicker 没有原版的屏幕取色器（eyedropper）与 HSL 列，ASS 输入框用 `&HAABBGGRR&` 预览代替可编辑的 ASS 字符串；最近色上限 32（与原版 8×4 一致），没有“清空最近色”按钮（VM 提供 `clearRecentColors()` 供测试/后续 UI 使用）。
+  - 新文案（`From Video`、`Script Properties`、`Open Autosaved Subtitles...` 等）尚未进 po，实际显示英文；Material Dialog 有入场/退场动画，测试按 `visible` 轮询而不是固定延时。
+
 ## Stage 22：Rotate XY / Vector Clip / Perspective（视频视觉工具 8/8 齐备）
 
 基线 `feature@589e11a57`（Stage 21 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
@@ -353,6 +377,13 @@ Stage 22 增加 `stage22_integration_test.cpp`（`--stage22`，注册为
 `qt-stage22-visual-tools`）与 `icons/{3d_rotation,polyline,transform}.svg`，并把
 `ass_tag_utils` 扩展成包含 3D 旋转、矢量裁剪路径与透视正逆求解的纯 C++ 模块。
 
+Stage 23 增加 `stage23_integration_test.cpp`（`--stage23`，注册为
+`qt-stage23-dialogs`）、`ColorPickerDialog.qml`、`DummyVideoDialog.qml`、
+`AutosaveDialog.qml`、`VideoDetailsDialog.qml` 与
+`viewmodels/color_picker_vm.{h,cpp}`；`PropertiesWindow.qml` 重写为全字段表单，
+`VideoBridge::OpenDummy` 与 `VideoViewModel`/`DocumentViewModel`/`StylesViewModel`
+增加对应配置、恢复与颜色接口。
+
 ## 3. 架构
 
 ```
@@ -551,12 +582,13 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style 与多选 `<multiple>` 已在 Stage 21 补齐；仍没有原版的时间微调按钮（±10ms/±帧）与自动定位到视频时间，`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库），边距钳制为 `0..9999`（比 wx 窄），新增字段的 UI 文案还没进 po，实际显示英文。
 - **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作（含 Undo/Redo），但键盘范围选择（`Shift+↑/↓`）、拖拽框选、表头点击排序、跨行拖动都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
-- **样式管理器限制**：只编辑当前脚本的 `[V4+ Styles]`，不读写样式库/样式目录（`AssStyleStorage`）；未暴露 ScaleX/ScaleY、Spacing、Angle、Encoding；没有颜色选择器（只能填 `#RRGGBB` + Alpha）、不能多选样式；预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
+- **样式管理器限制**：只编辑当前脚本的 `[V4+ Styles]`，不读写样式库/样式目录（`AssStyleStorage`）；未暴露 ScaleX/ScaleY、Spacing、Angle、Encoding；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但不能多选样式；预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
 - **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）。
 - **大文件性能**：`ListView` 已复用 delegate，但尚无分页/滚动加载。
 - **没有最近文件列表 / 另存时的编码选择器**（当前保存固定 UTF-8，打开时自动检测）。
 - **未保存确认框**：`Save` 分支里如果用户取消了「另存为」系统对话框，原动作（New/Open/退出）会停住而不是继续/中止；没有「稍后再说」以外的记忆。
-- **只做了 Backup 一个首选项页**、Properties 只做了 3 个字段（标题是每次按键提交，靠 1000ms 合并成一步）。
+- **Properties 已补全**：8 个 Script Info 文本域、LayoutRes、YCbCr Matrix、WrapStyle、ScaledBorderAndShadow 与两个 From Video 均已接入；仍没有原版的 Help 按钮和“修改后立即生效”的逐字段提交（统一在 OK 时单次提交）。
+- **Autosave / Dummy / Video Details / ColorPicker 限制**：Autosave 只扫描 `Path/Auto/Save`，不含 Backup 与 recovered 目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
 - **视频预览（Stage 10A）限制**：索引视频与构建 libass 字体缓存走同步版 `QtBackgroundRunner`，**首次打开会短暂卡住 UI**（没有进度对话框/取消）；帧解码在 GUI 线程同步完成，4K/高码率播放可能掉帧；没有 DAR 非等比拉伸、缩放/裁切、旋转显示（旋转/翻转由原 ffms provider 处理）；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）；`Open Video...` 的 Windows 原生文件对话框已由 Stage 11B 的自动化覆盖（原生 `#32770`，控件 id 1148/1），多视频轨文件由 Qt `TrackPickerDialog` 选轨（见下条）。
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
 - **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有频谱/立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；没有“自动滚动跟随播放头”；播放只支持活动行区间，没有循环播放与速率控制；音频电平/波形颜色不可配置（固定配色）。

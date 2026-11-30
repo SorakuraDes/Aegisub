@@ -11,6 +11,18 @@ Window {
     minimumHeight: 325
     title: i18n.t("Preferences")
     color: themeVM.surface
+
+    ColorPickerDialog {
+        id: prefsColorPicker
+    }
+
+    function pickPreferenceColor(key, value) {
+        const initial = String(value)
+        prefsColorPicker.openForColor(initial, 0, 255, function(hex) {
+            preferencesVM.setOption(key, hex)
+        })
+    }
+
     Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
     Material.accent: themeVM.primary
     Material.background: themeVM.surfaceContainer
@@ -624,12 +636,19 @@ Window {
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: colorRow.label; color: themeVM.onSurface; wrapMode: Text.Wrap }
                             Rectangle {
+                                objectName: "colorSwatch/" + colorRow.key
                                 visible: !colorRow.alpha
                                 Layout.preferredWidth: 24
                                 Layout.preferredHeight: 24
                                 radius: 4
                                 color: colorRow.alpha ? "transparent" : colorRow.value
                                 border.color: themeVM.outline
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: prefs.pickPreferenceColor(colorRow.key,
+                                                                        colorRow.value)
+                                }
                             }
                             Loader {
                                 sourceComponent: colorRow.alpha ? alphaSpin : rgbInput

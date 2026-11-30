@@ -83,13 +83,17 @@ public:
     void setStrikeout(bool value);
 
     QString primaryColor() const;
-    void setPrimaryColor(const QString &value);
-    QString secondaryColor() const;
+    void setPrimaryColor(const QString &value);    QString secondaryColor() const;
     void setSecondaryColor(const QString &value);
     QString outlineColor() const;
     void setOutlineColor(const QString &value);
     QString shadowColor() const;
     void setShadowColor(const QString &value);
+
+    /// Set one of the four colours (0 primary, 1 secondary, 2 outline,
+    /// 3 shadow) together with its opacity in a single commit, so choosing a
+    /// colour in ColorPickerDialog is one undo step, not two.
+    Q_INVOKABLE void setStyleColor(int which, const QString &hex, int opacity);
     int primaryAlpha() const;
     void setPrimaryAlpha(int value);
     int secondaryAlpha() const;

@@ -67,6 +67,7 @@ ApplicationWindow {
     readonly property bool showVideoPanel: videoVM.hasVideo && (workspaceLayout === 1 || workspaceLayout === 3)
     readonly property bool showAudioPanel: audioVM.hasAudio && (workspaceLayout === 2 || workspaceLayout === 3)
     property string recentSubtitle: ""
+    property string recentAutosave: ""
 
     // Pending File-menu action while the unsaved-changes dialog is up, and the
     // action to resume once a (possibly Save As) save finished.
@@ -275,6 +276,9 @@ ApplicationWindow {
         resampleDialog.close()
         jumpDialog.close()
         detailsDialog.close()
+        dummyVideoDialog.close()
+        autosaveDialog.close()
+        globalColorPicker.close()
         attachmentsDialog.close()
         if (fontsCollectorDialog !== null) fontsCollectorDialog.close()
         pasteOverDialog.close()
@@ -334,6 +338,8 @@ ApplicationWindow {
             openDialog.open()
         } else if (action === "recent") {
             documentVM.openLocalPath(recentSubtitle)
+        } else if (action === "autosave") {
+            documentVM.openAutosave(recentAutosave)
         } else if (action === "quit") {
             forceClose = true
             mainWindow.close()
@@ -346,6 +352,8 @@ ApplicationWindow {
     function requestAction(action, path) {
         if (action === "recent")
             recentSubtitle = path
+        if (action === "autosave")
+            recentAutosave = path
         if (documentVM.dirty) {
             pendingAction = action
             unsavedDialog.open()
@@ -379,6 +387,7 @@ ApplicationWindow {
         || videoDialog.visible || audioDialog.visible
         || timecodeOpenDialog.visible || timecodeSaveDialog.visible
         || keyframeOpenDialog.visible || keyframeSaveDialog.visible || customArDialog.visible
+        || dummyVideoDialog.visible || autosaveDialog.visible || globalColorPicker.visible
 
     function findNext() {
         if (searchVM.query.length === 0)
@@ -436,6 +445,7 @@ ApplicationWindow {
         switch (commandId) {
         case "subtitle/new": mainWindow.requestAction("new"); break
         case "subtitle/open": mainWindow.requestAction("open"); break
+        case "subtitle/open/autosave": autosaveDialog.openDialog(); break
         case "subtitle/save": mainWindow.saveDocument(); break
         case "subtitle/save/as": saveAsDialog.open(); break
         case "tool/export": exportSubtitlesDialog.open(); break
@@ -452,7 +462,8 @@ ApplicationWindow {
         case "tool/line/select": mainWindow.openSelectLines(); break
         case "time/shift": mainWindow.openShiftTimes(); break
         case "video/open": videoDialog.open(); break
-        case "video/details": detailsDialog.open(); break
+        case "video/open/dummy": dummyVideoDialog.openDialog(); break
+        case "video/details": detailsDialog.refresh(); detailsDialog.open(); break
         case "video/jump": jumpDialog.open(); break
         case "video/copy_coordinates":
             if (videoPanelLoader.item)
@@ -516,6 +527,7 @@ ApplicationWindow {
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("New Subtitles"); commandId: "subtitle/new"}
             CommandMenuItem { text: i18n.t("Open Subtitles..."); commandId: "subtitle/open"}
+            CommandMenuItem { objectName: "openAutosavedMenuItem"; text: i18n.t("Open Autosaved Subtitles..."); commandId: "subtitle/open/autosave"}
             CommandMenuItem { text: i18n.t("Save Subtitles"); commandId: "subtitle/save"}
             CommandMenuItem { text: i18n.t("Save Subtitles as..."); commandId: "subtitle/save/as"}
             CommandMenuItem {
@@ -943,27 +955,22 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    VideoDetailsDialog {
         id: detailsDialog
-        objectName: "videoDetailsDialog"
-        title: i18n.t("Video Details")
-        modal: true
-        anchors.centerIn: parent
-        width: Math.min(540, mainWindow.width - 32)
-        standardButtons: Dialog.Close
-        contentItem: GridLayout {
-            columns: 2
-            Label { text: i18n.t("Path") }
-            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: videoVM.filePath || i18n.t("Dummy Video") }
-            Label { text: i18n.t("Resolution") }
-            Label { text: videoVM.videoWidth + " × " + videoVM.videoHeight }
-            Label { text: i18n.t("FPS") }
-            Label { text: Number(videoVM.fps).toFixed(3) }
-            Label { text: i18n.t("Frames") }
-            Label { text: videoVM.frameCount }
-            Label { text: i18n.t("Keyframes") }
-            Label { text: videoVM.keyframeCount }
-        }
+    }
+
+    ColorPickerDialog {
+        id: globalColorPicker
+    }
+
+    DummyVideoDialog {
+        id: dummyVideoDialog
+        colorPicker: globalColorPicker
+    }
+
+    AutosaveDialog {
+        id: autosaveDialog
+        onOpenRequested: path => mainWindow.requestAction("autosave", path)
     }
 
     Dialog {

@@ -6,11 +6,13 @@
 
 #include "../commit_bridge.h"
 #include "undo_manager.h"
+#include "video_vm.h"
 
 #include "../../ass_dialogue.h"
 #include "../../ass_info.h"
 #include "../../ass_style.h"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -29,6 +31,22 @@ std::string toUtf8StdString(const QString &s) {
 }
 
 constexpr int kCoalesceWindowMs = 1000;
+
+/// Every field the wx dialog writes, in the order the form presents them.
+const char *const kEditableInfoKeys[] = {
+    "Title", "Original Script", "Original Translation", "Original Editing",
+    "Original Timing", "Synch Point", "Script Updated By", "Update Details",
+    "PlayResX", "PlayResY", "LayoutResX", "LayoutResY", "WrapStyle",
+    "ScaledBorderAndShadow", "YCbCr Matrix",
+};
+
+bool isEditableInfoKey(const QString &key) {
+    for (const char *candidate : kEditableInfoKeys) {
+        if (key == QLatin1String(candidate))
+            return true;
+    }
+    return false;
+}
 
 } // namespace
 
@@ -54,6 +72,7 @@ void PropertiesViewModel::onRestored() {
     emit scriptTitleChanged();
     emit playResXChanged();
     emit playResYChanged();
+    emit scriptInfoChanged();
 }
 
 void PropertiesViewModel::commitScriptInfo(const QString &description) {
@@ -98,6 +117,90 @@ void PropertiesViewModel::setPlayResY(int value) {
     file_->SetScriptInfo("PlayResY", std::to_string(value));
     commitScriptInfo(QStringLiteral("Edit PlayResY"));
     emit playResYChanged();
+}
+
+QVariantMap PropertiesViewModel::scriptInfoValues() const {
+    QVariantMap values;
+    if (!file_)
+        return values;
+    for (const char *key : kEditableInfoKeys)
+        values.insert(QString::fromLatin1(key),
+                      QString::fromUtf8(file_->GetScriptInfo(key).c_str()));
+    return values;
+}
+
+QStringList PropertiesViewModel::ycbcrMatrixOptions() const {
+    // Copied from src/resolution_resampler.cpp MatrixNames(); that translation
+    // unit also contains wx dialogs and is deliberately not linked here.
+    return {QStringLiteral("None"), QStringLiteral("TV.601"), QStringLiteral("PC.601"),
+            QStringLiteral("TV.709"), QStringLiteral("PC.709"), QStringLiteral("TV.FCC"),
+            QStringLiteral("PC.FCC"), QStringLiteral("TV.240M"), QStringLiteral("PC.240M")};
+}
+
+bool PropertiesViewModel::hasVideo() const {
+    return video_ && video_->hasVideo();
+}
+
+QString PropertiesViewModel::videoResolutionText() const {
+    if (!hasVideo())
+        return QString();
+    return QStringLiteral("%1 x %2").arg(video_->displayWidth()).arg(video_->displayHeight());
+}
+
+QVariantList PropertiesViewModel::videoResolution() const {
+    QVariantList result;
+    if (!hasVideo())
+        return result;
+    result.append(video_->displayWidth());
+    result.append(video_->displayHeight());
+    return result;
+}
+
+int PropertiesViewModel::applyScriptInfo(const QVariantMap &values) {
+    if (!file_)
+        return 0;
+
+    int count = 0;
+    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+        if (!isEditableInfoKey(it.key()))
+            continue;
+        const std::string key = it.key().toStdString();
+        const std::string value = it.value().toString().toStdString();
+        if (file_->GetScriptInfo(key) == value)
+            continue;
+        file_->SetScriptInfo(key, value);
+        ++count;
+    }
+
+    if (count == 0)
+        return 0;
+
+    // A form OK is one undo step even when several fields changed. The dialog
+    // also closes the coalescing window so a following edit starts a new step.
+    coalesce_timer_.stop();
+    commit_id_ = aegisub_qt::commit(file_, "property changes", AssFile::COMMIT_SCRIPTINFO, -1);
+
+    emit scriptTitleChanged();
+    emit playResXChanged();
+    emit playResYChanged();
+    emit scriptInfoChanged();
+    return count;
+}
+
+void PropertiesViewModel::setVideoViewModel(VideoViewModel *video) {
+    if (video_ == video)
+        return;
+    if (video_) {
+        disconnect(video_, nullptr, this, nullptr);
+    }
+    video_ = video;
+    if (video_) {
+        connect(video_, &VideoViewModel::hasVideoChanged, this,
+                &PropertiesViewModel::videoAvailabilityChanged);
+        connect(video_, &VideoViewModel::videoInfoChanged, this,
+                &PropertiesViewModel::videoAvailabilityChanged);
+    }
+    emit videoAvailabilityChanged();
 }
 
 void PropertiesViewModel::dumpAss() {

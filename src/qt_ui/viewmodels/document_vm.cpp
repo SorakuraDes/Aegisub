@@ -25,6 +25,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 
@@ -64,6 +65,38 @@ QString localPath(const std::string &path, const QDir &base) {
     }
     if (result.startsWith(QLatin1Char('?'))) return {};
     return QDir::cleanPath(base.absoluteFilePath(result));
+}
+
+// Strip the ".AUTOSAVE.ass" suffix and the timestamp segment
+// (displayName().<yyyy-MM-dd-HH-mm-ss-zzz>.AUTOSAVE.ass) so the recovered
+// document keeps its original file name. ".ORIGINAL.ass" backups are handled
+// the same way in case a user points Path/Auto/Save at the backup directory.
+QString autosaveStem(QString fileName) {
+    static const QStringList suffixes = {QStringLiteral(".AUTOSAVE.ass"),
+                                         QStringLiteral(".ORIGINAL.ass")};
+    for (const auto &suffix : suffixes) {
+        if (fileName.endsWith(suffix, Qt::CaseInsensitive)) {
+            fileName.chop(suffix.size());
+            break;
+        }
+    }
+    static const QRegularExpression timestamp(
+        QStringLiteral("\\.\\d{4}-\\d{2}-\\d{2}-\\d{2}-\\d{2}-\\d{2}-\\d{3}$"));
+    fileName.remove(timestamp);
+    if (fileName.isEmpty())
+        fileName = QStringLiteral("Untitled");
+    else if (!fileName.endsWith(QStringLiteral(".ass"), Qt::CaseInsensitive) &&
+             !fileName.endsWith(QStringLiteral(".ssa"), Qt::CaseInsensitive))
+        fileName += QStringLiteral(".ass");
+    return fileName;
+}
+
+QString formatFileSize(qint64 bytes) {
+    if (bytes < 1024)
+        return QStringLiteral("%1 B").arg(bytes);
+    if (bytes < 1024 * 1024)
+        return QStringLiteral("%1 KB").arg(double(bytes) / 1024.0, 0, 'f', 1);
+    return QStringLiteral("%1 MB").arg(double(bytes) / (1024.0 * 1024.0), 0, 'f', 2);
 }
 
 // Omit obsolete fold values from the save copy, not from the undo snapshots.
@@ -255,7 +288,7 @@ QString DocumentViewModel::filePath() const {
 
 QString DocumentViewModel::displayName() const {
     if (file_path_.isEmpty())
-        return QStringLiteral("Untitled");
+        return recovered_name_.isEmpty() ? QStringLiteral("Untitled") : recovered_name_;
     return QFileInfo(file_path_).fileName();
 }
 
@@ -282,6 +315,8 @@ void DocumentViewModel::setFilePath(const QString &path) {
     if (file_path_ == path)
         return;
     file_path_ = path;
+    if (!path.isEmpty())
+        recovered_name_.clear();
     emit filePathChanged();
     emit displayNameChanged();
 }
@@ -317,6 +352,10 @@ bool DocumentViewModel::newDocument() {
         // A new script starts with the currently open workspace media.
         grid_scroll_position_ = 0;
         setFilePath(QString());
+        if (!recovered_name_.isEmpty()) {
+            recovered_name_.clear();
+            emit displayNameChanged();
+        }
         clearErrorIfNeeded();
         if (gridModel_)
             gridModel_->refresh();
@@ -338,6 +377,10 @@ bool DocumentViewModel::newDocument() {
 }
 
 bool DocumentViewModel::loadFromPath(const QString &path) {
+    return loadFromPath(path, false);
+}
+
+bool DocumentViewModel::loadFromPath(const QString &path, bool asAutosave) {
     if (!file_)
         return false;
     if (!QFileInfo(path).isFile()) {
@@ -390,7 +433,16 @@ bool DocumentViewModel::loadFromPath(const QString &path) {
         video_zoom_ = restoreUi ? file_->Properties.video_zoom : 0.;
         video_frame_ = restoreUi ? file_->Properties.video_position : 0;
         grid_scroll_position_ = restoreUi ? std::max(0, file_->Properties.scroll_position) : 0;
-        setFilePath(path);
+        if (asAutosave) {
+            // Keep the autosave as an unnamed recovered document: Save goes
+            // through Save As and can never overwrite the autosave/original.
+            setFilePath(QString());
+            recovered_name_ = autosaveStem(QFileInfo(path).fileName())
+                              + QStringLiteral(" [Autosaved]");
+            emit displayNameChanged();
+        } else {
+            setFilePath(path);
+        }
         clearErrorIfNeeded();
         if (gridModel_) {
             gridModel_->refresh();
@@ -401,12 +453,15 @@ bool DocumentViewModel::loadFromPath(const QString &path) {
         if (undoManager_)
             undoManager_->resetToClean();
         setEncoding(QString::fromStdString(encoding));
-        backupOriginal(path);
+        if (!asAutosave) {
+            backupOriginal(path);
+            emit fileOpened(QFileInfo(path).absoluteFilePath());
+            requestLinkedMedia(path);
+        }
         emit documentReloaded();
         loading_document_ = false;
-        emit fileOpened(QFileInfo(path).absoluteFilePath());
-        requestLinkedMedia(path);
-        qInfo() << "[document] loaded" << path << "encoding" << QString::fromStdString(encoding)
+        qInfo() << "[document]" << (asAutosave ? "recovered autosave" : "loaded") << path
+                << "encoding" << QString::fromStdString(encoding)
                 << "lines" << int(file_->Events.size());
         return true;
     } catch (agi::Exception const &e) {
@@ -487,4 +542,73 @@ bool DocumentViewModel::saveFileAs(const QUrl &url) {
 
 bool DocumentViewModel::saveLocalPath(const QString &path) {
     return saveToPath(path);
+}
+
+QString DocumentViewModel::autosaveDirectory() const {
+    if (!config::opt)
+        return {};
+    const auto base = QDir(QFileInfo(aegisub_qt::OptionsFilePath()).absolutePath());
+    return localPath(OPT_GET("Path/Auto/Save")->GetString(), base);
+}
+
+QVariantList DocumentViewModel::autosaveFiles() const {
+    QVariantList result;
+    const QString directory = autosaveDirectory();
+    if (directory.isEmpty())
+        return result;
+
+    const QDir dir(directory);
+    if (!dir.exists())
+        return result;
+
+    QFileInfoList entries = dir.entryInfoList(QStringList{QStringLiteral("*.ass")},
+                                              QDir::Files | QDir::Readable, QDir::NoSort);
+    std::sort(entries.begin(), entries.end(), [](const QFileInfo &a, const QFileInfo &b) {
+        const QDateTime aTime = a.lastModified();
+        const QDateTime bTime = b.lastModified();
+        if (aTime != bTime)
+            return aTime > bTime;
+        return a.fileName() > b.fileName();
+    });
+
+    for (const auto &entry : entries) {
+        QVariantMap item;
+        item.insert(QStringLiteral("name"), autosaveStem(entry.fileName()));
+        item.insert(QStringLiteral("fileName"), entry.fileName());
+        item.insert(QStringLiteral("path"), entry.absoluteFilePath());
+        item.insert(QStringLiteral("modified"),
+                    entry.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        item.insert(QStringLiteral("modifiedMs"), entry.lastModified().toMSecsSinceEpoch());
+        item.insert(QStringLiteral("size"), formatFileSize(entry.size()));
+        item.insert(QStringLiteral("sizeBytes"), entry.size());
+        result.append(item);
+    }
+    return result;
+}
+
+bool DocumentViewModel::openAutosave(const QString &path) {
+    const QFileInfo info(path);
+    if (!info.isFile()) {
+        setError(QStringLiteral("Autosave file not found: ") + path);
+        return false;
+    }
+    if (info.suffix().compare(QStringLiteral("ass"), Qt::CaseInsensitive) != 0) {
+        setError(QStringLiteral("Not an autosaved ASS file: ") + path);
+        return false;
+    }
+
+    // Only accept files inside Path/Auto/Save: this is a recovery dialog, not a
+    // second Open dialog that could be pointed at an arbitrary file.
+    const QString directory = autosaveDirectory();
+    if (!directory.isEmpty()) {
+        const QString root = QDir::cleanPath(QFileInfo(directory).absoluteFilePath());
+        const QString file = QDir::cleanPath(info.absoluteFilePath());
+        const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+        if (!file.startsWith(prefix, Qt::CaseInsensitive)) {
+            setError(QStringLiteral("Autosave file is outside the autosave directory: ") + path);
+            return false;
+        }
+    }
+
+    return loadFromPath(info.absoluteFilePath(), true);
 }

@@ -21,9 +21,12 @@
 #include "../qt_path.h"
 #include "../aegisub_core.h"
 #include "../ffmpegsource_common_qt.h"
+#include "../../video_provider_dummy.h"
 
+#include <QColor>
 #include <QRegularExpression>
 #include <limits>
+#include <numeric>
 
 #include <libaegisub/ass/time.h>
 #include <libaegisub/exception.h>
@@ -93,6 +96,19 @@ QString formatCoordinate(qreal value) {
     if (text == QLatin1String("-0"))
         text = QStringLiteral("0");
     return text;
+}
+
+/// Reduced integer ratio ("16:9") for the given pixel dimensions.
+QString reducedRatio(int width, int height) {
+    if (width <= 0 || height <= 0)
+        return QStringLiteral("-");
+    const int divisor = std::gcd(width, height);
+    return QStringLiteral("%1:%2").arg(width / divisor).arg(height / divisor);
+}
+
+/// H:MM:SS.CC, the exact format the ASS time fields use.
+QString formatAssTimeCm(int ms) {
+    return QString::fromStdString(agi::Time(ms).GetAssFormatted(false));
 }
 
 /// Replace `path` with `data` through a same-directory temporary file plus an
@@ -343,6 +359,7 @@ void VideoViewModel::applyProviderAspectRatio() {
     }
     storeAspectRatio();
     emit aspectRatioChanged();
+    emit videoDetailsChanged();
 }
 
 void VideoViewModel::applyDocumentAspectRatio() {
@@ -358,6 +375,7 @@ void VideoViewModel::applyDocumentAspectRatio() {
         aspect_ratio_value_ = aspectRatioForMode(mode, 0.0);
     storeAspectRatio();
     emit aspectRatioChanged();
+    emit videoDetailsChanged();
 }
 
 void VideoViewModel::setAspectRatio(int mode) {
@@ -369,6 +387,7 @@ void VideoViewModel::setAspectRatio(int mode) {
     aspect_ratio_value_ = std::clamp(aspect_ratio_value_, 0.5, 5.0);
     storeAspectRatio();
     emit aspectRatioChanged();
+    emit videoDetailsChanged();
 }
 
 bool VideoViewModel::setCustomAspectRatio(const QString &text) {
@@ -381,6 +400,7 @@ bool VideoViewModel::setCustomAspectRatio(const QString &text) {
     aspect_ratio_value_ = std::clamp(value, 0.5, 5.0);
     storeAspectRatio();
     emit aspectRatioChanged();
+    emit videoDetailsChanged();
     return true;
 }
 
@@ -1056,6 +1076,10 @@ bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
     }
 
     file_path_ = info.absoluteFilePath();
+    dummy_video_ = false;
+    dummy_fps_string_.clear();
+    dummy_color_.clear();
+    dummy_pattern_ = false;
     onVideoOpened(info.fileName());
     applyProviderAspectRatio();
 
@@ -1067,6 +1091,29 @@ bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
 }
 
 bool VideoViewModel::openDummyVideo(int width, int height, double fps_value, int length) {
+    // Preserve the historical quick-open behaviour (used by the command line and
+    // by the headless tests): the script resolution is the default and the
+    // original dark checkerboard is drawn. A zero/negative fps means "default".
+    if (fps_value <= 0.0)
+        fps_value = 23.976;
+    return openDummyParams(width, height, QString::number(fps_value, 'f', 3), length,
+                           31, 31, 31, true, false);
+}
+
+bool VideoViewModel::openDummyVideoOptions(int width, int height, const QString &fps,
+                                           int length, const QString &color,
+                                           bool pattern) {
+    const QColor parsed(color);
+    if (!parsed.isValid()) {
+        setError(QStringLiteral("Invalid dummy video colour: ") + color);
+        return false;
+    }
+    return openDummyParams(width, height, fps.trimmed(), length, parsed.red(), parsed.green(),
+                           parsed.blue(), pattern, true);
+}
+
+bool VideoViewModel::openDummyParams(int width, int height, QString fps, int length,
+                                     int red, int green, int blue, bool pattern, bool persist) {
     int resolved_width = width;
     int resolved_height = height;
     if (resolved_width <= 0 || resolved_height <= 0) {
@@ -1084,26 +1131,202 @@ bool VideoViewModel::openDummyVideo(int width, int height, double fps_value, int
             : 720;
     }
 
-    if (fps_value <= 0.0)
-        fps_value = 23.976;
+    if (fps.isEmpty())
+        fps = QStringLiteral("23.976");
     if (length <= 0)
         length = 36000;
 
     std::string error;
-    if (!bridge_->OpenDummy(resolved_width, resolved_height, fps_value, length, &error)) {
+    if (!bridge_->OpenDummy(resolved_width, resolved_height, fps.toStdString(), length,
+                            red, green, blue, pattern, &error)) {
         setError(QString::fromStdString(error));
         return false;
     }
 
+    dummy_video_ = true;
+    dummy_fps_string_ = fps;
+    dummy_color_ = QColor(red, green, blue).name(QColor::HexRgb).toUpper();
+    dummy_pattern_ = pattern;
     file_path_.clear();
+
+    if (persist && config::opt) {
+        OPT_SET("Video/Dummy/FPS String")->SetString(fps.toStdString());
+        OPT_SET("Video/Dummy/Last/Width")->SetInt(resolved_width);
+        OPT_SET("Video/Dummy/Last/Height")->SetInt(resolved_height);
+        OPT_SET("Video/Dummy/Last/Length")->SetInt(length);
+        OPT_SET("Video/Dummy/Pattern")->SetBool(pattern);
+        OPT_SET("Colour/Video Dummy/Last Colour")
+            ->SetColor(agi::Color(static_cast<unsigned char>(std::clamp(red, 0, 255)),
+                                  static_cast<unsigned char>(std::clamp(green, 0, 255)),
+                                  static_cast<unsigned char>(std::clamp(blue, 0, 255))));
+        // The dialog promises "remember last choice", so persist immediately
+        // instead of waiting for application exit.
+        aegisub_qt::FlushOptions();
+    }
+
     onVideoOpened(QStringLiteral("Dummy %1x%2 @ %3 fps")
                       .arg(resolved_width)
                       .arg(resolved_height)
-                      .arg(fps_value, 0, 'f', 3));
+                      .arg(dummy_fps_string_));
     // Like the wx frontend, a positive provider DAR selects Custom.
     applyProviderAspectRatio();
     if (audio_vm_)
         audio_vm_->updateAudioFromVideo({}, false);
+    emit videoInfoChanged();
+    emit videoDetailsChanged();
+    return true;
+}
+
+QVariantMap VideoViewModel::dummyVideoDefaults() const {
+    QVariantMap values;
+    if (!config::opt) {
+        values.insert(QStringLiteral("fpsString"), QStringLiteral("24000/1001"));
+        values.insert(QStringLiteral("width"), 1280);
+        values.insert(QStringLiteral("height"), 720);
+        values.insert(QStringLiteral("length"), 40000);
+        values.insert(QStringLiteral("color"), QStringLiteral("#2FA3FE"));
+        values.insert(QStringLiteral("pattern"), false);
+        return values;
+    }
+    values.insert(QStringLiteral("fpsString"),
+                  QString::fromStdString(OPT_GET("Video/Dummy/FPS String")->GetString()));
+    values.insert(QStringLiteral("width"), int(OPT_GET("Video/Dummy/Last/Width")->GetInt()));
+    values.insert(QStringLiteral("height"), int(OPT_GET("Video/Dummy/Last/Height")->GetInt()));
+    values.insert(QStringLiteral("length"), int(OPT_GET("Video/Dummy/Last/Length")->GetInt()));
+    const auto &color = OPT_GET("Colour/Video Dummy/Last Colour")->GetColor();
+    values.insert(QStringLiteral("color"),
+                  QColor(color.r, color.g, color.b).name(QColor::HexRgb).toUpper());
+    values.insert(QStringLiteral("pattern"), OPT_GET("Video/Dummy/Pattern")->GetBool());
+    return values;
+}
+
+QString VideoViewModel::dummyDurationText(const QString &fps, int frames) const {
+    agi::vfr::Framerate framerate;
+    if (frames <= 0 || !DummyVideoProvider::TryParseFramerate(fps.toStdString(), framerate) ||
+        !framerate.IsLoaded())
+        return QStringLiteral("-");
+    return formatAssTimeCm(framerate.TimeAtFrame(frames));
+}
+
+QString VideoViewModel::providerName() const {
+    if (!hasVideo())
+        return QString();
+    if (dummy_video_)
+        return QStringLiteral("DummyVideoProvider");
+    const auto decoder = bridge_->DecoderName();
+    return decoder.empty() ? QStringLiteral("FFmpegSource")
+                           : QStringLiteral("FFmpegSource (%1)").arg(QString::fromStdString(decoder));
+}
+
+QString VideoViewModel::colorSpace() const {
+    if (!hasVideo())
+        return QString();
+    const auto value = bridge_->ColorSpace();
+    return value.empty() ? QStringLiteral("None") : QString::fromStdString(value);
+}
+
+QString VideoViewModel::realColorSpace() const {
+    if (!hasVideo())
+        return QString();
+    const auto value = bridge_->RealColorSpace();
+    return value.empty() ? QStringLiteral("None") : QString::fromStdString(value);
+}
+
+QString VideoViewModel::videoDurationText() const {
+    if (!hasVideo() || frameCount() <= 0)
+        return QStringLiteral("-");
+    // TimeAtFrame(frameCount) is the end of the last frame; the bridge clamps
+    // frame numbers to the provider range, so query the framerate directly.
+    const auto framerate = framerateSnapshot();
+    if (!framerate.IsLoaded())
+        return QStringLiteral("-");
+    return formatAssTimeCm(framerate.TimeAtFrame(frameCount()));
+}
+
+QString VideoViewModel::frameRateText() const {
+    if (!hasVideo())
+        return QStringLiteral("-");
+    const auto snapshot = framerateSnapshot();
+    const QString rate = QString::number(bridge_->FPS(), 'f', 3);
+    if (has_external_timecodes_)
+        return QStringLiteral("%1 fps (external timecodes, %2)")
+            .arg(rate, snapshot.IsVFR() ? QStringLiteral("VFR") : QStringLiteral("CFR"));
+    return QStringLiteral("%1 fps (%2)")
+        .arg(rate, snapshot.IsVFR() ? QStringLiteral("VFR") : QStringLiteral("CFR"));
+}
+
+QString VideoViewModel::aspectRatioText() const {
+    if (!hasVideo())
+        return QStringLiteral("-");
+    static const char *modes[] = {"Default", "Fullscreen (4:3)", "Widescreen (16:9)",
+                                  "Cinematic (2.35)", "Custom"};
+    const int mode = std::clamp(aspect_ratio_mode_, 0, 4);
+    return QStringLiteral("%1 (%2 native, mode: %3)")
+        .arg(displayAspectRatio(), 0, 'f', 3)
+        .arg(reducedRatio(videoWidth(), videoHeight()), QLatin1String(modes[mode]));
+}
+
+int VideoViewModel::displayWidth() const {
+    if (!hasVideo() || videoHeight() <= 0)
+        return 0;
+    const double sar = double(videoWidth()) / videoHeight();
+    const double dar = displayAspectRatio();
+    return int(std::lround(videoWidth() * std::max(1.0, dar / sar)));
+}
+
+int VideoViewModel::displayHeight() const {
+    if (!hasVideo() || videoWidth() <= 0)
+        return 0;
+    const double sar = double(videoWidth()) / videoHeight();
+    const double dar = displayAspectRatio();
+    return int(std::lround(videoHeight() * std::max(1.0, sar / dar)));
+}
+
+QString VideoViewModel::keyframeSourceText() const {
+    if (!hasVideo())
+        return QStringLiteral("-");
+    if (has_external_keyframes_)
+        return QStringLiteral("External (%1 keyframes)").arg(keyframeCount());
+    if (keyframeCount() > 0)
+        return QStringLiteral("Provider (%1 keyframes)").arg(keyframeCount());
+    return QStringLiteral("None");
+}
+
+QString VideoViewModel::videoDetailsText() const {
+    if (!hasVideo())
+        return QStringLiteral("No video open.");
+    QString text;
+    const auto add = [&text](const QString &label, const QString &value) {
+        text += label + QLatin1Char(' ') + value + QLatin1Char('\n');
+    };
+    add(QStringLiteral("File name:"), videoName());
+    add(QStringLiteral("Path:"), filePath().isEmpty() ? QStringLiteral("(Dummy video)") : filePath());
+    add(QStringLiteral("Provider:"), providerName());
+    add(QStringLiteral("Resolution:"),
+        QStringLiteral("%1x%2").arg(videoWidth()).arg(videoHeight()));
+    add(QStringLiteral("Display size:"),
+        QStringLiteral("%1x%2").arg(displayWidth()).arg(displayHeight()));
+    add(QStringLiteral("Aspect ratio:"), aspectRatioText());
+    add(QStringLiteral("Frame rate:"), frameRateText());
+    add(QStringLiteral("Frames:"), QString::number(frameCount()));
+    add(QStringLiteral("Duration:"), videoDurationText());
+    add(QStringLiteral("Keyframes:"), keyframeSourceText());
+    add(QStringLiteral("Color space:"), colorSpace());
+    add(QStringLiteral("Real color space:"), realColorSpace());
+    add(QStringLiteral("Timecodes:"), has_external_timecodes_
+            ? timecodesFilePath() : QStringLiteral("Built-in"));
+    add(QStringLiteral("Keyframes file:"), has_external_keyframes_
+            ? keyframesFilePath() : QStringLiteral("Built-in"));
+    return text.trimmed();
+}
+
+bool VideoViewModel::copyVideoDetails() {
+    if (!hasVideo()) {
+        setError(QStringLiteral("No video is open"));
+        return false;
+    }
+    if (QClipboard *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(videoDetailsText());
     return true;
 }
 
@@ -1118,6 +1341,10 @@ void VideoViewModel::closeVideo() {
 
     video_name_.clear();
     file_path_.clear();
+    dummy_video_ = false;
+    dummy_fps_string_.clear();
+    dummy_color_.clear();
+    dummy_pattern_ = false;
     current_frame_ = -1;
     pending_track_path_.clear();
 
@@ -1131,11 +1358,13 @@ void VideoViewModel::closeVideo() {
     aspect_ratio_value_ = 0.0;
     storeAspectRatio();
     emit aspectRatioChanged();
+    emit videoDetailsChanged();
 
     emit hasVideoChanged();
     emit videoNameChanged();
     emit videoInfoChanged();
     emit currentFrameChanged();
+    emit videoDetailsChanged();
     emit frameReady(QImage());
 }
 
@@ -1406,6 +1635,7 @@ void VideoViewModel::rebuildKeyframeData() {
     }
 
     emit keyframeTimesChanged();
+    emit videoDetailsChanged();
     updateCurrentFrameIsKeyframe();
 }
 
