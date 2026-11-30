@@ -34,6 +34,10 @@ class EditBoxViewModel final : public QObject {
     Q_PROPERTY(QString effect READ effect WRITE setEffect NOTIFY effectChanged)
     /// Style names of the current file (never empty; falls back to "Default").
     Q_PROPERTY(QStringList availableStyles READ availableStyles NOTIFY availableStylesChanged)
+    /// Cursor position (UTF-16 code units) of the body editor. EditBox.qml
+    /// keeps this up to date so hotkey commands can insert tags at the caret.
+    Q_PROPERTY(int editorCursorPosition READ editorCursorPosition WRITE
+                   setEditorCursorPosition NOTIFY editorCursorPositionChanged)
 
 public:
     EditBoxViewModel(SubtitleGridModel *model, AssFile *file, UndoManager *undoManager,
@@ -69,6 +73,12 @@ public:
     void setEffect(const QString &value);
 
     QStringList availableStyles() const;
+    int editorCursorPosition() const { return editor_cursor_position_; }
+    void setEditorCursorPosition(int position);
+    /// Insert or update a colour override tag at the body caret:
+    /// 0 = \1c/\c, 1 = \2c, 2 = \3c, 3 = \4c. The colour is the line style's
+    /// effective colour and the edit is one COMMIT_DIAG_TEXT undo step.
+    Q_INVOKABLE void insertColorTag(int kind);
 
     /// Move to the next line, creating one after the current line when the
     /// active line is the last one (keeps the typing flow going).
@@ -93,6 +103,10 @@ signals:
     void actorChanged();
     void effectChanged();
     void availableStylesChanged();
+    void editorCursorPositionChanged();
+    /// The colour tag edit wrote `text`; the body editor should reload it and
+    /// put the caret at `cursorPosition` (UTF-16 code units).
+    void colorTagInserted(const QString &text, int cursorPosition);
 
     /// Emitted when the active line changed behind this view model's back
     /// (undo/redo or a commit from another editor). The QML edit box reloads
@@ -143,6 +157,7 @@ private:
     bool in_self_commit_ = false;
 
     QStringList available_styles_;
+    int editor_cursor_position_ = 0;
 
     agi::signal::Connection commit_connection_;
 };

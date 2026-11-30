@@ -1,5 +1,7 @@
 #include "video_viewport_item.h"
 
+#include <QHoverEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QtMath>
 
@@ -8,6 +10,10 @@ VideoViewportItem::VideoViewportItem(QQuickItem *parent)
 {
     setOpaquePainting(true);
     setAntialiasing(false);
+    setAcceptHoverEvents(true);
+    // Middle button pans and right button opens the video context menu, which
+    // the wxWidgets VideoDisplay also handles on the same widget.
+    setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
 }
 
 QImage VideoViewportItem::frame() const { return frame_; }
@@ -42,6 +48,36 @@ void VideoViewportItem::setAspectRatio(qreal ratio) {
     emit aspectRatioChanged();
 }
 
+void VideoViewportItem::setPanX(qreal x) {
+    if (qFuzzyCompare(pan_x_, x))
+        return;
+    pan_x_ = x;
+    updateContentRect();
+    update();
+    emit panChanged();
+}
+
+void VideoViewportItem::setPanY(qreal y) {
+    if (qFuzzyCompare(pan_y_, y))
+        return;
+    pan_y_ = y;
+    updateContentRect();
+    update();
+    emit panChanged();
+}
+
+void VideoViewportItem::setPan(qreal x, qreal y) {
+    if (qFuzzyCompare(pan_x_, x) && qFuzzyCompare(pan_y_, y))
+        return;
+    pan_x_ = x;
+    pan_y_ = y;
+    updateContentRect();
+    update();
+    emit panChanged();
+}
+
+void VideoViewportItem::resetPan() { setPan(0, 0); }
+
 void VideoViewportItem::geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) {
     QQuickPaintedItem::geometryChange(new_geometry, old_geometry);
     if (new_geometry.size() != old_geometry.size()) {
@@ -70,11 +106,110 @@ void VideoViewportItem::updateContentRect() {
         destination = QRectF((width() - target.width()) / 2.0,
                              (height() - target.height()) / 2.0,
                              target.width(), target.height());
+        // Pan is a pure translation of the full content rectangle (the wx
+        // renderer shifts its viewport origin the same way). Keeping it here
+        // means the frame, overscan mask and visual tools never disagree.
+        destination.translate(pan_x_, pan_y_);
     }
     if (content_rect_ == destination)
         return;
     content_rect_ = destination;
     emit contentRectChanged();
+}
+
+QPointF VideoViewportItem::pointToScript(qreal x, qreal y, int playResX, int playResY) const {
+    if (content_rect_.isEmpty() || playResX <= 0 || playResY <= 0)
+        return {};
+    const QPointF point(x, y);
+    return QPointF((point.x() - content_rect_.left()) * playResX / content_rect_.width(),
+                   (point.y() - content_rect_.top()) * playResY / content_rect_.height());
+}
+
+QPointF VideoViewportItem::hoverScriptPoint(int playResX, int playResY) const {
+    if (!has_hover_position_)
+        return {};
+    return pointToScript(hover_position_.x(), hover_position_.y(), playResX, playResY);
+}
+
+void VideoViewportItem::setHoverPosition(const QPointF &point) {
+    if (has_hover_position_ && hover_position_ == point)
+        return;
+    hover_position_ = point;
+    has_hover_position_ = true;
+    emit hoverPositionChanged();
+}
+
+void VideoViewportItem::clearHoverPosition() {
+    if (!has_hover_position_)
+        return;
+    has_hover_position_ = false;
+    emit hoverPositionChanged();
+}
+
+void VideoViewportItem::hoverEnterEvent(QHoverEvent *event) {
+    setHoverPosition(event->position());
+    event->ignore();
+}
+
+void VideoViewportItem::hoverMoveEvent(QHoverEvent *event) {
+    setHoverPosition(event->position());
+    event->ignore();
+}
+
+void VideoViewportItem::hoverLeaveEvent(QHoverEvent *event) {
+    if (!panning_)
+        clearHoverPosition();
+    event->ignore();
+}
+
+void VideoViewportItem::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::MiddleButton) {
+        panning_ = true;
+        pan_last_ = event->position();
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::RightButton) {
+        // Remember where the menu was requested; the context menu copies this
+        // point when "Copy coordinates" is used.
+        setHoverPosition(event->position());
+        event->accept();
+        return;
+    }
+    QQuickPaintedItem::mousePressEvent(event);
+}
+
+void VideoViewportItem::mouseMoveEvent(QMouseEvent *event) {
+    setHoverPosition(event->position());
+    if (panning_) {
+        const QPointF delta = event->position() - pan_last_;
+        pan_last_ = event->position();
+        if (!delta.isNull())
+            emit panDragged(delta.x(), delta.y());
+        event->accept();
+        return;
+    }
+    QQuickPaintedItem::mouseMoveEvent(event);
+}
+
+void VideoViewportItem::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() == Qt::MiddleButton) {
+        panning_ = false;
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::RightButton) {
+        setHoverPosition(event->position());
+        emit contextMenuRequested(event->position().x(), event->position().y());
+        event->accept();
+        return;
+    }
+    QQuickPaintedItem::mouseReleaseEvent(event);
+}
+
+void VideoViewportItem::mouseUngrabEvent() {
+    panning_ = false;
+    QQuickPaintedItem::mouseUngrabEvent();
 }
 
 void VideoViewportItem::paint(QPainter *painter) {

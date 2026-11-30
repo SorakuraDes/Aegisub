@@ -36,6 +36,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QSaveFile>
 #include <QVariantMap>
 
@@ -74,6 +76,23 @@ namespace {
 /// Absolute, cleaned path for the file association stored in the project.
 QString absolutePath(const QString &path) {
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+/// Match src/utils.cpp float_to_string(value, 2): two decimals, trailing zeros
+/// and a trailing decimal point stripped. Used by video/copy_coordinates.
+QString formatCoordinate(qreal value) {
+    if (std::abs(value) < 0.0005)
+        value = 0.0;
+    QString text = QString::number(value, 'f', 2);
+    if (text.contains(QLatin1Char('.'))) {
+        while (text.endsWith(QLatin1Char('0')))
+            text.chop(1);
+        if (text.endsWith(QLatin1Char('.')))
+            text.chop(1);
+    }
+    if (text == QLatin1String("-0"))
+        text = QStringLiteral("0");
+    return text;
 }
 
 /// Replace `path` with `data` through a same-directory temporary file plus an
@@ -629,11 +648,327 @@ QString VideoViewModel::currentTimeText() const {
 }
 
 void VideoViewModel::setZoomPercent(int percent) {
-    if ((percent != 0 && percent != 50 && percent != 100 && percent != 200) ||
-        zoom_percent_ == percent)
+    // Fit (0) or an explicit percentage. The original zoom commands step by
+    // 12.5%, so values other than the menu presets are legal.
+    if (percent < 0 || percent > 1000 || zoom_percent_ == percent)
         return;
+    // SetWindowZoom() keeps the pan proportional to the zoom change.
+    if (zoom_percent_ > 0 && percent > 0) {
+        const qreal factor = qreal(percent) / zoom_percent_;
+        pan_x_ *= factor;
+        pan_y_ *= factor;
+        emit panChanged();
+    }
     zoom_percent_ = percent;
+    zoom_exact_percent_ = percent;
     emit zoomPercentChanged();
+}
+
+void VideoViewModel::zoomStep(int direction) {
+    if (!hasVideo() || direction == 0)
+        return;
+    const qreal base = zoom_percent_ == 0
+        ? 100.0
+        : (zoom_exact_percent_ > 0.0 ? zoom_exact_percent_ : qreal(zoom_percent_));
+    const qreal next = std::clamp(base + direction * 12.5, 12.5, 1000.0);
+    const int rounded = int(std::lround(next));
+    if (rounded == zoom_percent_ && qFuzzyCompare(next, zoom_exact_percent_))
+        return;
+
+    if (zoom_percent_ > 0 && rounded > 0) {
+        const qreal factor = qreal(rounded) / zoom_percent_;
+        pan_x_ *= factor;
+        pan_y_ *= factor;
+        emit panChanged();
+    }
+    zoom_percent_ = rounded;
+    zoom_exact_percent_ = next;
+    emit zoomPercentChanged();
+}
+
+void VideoViewModel::panBy(qreal dx, qreal dy) {
+    if (!hasVideo() || (dx == 0.0 && dy == 0.0))
+        return;
+    pan_x_ += dx;
+    pan_y_ += dy;
+    emit panChanged();
+}
+
+void VideoViewModel::resetPan() {
+    if (pan_x_ == 0.0 && pan_y_ == 0.0)
+        return;
+    pan_x_ = 0.0;
+    pan_y_ = 0.0;
+    emit panChanged();
+}
+
+void VideoViewModel::stepToKeyframe(int direction) {
+    if (!hasVideo() || frameCount() <= 0 || direction == 0)
+        return;
+    stopPlayback();
+
+    if (keyframe_frames_.empty()) {
+        seekFrame(direction < 0 ? 0 : frameCount() - 1);
+        return;
+    }
+
+    if (direction < 0) {
+        auto pos = std::lower_bound(keyframe_frames_.begin(), keyframe_frames_.end(),
+                                    current_frame_);
+        if (pos != keyframe_frames_.begin())
+            --pos;
+        seekFrame(*pos);
+    } else {
+        const auto pos = std::lower_bound(keyframe_frames_.begin(), keyframe_frames_.end(),
+                                          current_frame_ + 1);
+        seekFrame(pos == keyframe_frames_.end() ? frameCount() - 1 : *pos);
+    }
+}
+
+void VideoViewModel::stepToBoundary(int direction) {
+    if (!hasVideo() || !grid_model_ || direction == 0)
+        return;
+    AssDialogue *line = grid_model_->getActiveDialogue();
+    if (!line)
+        return;
+
+    stopPlayback();
+    const int current = current_frame_;
+    if (direction > 0) {
+        int target = bridge_->FrameAtTimeStart(line->Start);
+        if (target > current) {
+            seekFrame(target);
+            return;
+        }
+        target = bridge_->FrameAtTimeEnd(line->End);
+        if (target > current) {
+            seekFrame(target);
+            return;
+        }
+        const int row = grid_model_->activeRow();
+        if (row + 1 >= grid_model_->lineCount())
+            return;
+        grid_model_->selectSingle(row + 1);
+        if (AssDialogue *next = grid_model_->getActiveDialogue(); next && next != line)
+            seekFrame(bridge_->FrameAtTimeStart(next->Start));
+    } else {
+        int target = bridge_->FrameAtTimeEnd(line->End);
+        if (target < current) {
+            seekFrame(target);
+            return;
+        }
+        target = bridge_->FrameAtTimeStart(line->Start);
+        if (target < current) {
+            seekFrame(target);
+            return;
+        }
+        const int row = grid_model_->activeRow();
+        if (row <= 0)
+            return;
+        grid_model_->selectSingle(row - 1);
+        if (AssDialogue *previous = grid_model_->getActiveDialogue(); previous && previous != line)
+            seekFrame(bridge_->FrameAtTimeEnd(previous->End));
+    }
+}
+
+QString VideoViewModel::defaultSnapshotPath(const QString &) const {
+    QString base_dir;
+    QString option = QStringLiteral("?video");
+    if (config::opt) {
+        option = QString::fromStdString(OPT_GET("Path/Screenshot")->GetString());
+        if (option.isEmpty())
+            option = QStringLiteral("?video");
+    }
+
+    if (option.startsWith(QLatin1Char('?'))) {
+        QString decoded;
+        if (config::path) {
+            const auto path = config::path->Decode(option.toStdString());
+            decoded = QString::fromStdWString(path.wstring());
+        }
+        // libaegisub reports an undefined specifier as the filesystem root.
+        if (decoded.isEmpty() || decoded == QLatin1String("\\") || decoded == QLatin1String("/"))
+            decoded = QDir::homePath();
+        if (option.startsWith(QLatin1String("?video")) && !file_path_.isEmpty())
+            decoded = QFileInfo(file_path_).absolutePath();
+        else if (option.startsWith(QLatin1String("?video")))
+            decoded = QDir::homePath();
+        base_dir = decoded;
+    } else {
+        if (QDir::isRelativePath(option) && config::path) {
+            const auto user = config::path->Decode("?user");
+            base_dir = QDir(QString::fromStdWString(user.wstring())).filePath(option);
+        } else {
+            base_dir = QDir(option).absolutePath();
+        }
+    }
+    if (base_dir.isEmpty())
+        base_dir = QDir::homePath();
+
+    const QString stem = file_path_.isEmpty()
+        ? QStringLiteral("dummy")
+        : QFileInfo(file_path_).completeBaseName();
+    const int frame = current_frame_ < 0 ? 0 : current_frame_;
+
+    QString path;
+    for (int session = 1; session < 100000; ++session) {
+        path = QDir(base_dir).filePath(QStringLiteral("%1_%2_%3.png")
+                                           .arg(stem)
+                                           .arg(session, 3, 10, QLatin1Char('0'))
+                                           .arg(frame));
+        if (!QFileInfo::exists(path))
+            break;
+    }
+    return path;
+}
+
+QImage VideoViewModel::imageFromBridge(bool force_opaque) {
+    const int width = bridge_->FrameWidth();
+    const int height = bridge_->FrameHeight();
+    const size_t line_bytes = size_t(width) * 4;
+    const auto &data = bridge_->FrameData();
+    if (width <= 0 || height <= 0 || data.size() < line_bytes * size_t(height))
+        return {};
+
+    // Format_ARGB32 on Windows (little endian) maps straight onto the provider's
+    // BGRA8 bytes, so this is a plain row copy; pitch is already width * 4.
+    QImage image(width, height, QImage::Format_ARGB32);
+    if (image.isNull())
+        return {};
+    for (int y = 0; y < height; ++y)
+        std::memcpy(image.scanLine(y), data.data() + size_t(y) * line_bytes, line_bytes);
+
+    if (force_opaque) {
+        // libass' blender writes 0 into the alpha byte of the pixels it touches,
+        // while the preview is always opaque; force alpha back to 255.
+        auto *pixels = reinterpret_cast<QRgb *>(image.bits());
+        const int pixel_count = width * height;
+        for (int i = 0; i < pixel_count; ++i)
+            pixels[i] |= 0xFF000000u;
+    }
+
+    if (bridge_->FrameFlipped())
+        image = image.mirrored(false, true);
+    return image;
+}
+
+QImage VideoViewModel::frameImage(const QString &kind, QString *error) {
+    if (!hasVideo() || current_frame_ < 0) {
+        if (error)
+            *error = QStringLiteral("No video frame is available");
+        return {};
+    }
+
+    const QString normalized = kind.trimmed().toLower();
+    const bool subs_only = normalized == QLatin1String("subs");
+    const bool raw = normalized == QLatin1String("raw");
+    if (!subs_only && !raw && normalized != QLatin1String("composite")) {
+        if (error)
+            *error = QStringLiteral("Unknown snapshot kind: ") + kind;
+        return {};
+    }
+
+    std::string bridge_error;
+    bool ok = false;
+    if (subs_only)
+        ok = bridge_->DecodeSubtitlesOnly(currentTimeMs(), &bridge_error);
+    else if (raw)
+        ok = bridge_->DecodeFrameRaw(current_frame_, &bridge_error);
+    else
+        ok = bridge_->DecodeFrame(current_frame_, currentTimeMs(), &bridge_error);
+
+    if (!ok) {
+        if (error)
+            *error = QString::fromStdString(bridge_error);
+        return {};
+    }
+
+    QImage image = imageFromBridge(!subs_only);
+    if (image.isNull() && error)
+        *error = QStringLiteral("The decoded frame has an unexpected size");
+    return image;
+}
+
+void VideoViewModel::setLastSnapshotPath(const QString &path) {
+    if (last_snapshot_path_ == path)
+        return;
+    last_snapshot_path_ = path;
+    emit snapshotChanged();
+}
+
+bool VideoViewModel::saveFrameSnapshotToPath(const QString &kind, const QString &path) {
+    if (path.trimmed().isEmpty()) {
+        setError(QStringLiteral("No snapshot path given"));
+        return false;
+    }
+
+    QString error;
+    const QImage image = frameImage(kind, &error);
+    if (image.isNull()) {
+        setError(error.isEmpty() ? QStringLiteral("Could not decode the frame") : error);
+        return false;
+    }
+
+    const QFileInfo info(path);
+    if (!QDir().mkpath(info.absolutePath())) {
+        setError(QStringLiteral("Could not create the snapshot directory: ") + info.absolutePath());
+        return false;
+    }
+
+    // Explicit atomic write: QSaveFile must never fall back to writing the
+    // target directly, so a failed save keeps the previous bytes.
+    QSaveFile file(info.absoluteFilePath());
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly)) {
+        setError(QStringLiteral("Could not open the snapshot file: ") + info.absoluteFilePath());
+        return false;
+    }
+    if (!image.save(&file, "PNG")) {
+        file.cancelWriting();
+        setError(QStringLiteral("Could not encode the PNG snapshot: ") + info.absoluteFilePath());
+        return false;
+    }
+    if (!file.commit()) {
+        setError(QStringLiteral("Could not replace the snapshot file: ") + info.absoluteFilePath());
+        return false;
+    }
+
+    resetError();
+    setLastSnapshotPath(info.absoluteFilePath());
+    emit snapshotSaved(last_snapshot_path_);
+    return true;
+}
+
+bool VideoViewModel::saveFrameSnapshot(const QString &kind) {
+    if (!hasVideo()) {
+        setError(QStringLiteral("No video is open"));
+        return false;
+    }
+    return saveFrameSnapshotToPath(kind, defaultSnapshotPath(kind));
+}
+
+bool VideoViewModel::copyFrameSnapshot(const QString &kind) {
+    QString error;
+    const QImage image = frameImage(kind, &error);
+    if (image.isNull()) {
+        setError(error.isEmpty() ? QStringLiteral("Could not decode the frame") : error);
+        return false;
+    }
+    if (QClipboard *clipboard = QGuiApplication::clipboard())
+        clipboard->setImage(image);
+    resetError();
+    return true;
+}
+
+bool VideoViewModel::copyCoordinates(qreal x, qreal y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        setError(QStringLiteral("The mouse coordinates are not valid"));
+        return false;
+    }
+    const QString text = formatCoordinate(x) + QLatin1Char(',') + formatCoordinate(y);
+    if (QClipboard *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(text);
+    return true;
 }
 
 void VideoViewModel::setAutoSeekToActiveLine(bool enabled) {
@@ -779,6 +1114,7 @@ void VideoViewModel::closeVideo() {
     visual_reload_pending_ = false;
 
     bridge_->Close();
+    resetPan();
 
     video_name_.clear();
     file_path_.clear();
@@ -963,6 +1299,7 @@ void VideoViewModel::handleDocumentReload() {
 void VideoViewModel::onVideoOpened(const QString &name) {
     video_name_ = name;
     resetError();
+    resetPan();
 
     stopPlayback();
     current_frame_ = -1;
@@ -1098,37 +1435,11 @@ void VideoViewModel::renderCurrentFrame() {
         return;
     }
 
-    const int width = bridge_->FrameWidth();
-    const int height = bridge_->FrameHeight();
-    const size_t line_bytes = size_t(width) * 4;
-    const auto &data = bridge_->FrameData();
-    if (width <= 0 || height <= 0 || data.size() < line_bytes * size_t(height)) {
+    QImage image = imageFromBridge(true);
+    if (image.isNull()) {
         setError(QStringLiteral("The decoded frame has an unexpected size"));
         return;
     }
-
-    // Format_ARGB32 on Windows (little endian) maps straight onto the provider's
-    // BGRA8 bytes, so this is a plain row copy; pitch is already width * 4.
-    QImage image(width, height, QImage::Format_ARGB32);
-    if (image.isNull()) {
-        setError(QStringLiteral("Could not allocate the video frame image"));
-        return;
-    }
-
-    for (int y = 0; y < height; ++y) {
-        std::memcpy(image.scanLine(y), data.data() + size_t(y) * line_bytes, line_bytes);
-    }
-
-    // libass' blender writes 0 into the alpha byte of the pixels it touches,
-    // while the preview is always opaque; force alpha back to 255. In
-    // Format_ARGB32 the alpha channel is the high byte of each QRgb.
-    auto *pixels = reinterpret_cast<QRgb *>(image.bits());
-    const int pixel_count = width * height;
-    for (int i = 0; i < pixel_count; ++i)
-        pixels[i] |= 0xFF000000u;
-
-    if (bridge_->FrameFlipped())
-        image = image.mirrored(false, true);
 
     emit frameReady(image);
 }

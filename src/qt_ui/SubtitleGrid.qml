@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: grid
+    objectName: "subtitleGrid"
     readonly property string hotkeyContext: "Subtitle Grid"
     color: themeVM.surface
     radius: themeVM.radiusMedium
@@ -48,54 +49,74 @@ Rectangle {
     // Row context menu. Declared here (not in the delegate) so a single menu
     // instance is reused. Selection actions preserve an existing multi-selection;
     // insertion is anchored to the document row that opened the menu.
+    component GridMenuItem: ShortcutMenuItem {
+        property string commandId
+        property string hotkeyContext: "Default"
+        shortcutText: {
+            hotkeyVM.revision
+            return hotkeyVM.menuShortcut(commandId, hotkeyContext)
+        }
+        onTriggered: hotkeyVM.dispatch(commandId)
+    }
+
     Menu {
         id: rowMenu
         objectName: "subtitleGridRowMenu"
         property int contextDocRow: -1
 
-        CompactIconMenuItem {
-            text: i18n.t("Insert Before")
-            icon.source: "qrc:/icons/add.svg"
-            icon.color: themeVM.onSurface
-            onClicked: gridModel.insertBefore(rowMenu.contextDocRow)
+        // The original grid_context order, with the commands that are not
+        // implemented in the Qt frontend omitted. Used by the Stage 20 test.
+        function contextCommandIds() {
+            const ids = []
+            const items = rowMenu.contentData
+            for (let i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].commandId)
+                    ids.push(items[i].commandId)
+            }
+            return ids
         }
-        CompactIconMenuItem {
-            text: i18n.t("Insert After")
-            icon.source: "qrc:/icons/add.svg"
-            icon.color: themeVM.onSurface
-            onClicked: gridModel.insertAfter(rowMenu.contextDocRow)
+        function triggerContextCommand(id) {
+            const items = rowMenu.contentData
+            for (let i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].commandId === id) {
+                    items[i].triggered()
+                    return true
+                }
+            }
+            return false
         }
+
+        GridMenuItem { text: i18n.t("Insert (before)"); commandId: "subtitle/insert/before" }
+        GridMenuItem { text: i18n.t("Insert (after)"); commandId: "subtitle/insert/after" }
+        GridMenuItem { text: i18n.t("Insert at video time (before)"); commandId: "subtitle/insert/before/videotime"; enabled: videoVM.hasVideo }
+        GridMenuItem { text: i18n.t("Insert at video time (after)"); commandId: "subtitle/insert/after/videotime"; enabled: videoVM.hasVideo }
         MenuSeparator {}
-        CompactIconMenuItem {
-            text: i18n.t("Duplicate")
-            icon.source: "qrc:/icons/content_copy.svg"
-            icon.color: themeVM.onSurface
-            enabled: gridModel.selectionCount > 0
-            onClicked: gridModel.duplicateSelectedRows()
-        }
-        CompactIconMenuItem {
-            text: i18n.t("Delete")
-            icon.source: "qrc:/icons/delete.svg"
-            icon.color: themeVM.onSurface
-            enabled: gridModel.selectionCount > 0
-            onClicked: gridModel.deleteSelectedRows()
-        }
+        GridMenuItem { text: i18n.t("Duplicate Lines"); commandId: "edit/line/duplicate"; enabled: gridModel.selectionCount > 0 }
+        GridMenuItem { text: i18n.t("Split lines before current frame"); commandId: "edit/line/split/before"; enabled: videoVM.hasVideo && gridModel.selectionCount > 0 }
+        GridMenuItem { text: i18n.t("Split lines after current frame"); commandId: "edit/line/split/after"; enabled: videoVM.hasVideo && gridModel.selectionCount > 0 }
         MenuSeparator {}
-        ShortcutMenuItem {
-            text: i18n.t("Create new Fold")
-            enabled: gridModel.selectionCount >= 2
-            onTriggered: gridModel.createFoldFromSelection()
-        }
-        ShortcutMenuItem {
-            text: i18n.t("Toggle Folds")
-            enabled: gridModel.selectionHasFolds
-            onTriggered: gridModel.toggleFoldsForSelection()
-        }
-        ShortcutMenuItem {
-            text: i18n.t("Clear Folds")
-            enabled: gridModel.selectionHasFolds
-            onTriggered: gridModel.clearFoldsForSelection()
-        }
+        GridMenuItem { text: i18n.t("Swap Lines"); commandId: "grid/swap"; enabled: gridModel.selectionCount === 2 }
+        GridMenuItem { text: i18n.t("Join (concatenate)"); commandId: "edit/line/join/concatenate"; enabled: gridModel.selectionCount >= 2 }
+        GridMenuItem { text: i18n.t("Join (keep first)"); commandId: "edit/line/join/keep_first"; enabled: gridModel.selectionCount >= 2 }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Make times continuous (change start)"); commandId: "time/continuous/start"; enabled: gridModel.selectionCount >= 2 }
+        GridMenuItem { text: i18n.t("Make times continuous (change end)"); commandId: "time/continuous/end"; enabled: gridModel.selectionCount >= 2 }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Create new Fold"); commandId: "grid/fold/create"; hotkeyContext: "Subtitle Grid"; enabled: gridModel.selectionCount >= 2 }
+        GridMenuItem { text: i18n.t("Toggle Folds"); commandId: "grid/fold/toggle"; hotkeyContext: "Subtitle Grid"; enabled: gridModel.selectionHasFolds }
+        GridMenuItem { text: i18n.t("Clear Folds"); commandId: "grid/fold/clear"; hotkeyContext: "Subtitle Grid"; enabled: gridModel.selectionHasFolds }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Cut Lines"); commandId: "edit/line/cut"; enabled: gridModel.selectionCount > 0 }
+        GridMenuItem { text: i18n.t("Copy Lines"); commandId: "edit/line/copy"; enabled: gridModel.selectionCount > 0 }
+        GridMenuItem { text: i18n.t("Paste Lines"); commandId: "edit/line/paste" }
+        GridMenuItem { text: i18n.t("Paste Lines Over..."); commandId: "edit/line/paste/over"; enabled: gridModel.selectionCount > 0 }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Delete Lines"); commandId: "edit/line/delete"; enabled: gridModel.selectionCount > 0 }
+    }
+
+    // Opens the row context menu at window coordinates (screenshots/tests).
+    function openContextMenu(x, y) {
+        rowMenu.popup(x, y)
     }
 
     // The search dialog reports a document row, not a ListView index.

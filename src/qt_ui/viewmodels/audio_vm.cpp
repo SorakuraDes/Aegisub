@@ -445,6 +445,104 @@ void AudioViewModel::playSelection() {
     emit playerStatusChanged();
 }
 
+void AudioViewModel::playSelectionBefore() {
+    if (!hasAudio())
+        return;
+    refreshActiveTimes();
+    playRangeMs(active_start_ms_ - 500, active_start_ms_);
+}
+
+void AudioViewModel::playSelectionAfter() {
+    if (!hasAudio())
+        return;
+    refreshActiveTimes();
+    playRangeMs(active_end_ms_, active_end_ms_ + 500);
+}
+
+void AudioViewModel::playSelectionBegin() {
+    if (!hasAudio())
+        return;
+    refreshActiveTimes();
+    const int length = std::max(0, active_end_ms_ - active_start_ms_);
+    playRangeMs(active_start_ms_, active_start_ms_ + std::min(500, length));
+}
+
+void AudioViewModel::playSelectionEnd() {
+    if (!hasAudio())
+        return;
+    refreshActiveTimes();
+    const int length = std::max(0, active_end_ms_ - active_start_ms_);
+    playRangeMs(active_end_ms_ - std::min(500, length), active_end_ms_);
+}
+
+void AudioViewModel::playToEndOfSelection() {
+    if (!hasAudio())
+        return;
+    refreshActiveTimes();
+    // This is an independent playback (like Play Line): let the video view
+    // model pause its own transport instead of both using the audio device.
+    emit linePlaybackStarted();
+    playFrom(active_start_ms_);
+}
+
+void AudioViewModel::commitDefaultAndNext() {
+    if (!grid_model_ || !file_ || grid_model_->lineCount() <= 0)
+        return;
+    AssDialogue *current = grid_model_->getActiveDialogue();
+    if (!current)
+        return;
+
+    const int previous_end = int(current->End);
+    const int row = grid_model_->activeRow();
+    if (row + 1 < grid_model_->lineCount())
+        grid_model_->selectSingle(row + 1);
+    else
+        grid_model_->insertAfter(row);
+
+    AssDialogue *next = grid_model_->getActiveDialogue();
+    if (!next || next == current)
+        return;
+
+    const int duration = config::opt
+        ? std::max(0, int(OPT_GET("Timing/Default Duration")->GetInt()))
+        : 3000;
+    const int new_start = previous_end;
+    const int new_end = previous_end + duration;
+    if (int(next->Start) == new_start && int(next->End) == new_end)
+        return; // insertAfter() already wrote the same times in its commit
+
+    next->Start = new_start;
+    next->End = new_end;
+    aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME, -1, next);
+    refreshActiveTimes();
+}
+
+void AudioViewModel::adjustActiveTiming(int target, int delta_ms, bool shift_following) {
+    if (!grid_model_ || !file_ || delta_ms == 0)
+        return;
+    AssDialogue *line = grid_model_->getActiveDialogue();
+    if (!line)
+        return;
+
+    int start = int(line->Start);
+    int end = int(line->End);
+    if (target == 0)
+        start = std::clamp(start + delta_ms, 0, std::max(0, end));
+    else
+        end = std::max(start, end + delta_ms);
+
+    if (start == int(line->Start) && end == int(line->End))
+        return;
+
+    line->Start = start;
+    line->End = end;
+    // The dialogue timing controller ignores the "shift following" flag, so
+    // the two /shift variants intentionally produce the same edit here.
+    Q_UNUSED(shift_following);
+    aegisub_qt::commit(file_, "timing", AssFile::COMMIT_DIAG_TIME, -1, line);
+    refreshActiveTimes();
+}
+
 bool AudioViewModel::playRangeMs(int start_ms, int end_ms) {
     if (!hasAudio())
         return false;

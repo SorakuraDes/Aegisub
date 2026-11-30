@@ -4,6 +4,18 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 20：网格/视频右键菜单、视频 Pan 与高频音视频热键
+
+基线 `feature@f0352211a`（Stage 19B 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
+
+- **网格右键全量接入**：[`SubtitleGrid.qml`](../src/qt_ui/SubtitleGrid.qml) 的 `subtitleGridRowMenu` 按 [`default_menu.json`](../src/libresrc/default_menu.json) 的 `grid_context` 顺序重排为 20 项（原版 23 项中覆盖 20 项，**87%**）：4 个插行、Duplicate、Split before/after、Swap、Join concatenate/keep first、Time continuous start/end、Fold create/toggle/clear、Cut/Copy/Paste/Paste Over/Delete。全部使用 30 px `ShortcutMenuItem`，快捷键列由 `hotkeyVM.menuShortcut(commandId, context)` 动态读取；菜单项只负责 `hotkeyVM.dispatch()`，实际行为仍由 [`hotkey_commands.inc`](../src/qt_ui/hotkey_commands.inc) 的 C++ 处理器执行。`grid/fold/create` 与 `grid/fold/clear` 补登记进热键表，折叠命令不再只由 QML 直接调用。原版 `grid_context` 中未实现的 `join/as_karaoke`、`recombine`、`audio/save/clip` 未放入 Qt 菜单。
+- **视频 Pan**：[`VideoViewportItem`](../src/qt_ui/video_viewport_item.cpp) 新增 `panX`/`panY`，直接平移完整 `contentRect_`；画面、Overscan 遮罩、Slider 刻度和 6 个视觉工具继续共用唯一矩形，因此拖拽后 `\pos` 等脚本坐标映射不产生额外偏移。鼠标中键按下/拖动/释放与 wx `VideoDisplay::OnMouseEvent` 一致；`VideoViewModel::panBy()` 累计偏移，`resetPan()` 归零，视频打开/关闭也会重置。`Zoom In/Out` 按原版 `.125` 步进，用未取整的精确值保证 in/out 往返；缩放时 Pan 按比例缩放（对齐 `SetWindowZoom`）。
+- **帧抓取**：[`VideoBridge`](../src/qt_ui/video_bridge.cpp) 新增 `DecodeFrameRaw()` 与 `DecodeSubtitlesOnly()`。`raw` 不调用 libass；`subs` 复用 `AsyncVideoProvider::GetSubtitles()` 的黑/白两帧透明度求解，输出透明底 BGRA（alpha 保留）；`composite` 沿用现有实时渲染路径。`VideoViewModel::saveFrameSnapshotToPath()` 用 `QSaveFile`（禁用 direct-write fallback）显式 `commit()` 写 PNG，支持中文目录；默认文件名为 `<视频名>_<序号>_<帧号>.png`（Dummy 用 `dummy`），目录取 `Path/Screenshot`（默认 `?video`，Dummy 回退用户目录）。`copyFrameSnapshot()` 把三种图像写入系统剪贴板；`video/copy_coordinates` 用 `VideoViewportItem::hoverScriptPoint()`（与视觉工具同一 `contentRect_` 映射）格式化 `x,y` 到剪贴板。
+- **视频右键 8 项**：[`VideoPanel.qml`](../src/qt_ui/VideoPanel.qml) 的 `videoContextMenu` 按 `video_context` 顺序提供 Save/Copy composite、raw、subs 共 6 项，以及 Copy coordinates、Reset Video Pan（**8/8，100%**）；右键由 `VideoViewportItem::contextMenuRequested` 打开。`Video` 主菜单同步新增 `Reset Video Pan`。命令 ID 全部登记进热键表。
+- **高频热键**：`video/frame/{prev,next}/{keyframe,boundary}`（关键帧读 `effectiveKeyframeFrames`，边界按 START/END 语义移动活动行）、`video/zoom/{in,out}`；Audio 的 Numpad 试听 `audio/play/selection/{before,after,begin,end}`、`audio/play/to_end`（全部经 `AudioViewModel::playRangeMs()/playFrom()`，before/after 保持原版固定 500 ms 语义）、`audio/commit/default`（提交并切下一行，按 `Timing/Default Duration` 重置新行）、`time/{start,length}/{decrease,increase}` 与两个 `/shift` 变体（每步 10 ms，单次 `COMMIT_DIAG_TIME`，可一次 Undo；Dialogue timing controller 本身忽略 shift_following，因此两个变体当前等价）；`edit/color/{primary,secondary,outline,shadow}`（`Alt+1..4`，在光标所在 override 块内更新或插入 `\1c`/`\2c`/`\3c`/`\4c`，重复颜色标签会去重，单次 `COMMIT_DIAG_TEXT` 可撤销）。默认热键表 91 个命令 ID 中已登记 78 个（**85.7%**）；剩余缺口是 3 个未实现的视觉工具、Help、Time align 与 Styling/Translation Assistant 专用命令。
+- **验证**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe`、测试目标构建与全量双轨 `bash .build-tools/build_ninja.sh` 均退出 0。新增[Stage 20 集成测试](../src/qt_ui/stage20_integration_test.cpp)并注册为 `qt-stage20-interaction`：覆盖 20 项网格/8 项视频菜单 ID 与真实右键、菜单 Join/Swap/Create Fold/Split/Paste Over/Paste 与一次撤销、视频中键拖拽后 `contentRect` 位移与中心坐标映射、`video/pan_reset`、剪贴板坐标 `320,180`、composite/raw/subs 三种 PNG 的红字像素/透明度差异、中文路径 `QSaveFile` 写盘、默认命名、剪贴板图像、关键帧/边界跳转、缩放往返、Numpad 试听范围、时间微调单步 Undo、`commit/default` 下一行默认时长、四种颜色标签及 Alt+1 真实热键。Qt 6.6.3 SDK、离屏软件渲染、隔离 `TEMP/TMP`、`QT_QPA_FONTDIR=C:/Windows/Fonts` 下 `meson test -C build --no-rebuild -j1 'qt-*'`：**14/14 通过，退出 0**。设置 `AEGISUB_STAGE20_SCREENSHOTS` 可输出网格/视频右键菜单的深浅主题截图，本机已采集到 `.build-tools/stage20/`（不入库）；离屏 Popup 的材质背景不参与 `grabWindow()`，截图中菜单项文字与快捷键列可见、背景为窗口内容透出。
+- **已知差异**：颜色命令不弹原版颜色选择器，直接用当前行样式的有效颜色插入/更新覆写标签（任务允许“颜色选择或插入”二选一）；网格菜单未包含原版三个未实现命令；视频/网格 Popup 的阴影/材质层在离屏截图中不呈现，不影响桌面运行。
+
 ## Stage 19B：音频卡拉 OK 音节切分与波形边界打轴
 
 基线 `feature@c38ae3400`（Stage 19A 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
@@ -294,6 +306,10 @@ src/qt_ui/
 
 Stage 19B 另在 `src/qt_ui/` 增加 `stage19b_integration_test.cpp`（`--stage19b`，
 注册为 `qt-stage19b-karaoke`）和 `icons/music_note.svg`。
+
+Stage 20 增加 `stage20_integration_test.cpp`（`--stage20`，注册为
+`qt-stage20-interaction`），并扩展 `video_viewport_item`、`video_bridge`
+与三个 ViewModel 的公开接口。
 
 ## 3. 架构
 

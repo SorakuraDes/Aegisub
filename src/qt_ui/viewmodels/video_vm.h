@@ -82,6 +82,11 @@ class VideoViewModel final : public QObject {
     /// Video/Slider/Show Keyframes.
     Q_PROPERTY(bool showSliderKeyframes READ showSliderKeyframes WRITE setShowSliderKeyframes
                    NOTIFY showSliderKeyframesChanged)
+    /// Video pan offset in viewport pixels (middle mouse drag).
+    Q_PROPERTY(qreal panX READ panX NOTIFY panChanged)
+    Q_PROPERTY(qreal panY READ panY NOTIFY panChanged)
+    /// Path written by the most recent frame snapshot.
+    Q_PROPERTY(QString lastSnapshotPath READ lastSnapshotPath NOTIFY snapshotChanged)
 
 public:
     VideoViewModel(AssFile *file, SubtitleGridModel *gridModel, UndoManager *undoManager,
@@ -127,6 +132,31 @@ public:
     void setOverscanMask(bool enabled);
     bool showSliderKeyframes() const { return show_slider_keyframes_; }
     void setShowSliderKeyframes(bool enabled);
+    qreal panX() const { return pan_x_; }
+    qreal panY() const { return pan_y_; }
+    QString lastSnapshotPath() const { return last_snapshot_path_; }
+    /// Middle-button drag from VideoViewportItem.
+    Q_INVOKABLE void panBy(qreal dx, qreal dy);
+    Q_INVOKABLE void resetPan();
+    /// Step the zoom by 12.5% (video/zoom/in and video/zoom/out).
+    Q_INVOKABLE void zoomStep(int direction);
+    /// Seek to the next (direction > 0) or previous effective keyframe.
+    Q_INVOKABLE void stepToKeyframe(int direction);
+    /// Seek to the next/previous subtitle start or end boundary, moving the
+    /// active line when the current line has no boundary left in that direction.
+    Q_INVOKABLE void stepToBoundary(int direction);
+    /// Save the current frame as PNG ("composite", "raw" or "subs"). The
+    /// default name is <video stem>_<nnn>_<frame>.png in the video directory.
+    Q_INVOKABLE bool saveFrameSnapshot(const QString &kind);
+    /// Same as saveFrameSnapshot() but to an explicit path (used by tests and
+    /// by callers that already know where the file should go).
+    Q_INVOKABLE bool saveFrameSnapshotToPath(const QString &kind, const QString &path);
+    /// Copy the current frame (composite/raw/subs) to the system clipboard.
+    Q_INVOKABLE bool copyFrameSnapshot(const QString &kind);
+    /// Copy script coordinates in the original Vector2D::Str() format.
+    Q_INVOKABLE bool copyCoordinates(qreal x, qreal y);
+    /// Default path for a snapshot of the current frame (unique on disk).
+    Q_INVOKABLE QString defaultSnapshotPath(const QString &kind) const;
 
     /// Load/save/close an external VFR timecodes file (v1 or v2 input, v2
     /// output). Loading never changes the video path; saving only adds an MRU
@@ -222,6 +252,9 @@ signals:
     void aspectRatioChanged();
     void overscanMaskChanged();
     void showSliderKeyframesChanged();
+    void panChanged();
+    void snapshotChanged();
+    void snapshotSaved(const QString &path);
     /// Multi-track file: ask QML to show the track picker. `tracks` is a list of
     /// {id:int, description:string, label:string} maps (label is display-ready,
     /// e.g. "Track 2 — pcm_s16le").
@@ -242,6 +275,9 @@ private:
     void storeAspectRatio();
     void setCurrentFrame(int frame, bool redraw);
     void renderCurrentFrame();
+    QImage frameImage(const QString &kind, QString *error);
+    QImage imageFromBridge(bool force_opaque);
+    void setLastSnapshotPath(const QString &path);
     void setError(const QString &message);
     void resetError();
 
@@ -274,6 +310,8 @@ private:
     bool playing_ = false;
     bool auto_seek_ = true;
     int zoom_percent_ = 0;
+    /// Unrounded zoom used by the 12.5% step commands so in/out round-trip.
+    qreal zoom_exact_percent_ = 0.0;
     agi::signal::Connection auto_seek_option_;
     agi::signal::Connection ffms_log_option_;
     bool current_frame_is_keyframe_ = false;
@@ -289,6 +327,9 @@ private:
     double aspect_ratio_value_ = 0.0;
     bool overscan_mask_ = false;
     bool show_slider_keyframes_ = true;
+    qreal pan_x_ = 0.0;
+    qreal pan_y_ = 0.0;
+    QString last_snapshot_path_;
     agi::signal::Connection overscan_option_;
     agi::signal::Connection slider_keyframes_option_;
     /// True while playback is clocked by the audio player instead of the wall

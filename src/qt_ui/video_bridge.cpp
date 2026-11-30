@@ -56,6 +56,23 @@ public:
 /// Keyframe start times in milliseconds (agi::vfr::START semantics), ascending
 /// and de-duplicated.
 
+/// Repack a provider frame into the tightly packed BGRA layout libass assumes.
+/// The original subtitles_provider_libass.cpp ignores VideoFrame::pitch, so
+/// this must happen before DrawSubtitles (see docs/qt6-frontend.md #32).
+void packTight(VideoFrame &frame) {
+    const size_t tight_pitch = frame.width * 4;
+    if (frame.pitch == tight_pitch)
+        return;
+    std::vector<unsigned char> packed(tight_pitch * frame.height);
+    for (size_t y = 0; y < frame.height; ++y) {
+        std::memcpy(packed.data() + y * tight_pitch,
+                    frame.data.data() + y * frame.pitch,
+                    tight_pitch);
+    }
+    frame.data.swap(packed);
+    frame.pitch = tight_pitch;
+}
+
 } // namespace
 
 namespace aegisub_qt {
@@ -409,25 +426,95 @@ bool VideoBridge::DecodeFrame(int frame, int time_ms, std::string *error) {
 
     try {
         impl_->provider->GetFrame(target, impl_->frame);
-
-        // subtitles_provider_libass.cpp ignores VideoFrame::pitch and assumes a
-        // tightly packed BGRA buffer. Repack here (instead of touching the
-        // original file) whenever the provider padded the scanlines.
-        const size_t tight_pitch = impl_->frame.width * 4;
-        if (impl_->frame.pitch != tight_pitch) {
-            std::vector<unsigned char> packed(tight_pitch * impl_->frame.height);
-            for (size_t y = 0; y < impl_->frame.height; ++y) {
-                std::memcpy(packed.data() + y * tight_pitch,
-                            impl_->frame.data.data() + y * impl_->frame.pitch,
-                            tight_pitch);
-            }
-            impl_->frame.data.swap(packed);
-            impl_->frame.pitch = tight_pitch;
-        }
+        packTight(impl_->frame);
 
         if (impl_->subtitles)
             impl_->subtitles->DrawSubtitles(impl_->frame, time_ms / 1000.0);
 
+        return true;
+    } catch (agi::Exception const &ex) {
+        if (error)
+            *error = ex.GetMessage();
+        return false;
+    } catch (std::exception const &ex) {
+        if (error)
+            *error = ex.what();
+        return false;
+    }
+}
+
+bool VideoBridge::DecodeFrameRaw(int frame, std::string *error) {
+    if (!impl_->provider) {
+        if (error)
+            *error = "No video is open";
+        return false;
+    }
+
+    const int last = impl_->provider->GetFrameCount() - 1;
+    const int target = frame < 0 ? 0 : (frame > last ? last : frame);
+
+    try {
+        impl_->provider->GetFrame(target, impl_->frame);
+        packTight(impl_->frame);
+        return true;
+    } catch (agi::Exception const &ex) {
+        if (error)
+            *error = ex.GetMessage();
+        return false;
+    } catch (std::exception const &ex) {
+        if (error)
+            *error = ex.what();
+        return false;
+    }
+}
+
+bool VideoBridge::DecodeSubtitlesOnly(int time_ms, std::string *error) {
+    if (!impl_->provider) {
+        if (error)
+            *error = "No video is open";
+        return false;
+    }
+    if (!impl_->subtitles) {
+        if (error)
+            *error = "No subtitles are loaded";
+        return false;
+    }
+
+    try {
+        VideoFrame black;
+        black.width = impl_->provider->GetWidth();
+        black.height = impl_->provider->GetHeight();
+        black.pitch = black.width * 4;
+        black.flipped = false;
+        black.data.assign(black.pitch * black.height, 0);
+
+        VideoFrame white = black;
+        std::fill(white.data.begin(), white.data.end(), 0xFF);
+
+        impl_->subtitles->DrawSubtitles(black, time_ms / 1000.0);
+        impl_->subtitles->DrawSubtitles(white, time_ms / 1000.0);
+
+        // Solve colour and alpha from the two renders exactly like
+        // AsyncVideoProvider::GetSubtitles(). bgra8_pixel_t[0] is blue; libass
+        // writes 0 into the touched alpha byte, so only the colour solve is
+        // usable here.
+        VideoFrame result = black;
+        for (size_t i = 0; i < black.data.size(); i += 4) {
+            const int a = 255 - (int(white.data[i]) - int(black.data[i]));
+            if (a == 0) {
+                result.data[i] = 0;
+                result.data[i + 1] = 0;
+                result.data[i + 2] = 0;
+                result.data[i + 3] = 0;
+            } else {
+                const double scale = a / 255.0;
+                result.data[i] = static_cast<unsigned char>(black.data[i] / scale);
+                result.data[i + 1] = static_cast<unsigned char>(black.data[i + 1] / scale);
+                result.data[i + 2] = static_cast<unsigned char>(black.data[i + 2] / scale);
+                result.data[i + 3] = static_cast<unsigned char>(a);
+            }
+        }
+        impl_->frame = std::move(result);
         return true;
     } catch (agi::Exception const &ex) {
         if (error)

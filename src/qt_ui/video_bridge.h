@@ -118,6 +118,14 @@ public:
     /// call; it is always tightly packed (pitch == width * 4) because
     /// libass' blender assumes that.
     bool DecodeFrame(int frame, int time_ms, std::string *error);
+    /// Decode `frame` without drawing the subtitle track (raw video pixels).
+    bool DecodeFrameRaw(int frame, std::string *error);
+    /// Render only the subtitle layer at `time_ms` with a transparent
+    /// background (BGRA8; the alpha channel carries the subtitle coverage).
+    /// The same black/white solve as AsyncVideoProvider::GetSubtitles is used,
+    /// so the result is independent of the subtitles provider and matches the
+    /// original "Save PNG snapshot (only subtitles)" output.
+    bool DecodeSubtitlesOnly(int time_ms, std::string *error);
 
     std::vector<unsigned char> const &FrameData() const;
     int FrameWidth() const;

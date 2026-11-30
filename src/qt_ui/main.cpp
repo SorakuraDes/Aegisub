@@ -104,6 +104,7 @@ bool writeStage18BHotkeyFixture();
 int runStage18BIntegrationTest(QGuiApplication &, QQmlApplicationEngine &, bool restart);
 int runStage19AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage19BIntegrationTest(QQmlApplicationEngine &engine);
+int runStage20IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -127,6 +128,7 @@ int main(int argc, char *argv[]) {
     bool stage18BRestart = false;
     bool stage19ATest = false;
     bool stage19BTest = false;
+    bool stage20Test = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -142,6 +144,7 @@ int main(int argc, char *argv[]) {
         stage18BRestart |= QByteArray(argv[i]) == "--stage18b-restart";
         stage19ATest |= QByteArray(argv[i]) == "--stage19a";
         stage19BTest |= QByteArray(argv[i]) == "--stage19b";
+        stage20Test |= QByteArray(argv[i]) == "--stage20";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -405,6 +408,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage20Test) return runStage20IntegrationTest(engine);
     if (stage19BTest) return runStage19BIntegrationTest(engine);
     if (stage19ATest) return runStage19AIntegrationTest(engine);
     if (stage18BTest || stage18BRestart) return runStage18BIntegrationTest(app, engine, stage18BRestart);

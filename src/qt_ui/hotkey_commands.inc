@@ -31,6 +31,10 @@
     command("grid/fold/open_all", "Default", [&] { gridModel.openAllFolds(); }, [&] { return gridModel.hasFolds(); });
     command("grid/fold/close_all", "Default", [&] { gridModel.closeAllFolds(); }, [&] { return gridModel.hasFolds(); });
     command("grid/fold/clear_all", "Default", [&] { gridModel.clearAllFolds(); }, [&] { return gridModel.hasFolds(); });
+    command("grid/fold/create", "Subtitle Grid", [&] { gridModel.createFoldFromSelection(); },
+            [&] { return gridModel.selectionCount() >= 2; });
+    command("grid/fold/clear", "Subtitle Grid", [&] { gridModel.clearFoldsForSelection(); },
+            [&] { return gridModel.selectionHasFolds(); });
     command("grid/swap", "Default", [&] { gridModel.swapSelectedLines(); }, [&] { return gridModel.selectionCount() == 2; });
     command("tool/line/select", "Default", [main] { showCommandUi(main, "tool/line/select"); });
     command("subtitle/select/all", "Subtitle Grid", [&] { gridModel.selectAll(); });
@@ -125,6 +129,29 @@
     command("video/frame/prev", "Video", [&] { videoVM.stepFrame(-1); }, [&] { return videoVM.hasVideo(); });
     command("video/frame/next/large", "Video", [&] { videoVM.stepFrameLarge(1); }, [&] { return videoVM.hasVideo(); });
     command("video/frame/prev/large", "Video", [&] { videoVM.stepFrameLarge(-1); }, [&] { return videoVM.hasVideo(); });
+    command("video/frame/next/keyframe", "Video", [&] { videoVM.stepToKeyframe(1); }, [&] { return videoVM.hasVideo(); });
+    command("video/frame/prev/keyframe", "Video", [&] { videoVM.stepToKeyframe(-1); }, [&] { return videoVM.hasVideo(); });
+    command("video/frame/next/boundary", "Video", [&] { videoVM.stepToBoundary(1); },
+            [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
+    command("video/frame/prev/boundary", "Video", [&] { videoVM.stepToBoundary(-1); },
+            [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
+    command("video/zoom/in", "Video", [&] { videoVM.zoomStep(1); }, [&] { return videoVM.hasVideo(); });
+    command("video/zoom/out", "Video", [&] { videoVM.zoomStep(-1); }, [&] { return videoVM.hasVideo(); });
+    command("video/frame/save", "Video", [&] { videoVM.saveFrameSnapshot(QStringLiteral("composite")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/frame/copy", "Video", [&] { videoVM.copyFrameSnapshot(QStringLiteral("composite")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/frame/save/raw", "Video", [&] { videoVM.saveFrameSnapshot(QStringLiteral("raw")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/frame/copy/raw", "Video", [&] { videoVM.copyFrameSnapshot(QStringLiteral("raw")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/frame/save/subs", "Video", [&] { videoVM.saveFrameSnapshot(QStringLiteral("subs")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/frame/copy/subs", "Video", [&] { videoVM.copyFrameSnapshot(QStringLiteral("subs")); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/copy_coordinates", "Video", [main] { showCommandUi(main, "video/copy_coordinates"); },
+            [&] { return videoVM.hasVideo(); });
+    command("video/pan_reset", "Video", [&] { videoVM.resetPan(); }, [&] { return videoVM.hasVideo(); });
     command("video/play", "Default", [&] { videoVM.togglePlay(); }, [&] { return videoVM.hasVideo(); });
     command("video/focus_seek", "Default", [main] { focusVideoSeek(main); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/cross", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::Standard); }, [&] { return videoVM.hasVideo(); });
@@ -139,6 +166,33 @@
             audioVM.playSelection();
     }, [&] { return audioVM.hasAudio() && (!karaokeVM.karaokeMode() || karaokeVM.syllableCount() > 0); });
     command("audio/play/toggle", "Audio", [&] { audioVM.isPlaying() ? audioVM.stop() : audioVM.playSelection(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/selection/before", "Audio", [&] { audioVM.playSelectionBefore(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/selection/after", "Audio", [&] { audioVM.playSelectionAfter(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/selection/begin", "Audio", [&] { audioVM.playSelectionBegin(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/selection/end", "Audio", [&] { audioVM.playSelectionEnd(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/to_end", "Audio", [&] { audioVM.playToEndOfSelection(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/commit/default", "Audio", [&] { audioVM.commitDefaultAndNext(); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/start/decrease", "Audio", [&] { audioVM.adjustActiveTiming(0, -10); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/start/increase", "Audio", [&] { audioVM.adjustActiveTiming(0, 10); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/length/decrease", "Audio", [&] { audioVM.adjustActiveTiming(1, -10); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/length/increase", "Audio", [&] { audioVM.adjustActiveTiming(1, 10); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/length/decrease/shift", "Audio", [&] { audioVM.adjustActiveTiming(1, -10, true); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("time/length/increase/shift", "Audio", [&] { audioVM.adjustActiveTiming(1, 10, true); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("edit/color/primary", "Subtitle Edit Box", [&] { editBoxVM.insertColorTag(0); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("edit/color/secondary", "Subtitle Edit Box", [&] { editBoxVM.insertColorTag(1); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("edit/color/outline", "Subtitle Edit Box", [&] { editBoxVM.insertColorTag(2); },
+            [&] { return gridModel.selectionCount() > 0; });
+    command("edit/color/shadow", "Subtitle Edit Box", [&] { editBoxVM.insertColorTag(3); },
+            [&] { return gridModel.selectionCount() > 0; });
     command("audio/go_to", "Audio", [&] { audioVM.centerOnActiveLine(); }, [&] { return audioVM.hasAudio(); });
     command("audio/scroll/left", "Audio", [&] { audioVM.scrollByMs(-audioVM.visibleMs() / 2); }, [&] { return audioVM.hasAudio(); });
     command("audio/scroll/right", "Audio", [&] { audioVM.scrollByMs(audioVM.visibleMs() / 2); }, [&] { return audioVM.hasAudio(); });

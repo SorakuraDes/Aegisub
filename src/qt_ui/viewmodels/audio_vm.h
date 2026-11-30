@@ -39,6 +39,10 @@ class AudioViewModel final : public QObject {
     Q_PROPERTY(int sampleRate READ sampleRate NOTIFY audioChanged)
     Q_PROPERTY(bool isPlaying READ isPlaying NOTIFY playingChanged)
     Q_PROPERTY(int playbackTimeMs READ playbackTimeMs NOTIFY playbackTimeChanged)
+    /// Range of the current playback in milliseconds (start inclusive, end
+    /// exclusive), exposed for the numpad audition commands and tests.
+    Q_PROPERTY(int playbackStartMs READ playbackStartMs NOTIFY playingChanged)
+    Q_PROPERTY(int playbackEndMs READ playbackEndMs NOTIFY playingChanged)
     Q_PROPERTY(bool followPlayhead READ followPlayhead WRITE setFollowPlayhead
                    NOTIFY followPlayheadChanged)
     Q_PROPERTY(double zoomPxPerSec READ zoomPxPerSec NOTIFY viewChanged)
@@ -75,6 +79,8 @@ public:
     int sampleRate() const;
     bool isPlaying() const;
     int playbackTimeMs() const;
+    int playbackStartMs() const { return playback_start_ms_; }
+    int playbackEndMs() const { return playback_end_ms_; }
     bool followPlayhead() const { return follow_playhead_; }
     void setFollowPlayhead(bool enabled);
     double zoomPxPerSec() const;
@@ -115,6 +121,20 @@ public:
     Q_INVOKABLE void closeAudio();
 
     Q_INVOKABLE void playSelection();
+    /// Numpad audition commands from default_hotkey.json: 500 ms before/after
+    /// the selection, the first/last 500 ms of it, and from its start to EOF.
+    Q_INVOKABLE void playSelectionBefore();
+    Q_INVOKABLE void playSelectionAfter();
+    Q_INVOKABLE void playSelectionBegin();
+    Q_INVOKABLE void playSelectionEnd();
+    Q_INVOKABLE void playToEndOfSelection();
+    /// audio/commit/default: commit and move to the next line, resetting that
+    /// line to the previous line's End plus Timing/Default Duration.
+    Q_INVOKABLE void commitDefaultAndNext();
+    /// Step the active line's start (target 0) or length/end (target 1) by
+    /// `delta_ms` (the original timing controller steps 10 ms per command) in
+    /// one COMMIT_DIAG_TIME undo step.
+    Q_INVOKABLE void adjustActiveTiming(int target, int delta_ms, bool shift_following = false);
     /// Play exactly [start_ms, end_ms). Used by karaoke syllable audition:
     /// the range is clamped to the audio and an empty range leaves the player
     /// stopped instead of starting a bogus one-millisecond selection.

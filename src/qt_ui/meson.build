@@ -218,6 +218,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage18b_integration_test.cpp',
         'stage19a_integration_test.cpp',
         'stage19b_integration_test.cpp',
+        'stage20_integration_test.cpp',
     ), qt6_resources,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -282,6 +283,12 @@ test('qt-stage19b-karaoke', stage15_integration_test,
     args: ['--stage19b'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 180,
+)
+
+test('qt-stage20-interaction', stage15_integration_test,
+    args: ['--stage20'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 240,
 )
 
 ass_tag_utils_test = executable('qt-ass-tag-utils-test',

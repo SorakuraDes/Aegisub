@@ -447,6 +447,10 @@ ApplicationWindow {
         case "video/open": videoDialog.open(); break
         case "video/details": detailsDialog.open(); break
         case "video/jump": jumpDialog.open(); break
+        case "video/copy_coordinates":
+            if (videoPanelLoader.item)
+                videoPanelLoader.item.copyCoordinatesToClipboard()
+            break
         case "timecode/open": timecodeOpenDialog.open(); break
         case "timecode/save": timecodeSaveDialog.open(); break
         case "keyframe/open": keyframeOpenDialog.open(); break
@@ -708,6 +712,12 @@ ApplicationWindow {
                 checked: videoVM.overscanMask
                 enabled: videoVM.hasVideo
                 commandId: "video/show_overscan"
+            }
+            CommandMenuItem {
+                objectName: "resetVideoPanItem"
+                text: i18n.t("Reset Video Pan")
+                enabled: videoVM.hasVideo
+                commandId: "video/pan_reset"
             }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Jump to..."); enabled: videoVM.hasVideo; commandId: "video/jump"}

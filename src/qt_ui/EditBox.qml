@@ -59,6 +59,8 @@ Rectangle {
 
         if (textArea.text !== editBoxVM.text)
             textArea.text = editBoxVM.text
+
+        editBoxVM.editorCursorPosition = textArea.cursorPosition
     }
 
     // Shift+Enter: insert a literal ASS hard line break ("\N" in the file).
@@ -309,6 +311,7 @@ Rectangle {
                 property bool isEditBoxField: true
                 placeholderText: i18n.t("No line selected")
                 onTextChanged: if (editBox.editorReady && editBoxVM.text !== text) editBoxVM.text = text
+                onCursorPositionChanged: editBoxVM.editorCursorPosition = cursorPosition
                 background: null
             }
         }
@@ -350,6 +353,11 @@ Rectangle {
         function onDurationChanged() { syncTimeFields() }
         function onAvailableStylesChanged() { loadSelection() }
         function onLineBreakRequested() { insertLineBreak() }
+        function onColorTagInserted(text, cursorPosition) {
+            textArea.text = text
+            textArea.cursorPosition = cursorPosition
+            textArea.forceActiveFocus()
+        }
         function onBodyEditorFocusRequested() {
             textArea.forceActiveFocus()
             textArea.selectAll()

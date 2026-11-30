@@ -16,7 +16,9 @@
 #include <libaegisub/ass/time.h>
 
 #include <algorithm>
+#include <cctype>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -27,6 +29,115 @@ QString toQString(std::string const &s) {
 std::string toStdString(QString const &s) {
     const QByteArray utf8 = s.toUtf8();
     return std::string(utf8.constData(), size_t(utf8.size()));
+}
+
+/// UTF-16 cursor index (what QML's TextEdit reports) -> UTF-8 byte offset. A
+/// caret inside a surrogate pair is snapped to the start of that code point.
+int utf16ToByteOffset(QString const &text, int cursor) {
+    cursor = std::clamp(cursor, 0, int(text.size()));
+    if (cursor > 0 && cursor < int(text.size()) && text.at(cursor - 1).isHighSurrogate()
+        && text.at(cursor).isLowSurrogate())
+        --cursor;
+    return text.left(cursor).toUtf8().size();
+}
+
+int byteOffsetToUtf16(QString const &text, int offset) {
+    const QByteArray bytes = text.toUtf8();
+    offset = std::clamp(offset, 0, int(bytes.size()));
+    return QString::fromUtf8(bytes.left(offset)).size();
+}
+
+bool isTagChar(char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0;
+}
+
+/// Insert or update `tag` in the override block containing `cursor`. Mirrors
+/// the original parsed_line::set_tag() behaviour: an existing tag inside the
+/// same block is updated in place (duplicates removed), otherwise the tag is
+/// appended to that block or a new block is inserted at the caret.
+std::string applyColorTag(std::string const &text, size_t cursor,
+                          std::string const &tag, std::string const &alias,
+                          std::string const &value, size_t *new_cursor) {
+    const size_t open = [&]() -> size_t {
+        for (size_t i = cursor; i > 0; --i) {
+            const char c = text[i - 1];
+            if (c == '}')
+                break;
+            if (c == '{')
+                return i - 1;
+        }
+        return std::string::npos;
+    }();
+    const size_t close = open == std::string::npos ? std::string::npos : text.find('}', cursor);
+
+    if (open == std::string::npos || close == std::string::npos) {
+        const std::string insertion = "{" + tag + value + "}";
+        *new_cursor = cursor + insertion.size();
+        return text.substr(0, cursor) + insertion + text.substr(cursor);
+    }
+
+    const std::string block = text.substr(open + 1, close - open - 1);
+    struct Match { size_t start; size_t end; };
+    std::vector<Match> matches;
+    for (size_t i = 0; i < block.size();) {
+        if (block[i] != '\\') {
+            ++i;
+            continue;
+        }
+        size_t j = i + 1;
+        while (j < block.size() && isTagChar(block[j]))
+            ++j;
+        const std::string name = block.substr(i, j - i);
+        if (name != tag && name != alias) {
+            i = j;
+            continue;
+        }
+        size_t v = j;
+        while (v < block.size() && std::isspace(static_cast<unsigned char>(block[v])))
+            ++v;
+        if (v + 1 >= block.size() || block[v] != '&'
+            || (block[v + 1] != 'H' && block[v + 1] != 'h')) {
+            i = j;
+            continue;
+        }
+        size_t e = v + 2;
+        while (e < block.size() && block[e] != '&' && block[e] != '\\')
+            ++e;
+        if (e < block.size() && block[e] == '&')
+            ++e;
+        matches.push_back({i, e});
+        i = e;
+    }
+
+    std::string new_block = block;
+    if (matches.empty()) {
+        new_block += tag + value;
+    } else {
+        // Replace the first match's value, keeping its tag spelling; drop the
+        // duplicate colour tags in the same block.
+        for (size_t index = matches.size(); index-- > 0;) {
+            const auto &match = matches[index];
+            if (index == 0) {
+                const size_t name_end = block.find_first_of(" &\\", match.start);
+                const std::string name = block.substr(match.start,
+                                                      (name_end == std::string::npos ? block.size() : name_end)
+                                                          - match.start);
+                new_block.replace(match.start, match.end - match.start, name + value);
+            } else {
+                new_block.erase(match.start, match.end - match.start);
+            }
+        }
+    }
+
+    const std::string result = text.substr(0, open + 1) + new_block + text.substr(close);
+    const long long delta = static_cast<long long>(new_block.size()) - static_cast<long long>(block.size());
+    long long adjusted = static_cast<long long>(cursor);
+    if (cursor > open + 1)
+        adjusted += delta;
+    adjusted = std::clamp<long long>(adjusted, static_cast<long long>(open + 1),
+                                     static_cast<long long>(open + 1 + new_block.size()));
+    *new_cursor = static_cast<size_t>(adjusted);
+    return result;
 }
 
 /// Keeps in_self_commit_ balanced even if Commit ever throws.
@@ -276,6 +387,56 @@ void EditBoxViewModel::setText(const QString &value) {
     line->Text = new_text;
     commitEdit(QStringLiteral("Edit text"), AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
     emit textChanged();
+}
+
+void EditBoxViewModel::setEditorCursorPosition(int position) {
+    position = std::max(0, position);
+    if (position == editor_cursor_position_)
+        return;
+    editor_cursor_position_ = position;
+    emit editorCursorPositionChanged();
+}
+
+void EditBoxViewModel::insertColorTag(int kind) {
+    AssDialogue *line = active();
+    if (!line)
+        return;
+
+    static const char *const tags[4] = {"\\1c", "\\2c", "\\3c", "\\4c"};
+    static const char *const aliases[4] = {"\\c", "", "", ""};
+    if (kind < 0 || kind >= 4)
+        return;
+
+    AssStyle const *style = file_ ? file_->GetStyle(line->Style) : nullptr;
+    agi::Color color;
+    switch (kind) {
+    case 0: color = style ? style->primary : AssStyle().primary; break;
+    case 1: color = style ? style->secondary : AssStyle().secondary; break;
+    case 2: color = style ? style->outline : AssStyle().outline; break;
+    default: color = style ? style->shadow : AssStyle().shadow; break;
+    }
+
+    const QString old_text = toQString(line->Text.get());
+    const size_t cursor = size_t(utf16ToByteOffset(old_text, editor_cursor_position_));
+    size_t new_cursor = cursor;
+    const std::string new_text = applyColorTag(line->Text.get(), cursor, tags[kind],
+                                               aliases[kind], color.GetAssOverrideFormatted(),
+                                               &new_cursor);
+    if (new_text == line->Text.get())
+        return;
+
+    line->Text = new_text;
+    // A colour command is always its own undo step, not folded into the text
+    // edit that happened just before it.
+    resetCoalescing();
+    commitEdit(QStringLiteral("set color"), AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
+    resetCoalescing();
+
+    const QString result = toQString(line->Text.get());
+    const int new_position = byteOffsetToUtf16(result, int(new_cursor));
+    setEditorCursorPosition(new_position);
+    emit textChanged();
+    emit colorTagInserted(result, new_position);
 }
 
 // ---------------------------------------------------------------------------

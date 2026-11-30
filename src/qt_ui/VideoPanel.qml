@@ -7,6 +7,7 @@ import Aegisub 1.0
 
 Item {
     id: root
+    objectName: "videoPanel"
     readonly property string hotkeyContext: "Video"
 
     component TransportButton: CompactIconButton {
@@ -22,6 +23,74 @@ Item {
             if (activeFocus)
                 toolViewport.revealTool(toolColumn.y + y, height)
         }
+    }
+
+    component VideoContextMenuItem: ShortcutMenuItem {
+        property string commandId
+        property string hotkeyContext: "Video"
+        shortcutText: {
+            hotkeyVM.revision
+            return hotkeyVM.menuShortcut(commandId, hotkeyContext)
+        }
+        onTriggered: hotkeyVM.dispatch(commandId)
+    }
+
+    // The original video_context menu, in default_menu.json order.
+    Menu {
+        id: videoContextMenu
+        objectName: "videoContextMenu"
+
+        function contextCommandIds() {
+            const ids = []
+            const items = videoContextMenu.contentData
+            for (let i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].commandId)
+                    ids.push(items[i].commandId)
+            }
+            return ids
+        }
+        function triggerContextCommand(id) {
+            const items = videoContextMenu.contentData
+            for (let i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].commandId === id) {
+                    items[i].triggered()
+                    return true
+                }
+            }
+            return false
+        }
+
+        VideoContextMenuItem { text: i18n.t("Save PNG snapshot"); commandId: "video/frame/save" }
+        VideoContextMenuItem { text: i18n.t("Copy image to Clipboard"); commandId: "video/frame/copy" }
+        MenuSeparator {}
+        VideoContextMenuItem { text: i18n.t("Save PNG snapshot (no subtitles)"); commandId: "video/frame/save/raw" }
+        VideoContextMenuItem { text: i18n.t("Copy image to Clipboard (no subtitles)"); commandId: "video/frame/copy/raw" }
+        MenuSeparator {}
+        VideoContextMenuItem { text: i18n.t("Save PNG snapshot (only subtitles)"); commandId: "video/frame/save/subs" }
+        VideoContextMenuItem { text: i18n.t("Copy image to Clipboard (only subtitles)"); commandId: "video/frame/copy/subs" }
+        MenuSeparator {}
+        VideoContextMenuItem { text: i18n.t("Copy coordinates to Clipboard"); commandId: "video/copy_coordinates" }
+        VideoContextMenuItem { text: i18n.t("Reset Video Pan"); commandId: "video/pan_reset" }
+    }
+
+    // Used by the main window for the video/copy_coordinates hotkey command.
+    function copyCoordinatesToClipboard() {
+        if (!videoVM.hasVideo)
+            return false
+        const point = videoSurface.hasHoverPosition
+                    ? videoSurface.hoverScriptPoint(visualToolsVM.playResX, visualToolsVM.playResY)
+                    : videoSurface.pointToScript(videoSurface.contentRect.x + videoSurface.contentRect.width / 2,
+                                                 videoSurface.contentRect.y + videoSurface.contentRect.height / 2,
+                                                 visualToolsVM.playResX, visualToolsVM.playResY)
+        return videoVM.copyCoordinates(point.x, point.y)
+    }
+
+    // Opens the context menu at the current hover point (screenshots/tests).
+    function openContextMenu() {
+        const point = videoSurface.hasHoverPosition
+                    ? videoSurface.mapToItem(root, videoSurface.hoverPosition.x, videoSurface.hoverPosition.y)
+                    : videoSurface.mapToItem(root, videoSurface.width / 2, videoSurface.height / 2)
+        videoContextMenu.popup(point.x, point.y)
     }
 
     ColumnLayout {
@@ -143,6 +212,13 @@ Item {
                 TapHandler { onTapped: videoSurface.forceActiveFocus(Qt.MouseFocusReason) }
                 zoomPercent: videoVM.zoomPercent
                 aspectRatio: videoVM.displayAspectRatio
+                panX: videoVM.panX
+                panY: videoVM.panY
+                onPanDragged: function(dx, dy) { videoVM.panBy(dx, dy) }
+                onContextMenuRequested: function(x, y) {
+                    const point = videoSurface.mapToItem(root, x, y)
+                    videoContextMenu.popup(point.x, point.y)
+                }
                 clip: true
                 Accessible.role: Accessible.Graphic
                 Accessible.name: i18n.t("Video preview")
