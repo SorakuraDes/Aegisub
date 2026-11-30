@@ -1,5 +1,30 @@
 qt6 = import('qt6')
 
+# Match the dependency objects from the root build. CMake's internal
+# dependencies do not have a useful name() (several other deps are internal).
+qt_wx_deps = []
+if wx_dep.found()
+    qt_wx_deps += wx_dep
+else
+    qt_wx_deps += [wx.dependency('wxmono'), wx.dependency('wxregex'), wx.dependency('wxscintilla')]
+    if get_option('wx_version').version_compare('>=3.3.0')
+        qt_wx_deps += wx.dependency('wxlexilla')
+    endif
+    if host_machine.system() in ['windows', 'darwin']
+        qt_wx_deps += wx.dependency('wxpng')
+    endif
+    if host_machine.system() == 'windows'
+        qt_wx_deps += [wx.dependency('wxzlib'), wx.dependency('wxexpat')]
+    endif
+endif
+
+deps_no_wx = []
+foreach dep : deps
+    if not qt_wx_deps.contains(dep)
+        deps_no_wx += dep
+    endif
+endforeach
+
 qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick'])
 
 qt6_resources = qt6.compile_resources(name: 'aegi_qrc', sources: 'resources.qrc')
@@ -104,27 +129,35 @@ ass_qt_core = static_library('ass_qt_core',
     cpp_args: ['/utf-8'],
 )
 
-# av_qt_core: the wxWidgets frontend's video/subtitle provider sources, compiled
-# for the Qt process. They are unchanged originals (src/ is off limits); the
-# only Qt-specific pieces are the wx-free bridge and the synchronous background
-# runner. A wx precompiled header is required because the originals still use wx
-# helpers (wxString formatting).
-#
-# ffmpegsource_common_qt.cpp is the Qt copy of src/ffmpegsource_common.cpp: it
-# replaces the original because its AskForTrackSelection() would pop the
-# wxWidgets track choice dialog from the Qt process (Stage 11B).
+# Reuse the original providers without their wx precompiled header. The two
+# generated sources replace only a broad utils.h include with a narrow one.
+av_isolate_python = import('python').find_installation()
+av_isolate_source = files('av_isolate_source.py')
+av_isolated_sources = []
+foreach source : ['video_provider_ffmpegsource', 'colorspace']
+    av_isolated_sources += custom_target(source + '-qt-source',
+        input: '../' + source + '.cpp',
+        output: source + '_qt.cpp',
+        depend_files: av_isolate_source,
+        command: [av_isolate_python, av_isolate_source, '@INPUT@', '@OUTPUT@'],
+    )
+endforeach
+
+# Supply build configuration and Win32 macro cleanup without a PCH.
+av_config_args = cxx.get_argument_syntax() == 'msvc' ? ['/FIav_compile_config.h'] : ['-include', 'av_compile_config.h']
+
+# The Qt-specific FFMS common code retains the Stage 11B track selector.
 av_qt_core = static_library('av_qt_core',
+    av_isolated_sources,
     files(
         'ffmpegsource_common_qt.cpp',
-        '../video_provider_ffmpegsource.cpp',
         '../video_provider_dummy.cpp',
         '../video_provider_cache.cpp',
         '../audio_provider_ffmpegsource.cpp',
         'xaudio2_player_qt.cpp',
-        '../colorspace.cpp',
         '../subtitles_provider.cpp',
         '../subtitles_provider_csri.cpp',
-        '../subtitles_provider_libass.cpp',
+        'subtitles_provider_libass_qt.cpp',
         # ColorMatrix helpers extracted from video_provider_manager.cpp (which
         # also contains wx dialogs and must not be linked here).
         'color_matrix.cpp',
@@ -133,9 +166,8 @@ av_qt_core = static_library('av_qt_core',
         'audio_bridge.cpp',
     ),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
-    dependencies: deps,
-    cpp_pch: ['../include/agi_pre.h'],
-    cpp_args: ['/utf-8'],
+    dependencies: deps_no_wx,
+    cpp_args: ['/utf-8'] + av_config_args,
 )
 
 qt_frontend = static_library('qt-frontend',
@@ -182,14 +214,14 @@ qt_frontend = static_library('qt-frontend',
     highlighter_moc,
     version_h,
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('.'), include_directories('..')],
-    dependencies: [qt6_dep] + deps,
+    dependencies: [qt6_dep] + deps_no_wx,
     cpp_args: ['/utf-8'],
 )
 
 qt_frontend_dep = declare_dependency(
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('.'), include_directories('..')],
     link_with: [qt_frontend, av_qt_core, ass_qt_core, libaegisub, libluabins],
-    dependencies: [qt6_dep] + deps + qt_fonts_deps,
+    dependencies: [qt6_dep] + deps_no_wx + qt_fonts_deps,
 )
 
 # Keep the standard main(argc, argv) entry point without allocating a console.
@@ -318,7 +350,7 @@ ass_tag_utils_test = executable('qt-ass-tag-utils-test',
     files('ass_tag_utils.cpp', 'ass_tag_utils_test.cpp', 'aegisub_core.cpp'),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
     link_with: [ass_qt_core, libaegisub],
-    dependencies: [qt6_dep] + deps,
+    dependencies: [qt6_dep] + deps_no_wx,
     cpp_args: ['/utf-8'],
     build_by_default: false,
 )
@@ -327,7 +359,7 @@ test('qt-ass-tag-utils', ass_tag_utils_test)
 highlighter_test = executable('qt-ass-highlighter-test',
     files('ass_syntax_highlighter.cpp', 'ass_syntax_highlighter_test.cpp'),
     highlighter_moc,
-    dependencies: [qt6_dep] + deps,
+    dependencies: [qt6_dep] + deps_no_wx,
     include_directories: [libaegisub_inc, include_directories('.')],
     link_with: libaegisub,
     cpp_args: ['/utf-8'],
@@ -339,7 +371,7 @@ spectrum_test = executable('qt-audio-spectrum-test',
     files('audio_spectrum_test.cpp', 'aegisub_core.cpp'),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
     link_with: [av_qt_core, ass_qt_core, libaegisub],
-    dependencies: [qt6_dep] + deps,
+    dependencies: [qt6_dep] + deps_no_wx,
     cpp_args: ['/utf-8'],
     build_by_default: false,
 )

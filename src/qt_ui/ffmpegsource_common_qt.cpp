@@ -47,7 +47,7 @@
 #include "ffmpegsource_common.h"
 
 #include "options.h"
-#include "utils.h"
+#include "av_core_util.h"
 
 #include <libaegisub/background_runner.h>
 #include <libaegisub/exception.h>
@@ -63,6 +63,7 @@
 #include <ffms.h>
 
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <map>
 #include <mutex>

@@ -4,6 +4,18 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 24A：Qt 与音视频核心移除 wx 编译依赖
+
+基线 `feature@c8c3a1aee`（Stage 23 已封板）。只改 [Qt 子目录](../src/qt_ui) 和本文件；原版源码、`libaegisub` 及根构建配置保持不变。
+
+- [Qt Meson](../src/qt_ui/meson.build) 按依赖对象过滤根 `deps`：系统 `wxWidgets` 或 CMake 回退的 `wxmono`、`wxregex`、`wxscintilla`，以及按版本/平台启用的 `wxlexilla`、`wxpng`、`wxzlib`、`wxexpat`。普通 zlib、FFMS2、libass、Boost、ICU、LuaJIT 等仍保留。Qt 可执行文件继续经静态核心的链接依赖解析 wx 符号，Qt 自身不继承 wx 的编译参数。
+- 原版 [FFMS 视频 provider](../src/video_provider_ffmpegsource.cpp) 和 [颜色空间转换](../src/colorspace.cpp) 通过 `utils.h` 间接引入 wx，只用其中的 `mid`；Qt 构建从原件生成对应编译输入，把这一个 include 换成窄头，不维护两份算法源码。[Qt FFMS 公共代码](../src/qt_ui/ffmpegsource_common_qt.cpp) 也从窄头取得 `CleanCache` 声明，定义仍在 ASS 核心；[FFMS 音频 provider](../src/audio_provider_ffmpegsource.cpp) 不包含 `utils.h`。AV 编译显式包含生成的 `acconf.h`，保留 `WITH_FFMS2`、`WITH_CSRI`、`WITH_XAUDIO2` 等功能开关，无 PCH。
+- [libass Qt provider](../src/qt_ui/subtitles_provider_libass_qt.cpp) 替换原版 `wx/intl.h`、`wx/thread.h` 和 `compat.h`，用标准线程 ID 保留字体索引等待路径；libass 渲染及 BGRA 混合算法不变。
+
+- **Ninja 验证**：从 [build.ninja](../build/build.ninja) 用 `ninja -t compdb cpp_COMPILER` 枚举编译命令，并按当前对象路径与 `ninja -t deps` 的有效记录比对。`qt-frontend` 68（37 个手写、31 个 moc），`av_qt_core` 14，正式应用 2（`main.cpp` + qrc），测试 25（集成 17、ASS 标签 3、高亮 3、频谱 2）；合计 **109/109** 无 wx include 路径、wx 头、`agi_pre.h` 或 wx 编译宏。AV 私有配置头同时处理 Windows `GetMessage` 宏冲突；生成器显式列为两个生成源的依赖。
+- **24B 保留范围**：[ASS 核心源清单](../src/qt_ui/meson.build#L98) 的 21 个 Windows TU 仍统一使用 wx 参数与 `agi_pre.h`。其中包括 `commit_bridge`、字体收集桥和共用 `utils.cpp`；不代表每个 TU 都显式使用 wx API。最终链接仍带 `libwxmono.a`。根级 `libaegisub` 另有 53 个 TU 继承 wx 编译参数（使用自己的 `lagi_pre`，不是 `agi_pre`）；原版 `aegisub` 的 177 个 TU 和 `libresrc` 的 3 个 TU 不在迁移范围。[本机 Ninja 源文件清单](../build/stage24a-retained-wx-tu.txt) 逐项列出这 254 个仍有 wx 参数的项目编译单元（不含第三方、PCH 生成步骤）。
+- **回归**：重配、[Qt 单目标](../build/stage24a-qt-verified.log)、[全量双轨](../build/stage24a-full.log) 与 [四个测试可执行目标](../build/stage24a-test-build.log) 均退出 0。Qt 6.6.3、离屏软件渲染、隔离 `TEMP/TMP` 和 `QT_QPA_FONTDIR=C:/Windows/Fonts` 下运行 `meson test -C build --no-rebuild -j1 'qt-*'`，[17/17 PASS，退出 0](../build/meson-logs/testlog.txt)。覆盖 FFMS2 真实媒体、Dummy、libass 像素、关键帧和视觉工具。补充开启详细日志时，Stage 19B/20 都通过，且[记录了实际 XAudio2 启动](../build/meson-logs/stage24a-media.txt#L350)，不是静音降级；同一补跑中的 Stage 15B 子进程已退出 0，但其 stderr 检查不能接受全量调试输出，正式回归未开启该开关。
+
 ## Stage 23：5 个核心半成品弹窗补全（Properties / Dummy / Autosave / Video Details / ColorPicker）
 
 基线 `feature@b34ae5b2a`（Stage 22 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
