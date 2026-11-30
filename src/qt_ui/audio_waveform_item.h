@@ -11,6 +11,7 @@
 #include <vector>
 
 class AudioViewModel;
+class KaraokeViewModel;
 
 /// Interactive waveform widget for the audio panel.
 ///
@@ -21,6 +22,8 @@ class AudioViewModel;
 class AudioWaveformItem : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(QObject *viewModel READ viewModel WRITE setViewModel NOTIFY viewModelChanged)
+    Q_PROPERTY(QObject *karaokeViewModel READ karaokeViewModel WRITE setKaraokeViewModel
+                   NOTIFY karaokeViewModelChanged)
 
     Q_PROPERTY(QVariantMap colors READ colors WRITE setColors NOTIFY colorsChanged)
 
@@ -31,12 +34,15 @@ public:
 
     QObject *viewModel() const;
     void setViewModel(QObject *view_model);
+    QObject *karaokeViewModel() const;
+    void setKaraokeViewModel(QObject *view_model);
 
     void paint(QPainter *painter) override;
     void geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) override;
 
 signals:
     void viewModelChanged();
+    void karaokeViewModelChanged();
     void colorsChanged();
 
 protected:
@@ -46,7 +52,14 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
 
 private:
-    enum class DragEdge { None, Start, End };
+    enum class DragEdge { None, Start, End, SyllableBoundary };
+
+    /// Internal karaoke boundary whose separator line is within the grab
+    /// radius of `x`, or -1. Boundary i sits between syllables i and i+1.
+    int karaokeBoundaryAtX(double x) const;
+    /// Index of the syllable containing `ms`, or -1 outside the active line.
+    int karaokeSyllableAtMs(int ms) const;
+    void resetDrag();
 
     double xToMs(double x) const;
     double msToX(double ms) const;
@@ -67,7 +80,9 @@ private:
     void invalidatePeaks();
 
     AudioViewModel *vm_ = nullptr;
+    KaraokeViewModel *karaoke_ = nullptr;
     DragEdge drag_edge_ = DragEdge::None;
+    int drag_boundary_ = -1;
     int preview_start_ms_ = 0;
     int preview_end_ms_ = 0;
 

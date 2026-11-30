@@ -115,6 +115,10 @@ public:
     Q_INVOKABLE void closeAudio();
 
     Q_INVOKABLE void playSelection();
+    /// Play exactly [start_ms, end_ms). Used by karaoke syllable audition:
+    /// the range is clamped to the audio and an empty range leaves the player
+    /// stopped instead of starting a bogus one-millisecond selection.
+    Q_INVOKABLE bool playRangeMs(int start_ms, int end_ms);
     /// Play from `start_ms` to the end of the audio stream. Used by the video
     /// transport so the audio clock drives the video frames. Returns false (and
     /// leaves the player stopped) when playback could not be started.

@@ -56,6 +56,7 @@ constexpr Setting settings[] = {
     {"Path/Automation/Include"}, {"Path/Automation/Autoload"}, {"Automation/Trace Level", 0, 5},
     {"Colour/Audio Display/Play Cursor"}, {"Colour/Audio Display/Line boundary Start"},
     {"Colour/Audio Display/Line boundary End"}, {"Colour/Audio Display/Keyframe"},
+    {"Colour/Audio Display/Syllable Boundaries"},
     {"Colour/Subtitle/Syntax/Normal"}, {"Colour/Subtitle/Syntax/Brackets"},
     {"Colour/Subtitle/Syntax/Tags"}, {"Colour/Subtitle/Syntax/Parameters"},
     {"Colour/Subtitle/Syntax/Error"}, {"Colour/Subtitle/Syntax/Line Break"},

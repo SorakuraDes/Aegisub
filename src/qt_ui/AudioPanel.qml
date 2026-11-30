@@ -24,6 +24,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             viewModel: audioVM
+            karaokeViewModel: karaokeVM
             colors: ({ background: themeVM.surface, surface: themeVM.surfaceContainerHigh,
                 foreground: themeVM.onSurface, muted: themeVM.onSurfaceVariant,
                 primary: themeVM.primary, secondary: themeVM.secondary,
@@ -31,7 +32,153 @@ Item {
                 start: root.audioColors["Line boundary Start"] || themeVM.danger,
                 end: root.audioColors["Line boundary End"] || themeVM.endLine,
                 playhead: root.audioColors["Play Cursor"] || themeVM.onSurface,
-                keyframe: root.audioColors["Keyframe"] || themeVM.kfLine })
+                keyframe: root.audioColors["Keyframe"] || themeVM.kfLine,
+                syllable: root.audioColors["Syllable Boundaries"] || themeVM.primary })
+        }
+        // Karaoke split bar: only expanded in karaoke mode. The syllable text is
+        // rendered with the Audio/Karaoke font options; clicking a character
+        // boundary inserts a split and clicking a separator merges.
+        Rectangle {
+            objectName: "karaokeStrip"
+            visible: karaokeVM.karaokeMode
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? 38 : 0
+            Layout.minimumHeight: visible ? 38 : 0
+            Layout.maximumHeight: visible ? 38 : 0
+            color: themeVM.surfaceContainerHigh
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                spacing: 3
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: syllableRow.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Row {
+                        id: syllableRow
+                        height: parent.height
+                        Repeater {
+                            model: karaokeVM.syllables
+                            delegate: Row {
+                                height: syllableRow.height
+                                Item {
+                                    width: syllableText.implicitWidth + 8
+                                    height: parent.height
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 2
+                                        radius: themeVM.radiusSmall
+                                        color: themeVM.primaryContainer
+                                        visible: modelData.index === karaokeVM.activeSyllableIndex
+                                    }
+                                    Text {
+                                        id: syllableText
+                                        anchors.centerIn: parent
+                                        text: modelData.text
+                                        font.family: karaokeVM.fontFace
+                                        font.pointSize: karaokeVM.fontSize
+                                        color: themeVM.onSurface
+                                        textFormat: Text.PlainText
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            const pos = syllableText.positionAt(
+                                                mouse.x - syllableText.x,
+                                                mouse.y - syllableText.y)
+                                            karaokeVM.splitSyllableAtChar(modelData.index, pos)
+                                        }
+                                    }
+                                }
+                                Item {
+                                    width: visible ? 9 : 0
+                                    height: parent.height
+                                    visible: index < karaokeVM.syllables.length - 1
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 1
+                                        height: 22
+                                        color: themeVM.primary
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: karaokeVM.joinSyllable(index)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ToolDialogButton {
+                    objectName: "karaokeAcceptButton"
+                    text: "✓"
+                    implicitWidth: 30
+                    implicitHeight: 26
+                    font.pixelSize: 14
+                    leftPadding: 0
+                    rightPadding: 0
+                    enabled: karaokeVM.hasPendingSplit
+                    Accessible.name: i18n.t("Commit splits")
+                    onClicked: karaokeVM.acceptSplit()
+                }
+                ToolDialogButton {
+                    objectName: "karaokeCancelButton"
+                    text: "×"
+                    implicitWidth: 30
+                    implicitHeight: 26
+                    font.pixelSize: 14
+                    leftPadding: 0
+                    rightPadding: 0
+                    enabled: karaokeVM.canCancelSplit
+                    Accessible.name: i18n.t("Discard all uncommitted splits")
+                    onClicked: karaokeVM.cancelSplit()
+                }
+                Rectangle {
+                    width: 1
+                    height: 20
+                    color: themeVM.outlineVariant
+                }
+                ToolDialogButton {
+                    objectName: "karaokeTagK"
+                    text: "\\k"
+                    implicitWidth: 32
+                    implicitHeight: 26
+                    font.pixelSize: 10
+                    leftPadding: 0
+                    rightPadding: 0
+                    primary: karaokeVM.tagType === 0
+                    enabled: karaokeVM.syllableCount > 0
+                    onClicked: karaokeVM.tagType = 0
+                }
+                ToolDialogButton {
+                    objectName: "karaokeTagKF"
+                    text: "\\kf"
+                    implicitWidth: 32
+                    implicitHeight: 26
+                    font.pixelSize: 10
+                    leftPadding: 0
+                    rightPadding: 0
+                    primary: karaokeVM.tagType === 1
+                    enabled: karaokeVM.syllableCount > 0
+                    onClicked: karaokeVM.tagType = 1
+                }
+                ToolDialogButton {
+                    objectName: "karaokeTagKO"
+                    text: "\\ko"
+                    implicitWidth: 32
+                    implicitHeight: 26
+                    font.pixelSize: 10
+                    leftPadding: 0
+                    rightPadding: 0
+                    primary: karaokeVM.tagType === 2
+                    enabled: karaokeVM.syllableCount > 0
+                    onClicked: karaokeVM.tagType = 2
+                }
+            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -96,6 +243,15 @@ Item {
                     checkable: true
                     checked: audioVM.followPlayhead
                     onToggled: audioVM.followPlayhead = checked
+                }
+                AudioTool {
+                    objectName: "audioKaraokeToggle"
+                    icon.source: "qrc:/icons/music_note.svg"
+                    text: i18n.t("Karaoke")
+                    checkable: true
+                    checked: karaokeVM.karaokeMode
+                    enabled: audioVM.hasAudio && gridModel.activeRow >= 0
+                    onToggled: karaokeVM.karaokeMode = checked
                 }
                 CheckBox {
                     Layout.alignment: Qt.AlignVCenter

@@ -1,6 +1,7 @@
 #include "audio_waveform_item.h"
 
 #include "viewmodels/audio_vm.h"
+#include "viewmodels/karaoke_vm.h"
 
 #include <QColor>
 #include <QFont>
@@ -49,6 +50,34 @@ AudioWaveformItem::AudioWaveformItem(QQuickItem *parent)
 {
     setOpaquePainting(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
+}
+
+QObject *AudioWaveformItem::karaokeViewModel() const { return karaoke_; }
+
+void AudioWaveformItem::setKaraokeViewModel(QObject *view_model) {
+    KaraokeViewModel *vm = qobject_cast<KaraokeViewModel *>(view_model);
+    if (karaoke_ == vm)
+        return;
+
+    if (karaoke_)
+        disconnect(karaoke_, nullptr, this, nullptr);
+    karaoke_ = vm;
+
+    if (karaoke_) {
+        connect(karaoke_, &KaraokeViewModel::syllablesChanged, this, [this] { update(); });
+        connect(karaoke_, &KaraokeViewModel::activeSyllableChanged, this, [this] { update(); });
+        connect(karaoke_, &KaraokeViewModel::karaokeModeChanged, this, [this] {
+            // Leaving karaoke mode must restore ordinary red/blue dragging with
+            // no stale boundary drag holding the mouse grab.
+            if (!karaoke_ || !karaoke_->karaokeMode())
+                resetDrag();
+            update();
+        });
+    }
+
+    resetDrag();
+    update();
+    emit karaokeViewModelChanged();
 }
 
 QObject *AudioWaveformItem::viewModel() const { return vm_; }
@@ -131,6 +160,48 @@ int AudioWaveformItem::snappedMs(int ms, Qt::KeyboardModifiers modifiers) const 
     const int tolerance_ms = int(std::floor(radius * 1000.0 / zoom));
     const int nearest = vm_->nearestKeyframeMs(ms, tolerance_ms);
     return nearest >= 0 ? nearest : ms;
+}
+
+int AudioWaveformItem::karaokeSyllableAtMs(int ms) const {
+    if (!karaoke_ || !karaoke_->karaokeMode())
+        return -1;
+    const auto &syllables = karaoke_->syllableInfos();
+    for (size_t i = 0; i < syllables.size(); ++i) {
+        const auto &syllable = syllables[i];
+        if (ms >= syllable.start_ms && ms < syllable.start_ms + syllable.duration_ms)
+            return int(i);
+    }
+    // A zero-length syllable at the click position still counts as a hit.
+    for (size_t i = 0; i < syllables.size(); ++i) {
+        if (syllables[i].duration_ms == 0 && ms == syllables[i].start_ms)
+            return int(i);
+    }
+    return -1;
+}
+
+int AudioWaveformItem::karaokeBoundaryAtX(double x) const {
+    if (!karaoke_ || !karaoke_->karaokeMode())
+        return -1;
+    const auto &syllables = karaoke_->syllableInfos();
+    int best = -1;
+    double best_distance = kGrabRadiusPx + 1.0;
+    // Boundary i separates syllable i and i+1, so the first syllable's start is
+    // the immobile line start and is not an internal boundary.
+    for (size_t i = 1; i < syllables.size(); ++i) {
+        const double distance = std::abs(msToX(syllables[i].start_ms) - x);
+        if (distance <= kGrabRadiusPx && distance < best_distance) {
+            best = int(i) - 1;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
+void AudioWaveformItem::resetDrag() {
+    if (drag_edge_ != DragEdge::None)
+        setKeepMouseGrab(false);
+    drag_edge_ = DragEdge::None;
+    drag_boundary_ = -1;
 }
 
 void AudioWaveformItem::setColors(const QVariantMap &colors) {
@@ -249,6 +320,8 @@ void AudioWaveformItem::paint(QPainter *painter) {
     const auto playhead = color("playhead");
     const auto kPlayhead = playhead.isValid() ? playhead : color("foreground");
     const auto kKeyframeLine = color("keyframe");
+    const auto kSyllableLine = color("syllable").isValid() ? color("syllable") : kWaveInside;
+    const auto kActiveSyllable = kWaveInside;
     painter->fillRect(QRectF(0, 0, w, h), kBackground);
     if (w <= 0 || h <= 0)
         return;
@@ -349,6 +422,45 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
+    // ---- Karaoke syllables ----------------------------------------------
+    // The ordinary start/end lines stay visible, but in karaoke mode the
+    // internal boundaries are the draggable parts and the active syllable gets
+    // a soft selection tint. Keyframes are still painted below, yet they are
+    // never used for snapping while editing a syllable boundary.
+    const bool karaoke_mode = karaoke_ && karaoke_->karaokeMode();
+    if (karaoke_mode) {
+        const auto &syllables = karaoke_->syllableInfos();
+        const int active = karaoke_->activeSyllableIndex();
+        if (active >= 0 && active < int(syllables.size())) {
+            const auto &syllable = syllables[size_t(active)];
+            const double left = std::clamp(msToX(syllable.start_ms), 0.0, w);
+            const double right = std::clamp(
+                msToX(syllable.start_ms + syllable.duration_ms), 0.0, w);
+            QColor tint = kActiveSyllable;
+            tint.setAlpha(96);
+            if (right > left) {
+                painter->fillRect(QRectF(left, wave_top, right - left, wave_height), tint);
+            } else {
+                QPen marker(kActiveSyllable);
+                marker.setWidthF(2.0);
+                painter->setPen(marker);
+                painter->drawLine(QPointF(left, wave_top), QPointF(left, h));
+            }
+        }
+
+        QPen separator_pen(kSyllableLine);
+        separator_pen.setStyle(Qt::DotLine);
+        separator_pen.setWidthF(1.0);
+        separator_pen.setCosmetic(true);
+        painter->setPen(separator_pen);
+        for (size_t i = 1; i < syllables.size(); ++i) {
+            const double x = msToX(syllables[i].start_ms);
+            if (x < 0 || x > w)
+                continue;
+            painter->drawLine(QPointF(x, kRulerHeight), QPointF(x, h));
+        }
+    }
+
     // ---- Keyframes -------------------------------------------------------
     // Only the keyframes inside the visible range are drawn; the list is sorted
     // so a binary search finds the first visible one in O(log N).
@@ -406,6 +518,41 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
     const double ms = std::clamp(xToMs(x), 0.0, double(std::max(1, vm_->durationMs())));
     const int duration = std::max(1, vm_->durationMs());
     const int clicked_ms = int(std::clamp(ms, 0.0, double(duration)));
+
+    // Karaoke mode completely replaces the dialogue Start/End gesture: left
+    // click selects a syllable or grabs an internal boundary, right click
+    // auditions the syllable under the cursor. Boundary dragging never snaps to
+    // video keyframes (AudioTimingControllerKaraoke does not either).
+    const bool karaoke_mode = karaoke_ && karaoke_->karaokeMode();
+    if (karaoke_mode) {
+        if (event->button() == Qt::RightButton) {
+            const int syllable = karaokeSyllableAtMs(clicked_ms);
+            if (syllable >= 0)
+                karaoke_->selectAndPlaySyllable(syllable);
+            event->accept();
+            update();
+            return;
+        }
+        if (event->button() == Qt::LeftButton) {
+            const int boundary = karaokeBoundaryAtX(x);
+            if (boundary >= 0) {
+                drag_edge_ = DragEdge::SyllableBoundary;
+                drag_boundary_ = boundary;
+                setKeepMouseGrab(true);
+                event->accept();
+                update();
+                return;
+            }
+            const int syllable = karaokeSyllableAtMs(clicked_ms);
+            if (syllable >= 0)
+                karaoke_->selectSyllable(syllable);
+            event->accept();
+            update();
+            return;
+        }
+        QQuickPaintedItem::mousePressEvent(event);
+        return;
+    }
     // Snapping only affects the value that will be written, not the hit test
     // against the existing red/blue lines.
     const int snapped_clicked_ms = snappedMs(clicked_ms, event->modifiers());
@@ -444,6 +591,19 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 }
 
 void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
+    if (drag_edge_ == DragEdge::SyllableBoundary && vm_ && karaoke_ &&
+        karaoke_->karaokeMode()) {
+        const int duration = std::max(1, vm_->durationMs());
+        const int ms = int(std::clamp(xToMs(event->position().x()), 0.0, double(duration)));
+        // `shiftFollowing` is evaluated on every move so the user can press or
+        // release Ctrl mid-drag; no keyframe snapping takes place here.
+        karaoke_->moveBoundary(drag_boundary_, ms,
+                               event->modifiers().testFlag(Qt::ControlModifier));
+        event->accept();
+        update();
+        return;
+    }
+
     if (drag_edge_ == DragEdge::None || !vm_) {
         QQuickPaintedItem::mouseMoveEvent(event);
         return;
@@ -463,6 +623,17 @@ void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
 }
 
 void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
+    if (drag_edge_ == DragEdge::SyllableBoundary) {
+        KaraokeViewModel *karaoke = karaoke_;
+        resetDrag();
+        event->accept();
+        update();
+        // The drag only previewed the draft; one release = one commit = one undo.
+        if (karaoke)
+            karaoke->commitTiming();
+        return;
+    }
+
     if (drag_edge_ == DragEdge::None || !vm_) {
         QQuickPaintedItem::mouseReleaseEvent(event);
         return;

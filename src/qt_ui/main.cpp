@@ -14,6 +14,7 @@
 #include "viewmodels/about_vm.h"
 #include "viewmodels/app_info_vm.h"
 #include "viewmodels/audio_vm.h"
+#include "viewmodels/karaoke_vm.h"
 #include "viewmodels/document_vm.h"
 #include "viewmodels/edit_box_vm.h"
 #include "viewmodels/preferences_vm.h"
@@ -72,7 +73,8 @@ void registerHotkeyCommands(HotkeyViewModel &hotkeyVM, QQuickWindow *main,
                             PreferencesViewModel &preferencesVM, ThemeViewModel &themeVM,
                             SubtitleGridModel &gridModel, EditBoxViewModel &editBoxVM,
                             UndoManager &undoManager, VideoViewModel &videoVM,
-                            AudioViewModel &audioVM, VisualToolsViewModel &visualToolsVM,
+                            AudioViewModel &audioVM, KaraokeViewModel &karaokeVM,
+                            VisualToolsViewModel &visualToolsVM,
                             aegisub_qt::automation::AutomationViewModel &automationVM) {
     auto command = [&](const char *id, const char *context, std::function<void()> action,
                        std::function<bool()> enabled = {}) {
@@ -101,6 +103,7 @@ int runStage18AIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 bool writeStage18BHotkeyFixture();
 int runStage18BIntegrationTest(QGuiApplication &, QQmlApplicationEngine &, bool restart);
 int runStage19AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage19BIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -123,6 +126,7 @@ int main(int argc, char *argv[]) {
     bool stage18BTest = false;
     bool stage18BRestart = false;
     bool stage19ATest = false;
+    bool stage19BTest = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -137,6 +141,7 @@ int main(int argc, char *argv[]) {
         stage18BTest |= QByteArray(argv[i]) == "--stage18b";
         stage18BRestart |= QByteArray(argv[i]) == "--stage18b-restart";
         stage19ATest |= QByteArray(argv[i]) == "--stage19a";
+        stage19BTest |= QByteArray(argv[i]) == "--stage19b";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -204,6 +209,9 @@ int main(int argc, char *argv[]) {
     StylesViewModel stylesVM(&script, &undoManager);
     VideoViewModel videoVM(&script, &gridModel, &undoManager);
     AudioViewModel audioVM(&script, &gridModel, &undoManager);
+    // Stage 19B: karaoke split/timing view model. It shares the wx-free
+    // AssKaraoke parser and auditions syllables through AudioViewModel.
+    KaraokeViewModel karaokeVM(&script, &gridModel, &audioVM, &undoManager);
     MruViewModel mruVM;
     LogViewModel logVM;
     aegisub_qt::automation::AutomationViewModel automationVM(script, gridModel, documentVM, videoVM, audioVM, i18n);
@@ -262,6 +270,8 @@ int main(int argc, char *argv[]) {
     // The audio panel caches the active line to draw its red/blue lines.
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &audioVM, &AudioViewModel::handleDocumentReload);
+    QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
+                     &karaokeVM, &KaraokeViewModel::handleDocumentReload);
 
     // Stage 11B: video keyframes drive the waveform overlay and the snapping.
     QObject::connect(&videoVM, &VideoViewModel::keyframeTimesChanged, &audioVM, [&] {
@@ -301,6 +311,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("videoVM", &videoVM);
     engine.rootContext()->setContextProperty("visualToolsVM", &visualToolsVM);
     engine.rootContext()->setContextProperty("audioVM", &audioVM);
+    engine.rootContext()->setContextProperty("karaokeVM", &karaokeVM);
     engine.rootContext()->setContextProperty("shiftTimesVM", &shiftTimesVM);
     engine.rootContext()->setContextProperty("resampleVM", &resampleVM);
 
@@ -348,7 +359,8 @@ int main(int argc, char *argv[]) {
     if (!mainWindow)
         return 1;
     registerHotkeyCommands(hotkeyVM, mainWindow, preferencesVM, themeVM, gridModel,
-                           editBoxVM, undoManager, videoVM, audioVM, visualToolsVM, automationVM);
+                           editBoxVM, undoManager, videoVM, audioVM, karaokeVM,
+                           visualToolsVM, automationVM);
     hotkeyVM.attachMainWindow(mainWindow);
 
     // Open the command-line media only after QML is up: VideoPanel would miss
@@ -393,6 +405,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage19BTest) return runStage19BIntegrationTest(engine);
     if (stage19ATest) return runStage19AIntegrationTest(engine);
     if (stage18BTest || stage18BRestart) return runStage18BIntegrationTest(app, engine, stage18BRestart);
     if (stage18ATest || stage18ARestart) return runStage18AIntegrationTest(engine, stage18ARestart);

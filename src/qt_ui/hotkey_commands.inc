@@ -70,6 +70,15 @@
     command("audio/view/spectrum", "Default", [&] { audioVM.setSpectrumMode(true); });
     command("audio/view/waveform", "Default", [&] { audioVM.setSpectrumMode(false); });
     command("audio/play/line", "Audio", [&] { audioVM.playSelection(); }, [&] { return audioVM.hasAudio(); });
+    // Stage 19B karaoke commands. The original default_hotkey.json already binds
+    // these IDs in the Audio context: Left/Z and Right/X step syllables, S/Space
+    // auditions the current syllable, R plays the whole line, Enter/G commits.
+    command("audio/commit", "Audio", [&] { karaokeVM.commitTiming(); },
+            [&] { return karaokeVM.karaokeMode(); });
+    command("time/prev", "Audio", [&] { karaokeVM.prevSyllable(); },
+            [&] { return karaokeVM.karaokeMode(); });
+    command("time/next", "Audio", [&] { karaokeVM.nextSyllable(); },
+            [&] { return karaokeVM.karaokeMode(); });
     command("audio/stop", "Audio", [&] { audioVM.stop(); }, [&] { return audioVM.hasAudio() && audioVM.isPlaying(); });
     command("qt/audio/follow_playhead", "Default", [&] { audioVM.setFollowPlayhead(!audioVM.followPlayhead()); });
     command("am/manager", "Default", [main] { showCommandUi(main, "am/manager"); });
@@ -123,7 +132,12 @@
     command("video/tool/rotate/z", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RotateZ); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/scale", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::Scale); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/clip", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RectClip); }, [&] { return videoVM.hasVideo(); });
-    command("audio/play/selection", "Audio", [&] { audioVM.playSelection(); }, [&] { return audioVM.hasAudio(); });
+    command("audio/play/selection", "Audio", [&] {
+        if (karaokeVM.karaokeMode())
+            karaokeVM.playSyllable(karaokeVM.activeSyllableIndex());
+        else
+            audioVM.playSelection();
+    }, [&] { return audioVM.hasAudio() && (!karaokeVM.karaokeMode() || karaokeVM.syllableCount() > 0); });
     command("audio/play/toggle", "Audio", [&] { audioVM.isPlaying() ? audioVM.stop() : audioVM.playSelection(); }, [&] { return audioVM.hasAudio(); });
     command("audio/go_to", "Audio", [&] { audioVM.centerOnActiveLine(); }, [&] { return audioVM.hasAudio(); });
     command("audio/scroll/left", "Audio", [&] { audioVM.scrollByMs(-audioVM.visibleMs() / 2); }, [&] { return audioVM.hasAudio(); });

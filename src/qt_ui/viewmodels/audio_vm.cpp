@@ -445,6 +445,46 @@ void AudioViewModel::playSelection() {
     emit playerStatusChanged();
 }
 
+bool AudioViewModel::playRangeMs(int start_ms, int end_ms) {
+    if (!hasAudio())
+        return false;
+
+    stopPlayback();
+    // Karaoke syllable audition is an independent playback just like Play Line:
+    // pause the video transport instead of letting both fight over the device.
+    emit linePlaybackStarted();
+
+    const int duration = durationMs();
+    if (duration <= 0)
+        return false;
+
+    const int start = std::clamp(start_ms, 0, std::max(0, duration - 1));
+    const int end = std::clamp(end_ms, start + 1, duration);
+    if (end <= start)
+        return false;
+
+    std::string error;
+    if (!bridge_.PlayRange(msToSample(start), msToSample(end), &error)) {
+        setError(QString::fromStdString(error));
+        emit playerStatusChanged();
+        return false;
+    }
+
+    playing_ = true;
+    playing_selection_ = true;
+    playback_start_ms_ = start;
+    playback_end_ms_ = end;
+    playback_time_ms_ = start;
+    playback_timer_.start();
+    if (advanceViewForPlayhead())
+        emit viewChanged();
+    emit playingChanged();
+    emit playbackTimeChanged();
+    // PlayRange may have switched to the silent fallback.
+    emit playerStatusChanged();
+    return true;
+}
+
 bool AudioViewModel::playFrom(int start_ms) {
     if (!hasAudio())
         return false;
