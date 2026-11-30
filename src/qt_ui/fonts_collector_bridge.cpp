@@ -3,12 +3,9 @@
 #ifdef _WIN32
 #include <windows.h>
 
-#include "compat.h"
-#include "font_file_lister.h"
-#include "format.h"
+#include "font_file_lister_qt.h"
 
 #include <libaegisub/exception.h>
-#include <wx/string.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -30,29 +27,6 @@ using Log = std::function<void(std::string)>;
 void Emit(Log const& log, std::string message) {
     if (log) log(std::move(message));
 }
-
-// Use the original formatter and message IDs, including the newline. Without
-// a wx translation catalog the formatter uses the original English strings.
-struct DiagnosticPattern {
-    std::string prefix;
-    std::string suffix;
-
-    explicit DiagnosticPattern(wxString const& formatted) {
-        auto text = from_wx(formatted);
-        auto slot = text.find("\x1f");
-        if (slot == std::string::npos) prefix = std::move(text);
-        else {
-            prefix = text.substr(0, slot);
-            suffix = text.substr(slot + 1);
-        }
-    }
-
-    bool Matches(std::string const& text) const {
-        return text.size() >= prefix.size() + suffix.size()
-            && text.compare(0, prefix.size(), prefix) == 0
-            && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
-    }
-};
 
 void WarnAboutAttachmentSize(Log const& log, std::uintmax_t totalSize) {
     if (totalSize > 32 * 1024 * 1024)
@@ -348,16 +322,13 @@ FontsCollectorResult CollectFonts(AssFile const& snapshot, int action,
     FontsCollectorResult result;
 #ifdef _WIN32
     try {
-        DiagnosticPattern missingFont(fmt_tl("Could not find font '%s'\n", "\x1f"));
-        DiagnosticPattern missingStyle(fmt_tl("Style '%s' does not exist\n", "\x1f"));
-        auto scanned = FontCollector([&](wxString message, int colour) {
-            auto text = from_wx(message);
-            if (colour == 2 && (missingFont.Matches(text) || missingStyle.Matches(text)))
-                ++result.missingCount;
-            Emit(log, std::move(text));
-        }).GetFontPaths(&snapshot);
+        aegisub_qt::FontCollector collector([&](std::string message, int) {
+            Emit(log, std::move(message));
+        });
+        auto scanned = collector.GetFontPaths(&snapshot);
         result.paths.reserve(scanned.size());
         for (auto const& path : scanned) result.paths.emplace_back(path.native());
+        result.missingCount = collector.MissingCount();
     }
     catch (agi::Exception const& err) {
         result.outputFailed = true;

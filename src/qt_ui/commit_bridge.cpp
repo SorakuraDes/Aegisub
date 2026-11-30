@@ -1,10 +1,8 @@
 /// @file commit_bridge.cpp
-/// @brief wx-side implementation of commit_bridge.h (compiled into ass_qt_core).
-///
-/// This file relies on the wx precompiled header (src/include/agi_pre.h) for
-/// wxString; it must not include any Qt header.
+/// @brief Qt implementation of the ASS commit bridge.
 
 #include "commit_bridge.h"
+#include "qt_wx_string.h"
 
 #include "../ass_file.h"
 
@@ -24,8 +22,7 @@ public:
     }
 
     void onPushState(AssFileCommit commit) {
-        // AssFileCommit only borrows the description, so convert it right away.
-        callback_(commit.message.ToStdString(wxConvUTF8), commit.commit_id, commit.single_line);
+        callback_(commit.message.utf8(), commit.commit_id, commit.single_line);
     }
 
 private:
@@ -44,8 +41,7 @@ agi::signal::Connection addUndoManager(AssFile *file, PushStateCallback callback
 
 int commit(AssFile *file, const std::string &description, int type, int amend_id,
            AssDialogue *single_line) {
-    return file->Commit(wxString::FromUTF8(description.data(), description.size()), type, amend_id,
-                        single_line);
+    return file->Commit(wxString(description), type, amend_id, single_line);
 }
 
 } // namespace aegisub_qt

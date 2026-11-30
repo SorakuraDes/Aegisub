@@ -4,6 +4,16 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 24B：ASS 核心摘除 wx PCH，Qt 可执行文件零 wx 链接
+
+基线 `feature@6a6386724`，仅改 `src/qt_ui/` 与本文件。
+
+- [Qt Meson](../src/qt_ui/meson.build) 让 `ass_qt_core` 使用 `deps_no_wx`，不再使用 PCH。三个 ASS 数据/样式源的 `utils.h` 换成窄头，Qt 构建不生成未使用的 wx 样式编码列表。原版 `AssFile` 复用同一份实现，生成时只隔离 Qt 未调用的 `GetEffectiveLayoutResolution(agi::Context*)` 和对应原版界面依赖。[提交桥](../src/qt_ui/commit_bridge.cpp) 用仅供 Qt 使用的 UTF-8 载体转发描述，保留提交信号、行号刷新和撤销 ID 语义；不链接真实 `wxString` 实现。[工具实现](../src/qt_ui/ass_core_util.cpp) 保留 `CleanCache` 和 `float_to_string`，`mid` 仍由窄头提供，Qt 不再编译原版 `utils.cpp` 或 `compat.cpp`。
+- [字体收集器](../src/qt_ui/font_file_lister_qt.cpp) 使用 UTF-8 回调和去重的 `uint32_t` 码点列表；[源码生成器](../src/qt_ui/ass_isolate_source.py) 复用原版 GDI / DirectWrite 的字体选择和物理文件定位，仅替换接口与缺字记录方式。[桥](../src/qt_ui/fonts_collector_bridge.cpp) 直接读取缺失计数，继续复用原有 ZIP、目录复制逻辑。
+- Qt 侧 `aegisub-for-qt` 复用 `libaegisub.extract_all_objects()`，不继承根静态目标的 wx 链接元数据。原版 `libaegisub` 和 wx 前端的编译配置保持不变；Qt 专用静态归档不重新编译这批共享对象。
+- **审计**：从 [build.ninja](../build/build.ninja) 提取编译、PCH 和展开后的链接命令，与 Ninja 实际头依赖交叉核验。[129/129 个 Qt TU](../build/stage24b-audit.log) 无 wx 头、wx 宏或 `agi_pre.h`：`qt-frontend` 68、`av_qt_core` 14、`ass_qt_core` 20、正式应用 2、测试 25。正式应用及四个测试的链接命令中 `wxmono`、`wxzlib`、`wxregex`、`wxpng`、`wxjpeg`、`wxtiff`、`wxscintilla`、`wxexpat` 各出现 **0 次**。`dumpbin /dependents` 也未发现 wx DLL 导入。
+- **体积与回归**：[Qt PE](../build/src/qt_ui/aegisub-qt.exe) 从 60,531,712 降至 **56,821,248 字节**，减少 **3,710,464 字节（6.13%）**。[Qt 单目标](../build/stage24b-qt-final.log)、[全量双轨](../build/stage24b-full.log) 和[四个测试目标](../build/stage24b-tests-build.log) 均退出 0。Qt 6.6.3、离屏软件渲染和隔离临时目录下，`meson test -C build --no-rebuild -j1 'qt-*'` **17/17 PASS，退出 0**，见[回归日志](../build/meson-logs/testlog.txt)。
+
 ## Stage 24A：Qt 与音视频核心移除 wx 编译依赖
 
 基线 `feature@c8c3a1aee`（Stage 23 已封板）。只改 [Qt 子目录](../src/qt_ui) 和本文件；原版源码、`libaegisub` 及根构建配置保持不变。

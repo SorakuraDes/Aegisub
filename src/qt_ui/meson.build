@@ -83,32 +83,48 @@ default_config_platform = configure_file(
     copy: true,
 )
 
-# Reuse Aegisub's own version machinery (src/version.cpp + build/git_version.h)
-# and link the very same core library/deps the wxWidgets frontend uses.
-# The ass_* sources are the app-layer ASS data model (AssFile/AssInfo/AssStyle/
-# AssDialogue); they are shared with the wx frontend and only compiled here.
-# They need the wx precompiled header (src/utils.h uses wx types), hence the
-# separate static library with cpp_pch.
+# Qt uses the prebuilt libaegisub objects without the root target's wx link
+# metadata. Keep the original target unchanged for the wx executable.
+libaegisub_for_qt = static_library('aegisub-for-qt',
+    objects: libaegisub.extract_all_objects(recursive: true),
+    dependencies: deps_no_wx,
+)
+
+qt_isolate_python = import('python').find_installation()
+ass_isolate_source = files('ass_isolate_source.py')
+ass_isolated_sources = []
+foreach source : ['ass_file', 'ass_dialogue', 'ass_override', 'ass_style']
+    ass_isolated_sources += custom_target(source + '-qt-source',
+        input: '../' + source + '.cpp',
+        output: source + '_qt.cpp',
+        depend_files: ass_isolate_source,
+        command: [qt_isolate_python, ass_isolate_source, '@INPUT@', '@OUTPUT@'],
+    )
+endforeach
+ass_config_args = cxx.get_argument_syntax() == 'msvc' ? ['/FIass_compile_config.h'] : ['-include', 'ass_compile_config.h']
+
 qt_fonts_sources = files('fonts_collector_bridge.cpp')
 qt_fonts_deps = []
 if host_machine.system() == 'windows'
-    qt_fonts_sources += files('../font_file_lister.cpp', '../font_file_lister_gdi.cpp')
+    qt_fonts_sources += files('font_file_lister_qt.cpp')
+    qt_fonts_sources += custom_target('font-file-lister-gdi-qt-source',
+        input: '../font_file_lister_gdi.cpp',
+        output: 'font_file_lister_gdi_qt.cpp',
+        depend_files: ass_isolate_source,
+        command: [qt_isolate_python, ass_isolate_source, '@INPUT@', '@OUTPUT@'],
+    )
     qt_fonts_deps += [cc.find_library('gdi32'), cc.find_library('dwrite')]
 endif
 
 ass_qt_core = static_library('ass_qt_core',
+    ass_isolated_sources,
     qt_fonts_sources,
     files(
-        '../ass_file.cpp',
         '../ass_entry.cpp',
-        '../ass_dialogue.cpp',
         '../ass_karaoke.cpp',
-        '../ass_style.cpp',
         '../ass_attachment.cpp',
-        '../ass_override.cpp',
         '../ass_style_storage.cpp',
-        '../utils.cpp',
-        '../compat.cpp',
+        'ass_core_util.cpp',
         '../ass_parser.cpp',
         '../subtitle_format_ass.cpp',
         # SRT import/export: the original SubRip reader/writer has no wx GUI
@@ -124,14 +140,12 @@ ass_qt_core = static_library('ass_qt_core',
         'commit_bridge.cpp',
     ),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
-    dependencies: deps,
-    cpp_pch: ['../include/agi_pre.h'],
-    cpp_args: ['/utf-8'],
+    dependencies: deps_no_wx,
+    cpp_args: ['/utf-8'] + ass_config_args,
 )
 
 # Reuse the original providers without their wx precompiled header. The two
 # generated sources replace only a broad utils.h include with a narrow one.
-av_isolate_python = import('python').find_installation()
 av_isolate_source = files('av_isolate_source.py')
 av_isolated_sources = []
 foreach source : ['video_provider_ffmpegsource', 'colorspace']
@@ -139,7 +153,7 @@ foreach source : ['video_provider_ffmpegsource', 'colorspace']
         input: '../' + source + '.cpp',
         output: source + '_qt.cpp',
         depend_files: av_isolate_source,
-        command: [av_isolate_python, av_isolate_source, '@INPUT@', '@OUTPUT@'],
+        command: [qt_isolate_python, av_isolate_source, '@INPUT@', '@OUTPUT@'],
     )
 endforeach
 
@@ -220,7 +234,7 @@ qt_frontend = static_library('qt-frontend',
 
 qt_frontend_dep = declare_dependency(
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('.'), include_directories('..')],
-    link_with: [qt_frontend, av_qt_core, ass_qt_core, libaegisub, libluabins],
+    link_with: [qt_frontend, av_qt_core, ass_qt_core, libaegisub_for_qt, libluabins],
     dependencies: [qt6_dep] + deps_no_wx + qt_fonts_deps,
 )
 
@@ -349,7 +363,7 @@ test('qt-stage23-dialogs', stage15_integration_test,
 ass_tag_utils_test = executable('qt-ass-tag-utils-test',
     files('ass_tag_utils.cpp', 'ass_tag_utils_test.cpp', 'aegisub_core.cpp'),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
-    link_with: [ass_qt_core, libaegisub],
+    link_with: [ass_qt_core, libaegisub_for_qt],
     dependencies: [qt6_dep] + deps_no_wx,
     cpp_args: ['/utf-8'],
     build_by_default: false,
@@ -361,7 +375,7 @@ highlighter_test = executable('qt-ass-highlighter-test',
     highlighter_moc,
     dependencies: [qt6_dep] + deps_no_wx,
     include_directories: [libaegisub_inc, include_directories('.')],
-    link_with: libaegisub,
+    link_with: libaegisub_for_qt,
     cpp_args: ['/utf-8'],
     build_by_default: false,
 )
@@ -370,7 +384,7 @@ test('qt-ass-highlighter', highlighter_test)
 spectrum_test = executable('qt-audio-spectrum-test',
     files('audio_spectrum_test.cpp', 'aegisub_core.cpp'),
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('..')],
-    link_with: [av_qt_core, ass_qt_core, libaegisub],
+    link_with: [av_qt_core, ass_qt_core, libaegisub_for_qt],
     dependencies: [qt6_dep] + deps_no_wx,
     cpp_args: ['/utf-8'],
     build_by_default: false,
