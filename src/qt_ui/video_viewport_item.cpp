@@ -1,6 +1,7 @@
 #include "video_viewport_item.h"
 
 #include <QPainter>
+#include <QtMath>
 
 VideoViewportItem::VideoViewportItem(QQuickItem *parent)
 : QQuickPaintedItem(parent)
@@ -32,6 +33,15 @@ void VideoViewportItem::setZoomPercent(int percent) {
     emit zoomPercentChanged();
 }
 
+void VideoViewportItem::setAspectRatio(qreal ratio) {
+    if (!(ratio >= 0.0) || ratio == aspect_ratio_)
+        return;
+    aspect_ratio_ = ratio;
+    updateContentRect();
+    update();
+    emit aspectRatioChanged();
+}
+
 void VideoViewportItem::geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) {
     QQuickPaintedItem::geometryChange(new_geometry, old_geometry);
     if (new_geometry.size() != old_geometry.size()) {
@@ -44,9 +54,19 @@ void VideoViewportItem::updateContentRect() {
     QRectF destination;
     if (!frame_.isNull() && width() > 0 && height() > 0) {
         const QSizeF native(frame_.size());
-        const QSizeF target = zoom_percent_ == 0
-            ? native.scaled(QSizeF(width(), height()), Qt::KeepAspectRatio)
-            : native * (zoom_percent_ / 100.0);
+        const qreal frame_ar = native.height() > 0 ? native.width() / native.height() : 1.0;
+        const qreal ar = aspect_ratio_ > 0.0 ? aspect_ratio_ : frame_ar;
+        QSizeF target;
+        if (zoom_percent_ == 0) {
+            // Fit: keep the requested display AR inside the viewport.
+            const qreal fitted_height = qMin(qreal(height()), qreal(width()) / ar);
+            target = QSizeF(fitted_height * ar, fitted_height);
+        } else {
+            // Zoomed: native pixel height scaled by the percentage, width from
+            // the display AR (matches the wx PositionVideo() behaviour).
+            const qreal scaled_height = native.height() * (zoom_percent_ / 100.0);
+            target = QSizeF(scaled_height * ar, scaled_height);
+        }
         destination = QRectF((width() - target.width()) / 2.0,
                              (height() - target.height()) / 2.0,
                              target.width(), target.height());

@@ -4,6 +4,22 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 19A：外部 Timecodes / Keyframes I/O、统一生效时基、Slider 刻度、Snap to Scene 与 AR / Overscan
+
+基线 `feature@20956cb32`。修改只落在 `src/qt_ui/`；本步骤未提交、未改原版 `src/` 与 `libaegisub/`。
+
+- **唯一生效时基**：[视频桥](../src/qt_ui/video_bridge.cpp)现在分别保存 provider 时基与 `effective_fps`。加载外部 Timecodes 覆盖后者；`Close Timecodes` 或打开新视频回退到 provider（无视频则未加载）。桥接的 `TimeAtFrame/FrameAtTime`（含 START/END）、`FPS()`、`FramerateSnapshot()` 全部读生效时基，因此 seek、播放、字幕渲染、`frameAtTimeMs/timeAtFrameMs`（帧模式 Shift Times）、Automation 快照与音频关键帧毫秒表共享同一映射。Dummy 视频也走这条路径。
+- **原始帧号关键帧表**：桥接维护排序去重的 0-based `effectiveKeyframeFrames`（有视频时过滤 `[0, frameCount)`）与派生毫秒表（`TimeAtFrame(frame, START)`，钳零、升序去重）。`currentFrameIsKeyframe`、Slider 刻度与 Snap to Scene 直接对帧号二分，不再用毫秒表反查，避免 VFR 同毫秒碰撞与首帧 START 为负的边界。音频波形继续使用毫秒表，外部时基或帧表变化时由 `keyframeTimesChanged` 重算并推送。
+- **Timecodes / Keyframes I/O**：复用 `libaegisub.a` 的 `agi::vfr::Framerate`（v1/v2 读）与 `agi::keyframe::Load`（Aegisub v1 / XviD / DivX / x264 / WWXD qpfile）。写盘不复用 `agi::io::Save`：Timecodes 按 v2 生成（有视频时补足到 `frameCount`，并保留原文件条目数，绝不截短），Keyframes 写 Aegisub v1（`fps 0` + 帧号），两者都经 `QSaveFile`（禁止 direct-write fallback）先写同目录临时文件再显式 commit；目标被占用/只读时保留旧字节、返回错误，且不会触发析构重命名异常。
+- **生命周期与关联**：加载成功覆盖数据、把路径记入 Qt `mru.json` 的 `Timecodes`/`Keyframes` 列表，并重算 `[Aegisub Project Garbage]` 的相对 `?script` 路径（不碰 `Video File`）；失败保留原数据/路径、从对应 MRU 移除并显示错误；关闭只清关联、不删 MRU，回退 provider 数据；另存只加 MRU、不改当前关联。新开视频重置两项外部覆盖；打开 ASS 时先开视频再加载非空关联；ASS 另存后按新目录重算相对路径。空字段只在视频本次发生变化时才 Close（对齐原版 `LoadUnloadFiles`）。
+- **菜单与命令**：`Video` 菜单按 [default_menu.json](../src/libresrc/default_menu.json) 顺序补 `Open/Save/Close Timecodes File` + Recent、`Open/Save/Close Keyframes` + Recent、`Set Zoom`、`Override AR` 子菜单与 `Show Overscan Mask`；命令 `timecode/{open,save,close}`、`keyframe/{open,save,close}`、`video/aspect/{default,full,wide,cinematic,custom}`、`video/show_overscan`、`time/snap/scene` 全部登记进[热键表](../src/qt_ui/hotkey_commands.inc)。`Preferences → Video` 新增 `Show keyframes in slider`（`Video/Slider/Show Keyframes`，默认 true）。
+- **Slider 刻度**：[VideoPanel](../src/qt_ui/VideoPanel.qml)在进度条上按 0-based 生效帧号画 1px 细刻度，受配置实时控制；不会吞掉滑块的鼠标事件。
+- **Snap to Scene**：`Timing → Snap to Scene`（默认 `Ctrl+5`）无阈值吸附：有视频、关键帧非空且有选中行时启用；取包含当前帧的 `[prev, next)`（正好落在关键帧时该帧为 prev；首关键帧前 `prev=0`；末关键帧及之后 `next=frameCount`），所有选中行设为 `TimeAtFrame(prev, START)`…`TimeAtFrame(next-1, END)`，单次 `COMMIT_DIAG_TIME`。与原版的差异：首关键帧前的 START 在原版会写入约 −20 ms，Qt 钳到 0，避免 ASS 出现负时间。
+- **Override AR**：[视频桥](../src/qt_ui/video_bridge.cpp)暴露 provider DAR 与解码画面 W/H；打开视频时若 provider DAR > 0 按原版进入 Custom，否则 Default。预设 4:3 / 16:9 / 2.35，Custom 接受小数、`:`/`/`/`x`/`X` 比例或分辨率，范围 0.5–5.0，模式与值写入 `Video AR Mode/Value` 并随文档恢复/保存。`VideoViewportItem` 只按生效 AR 重算完整 `contentRect_`（Fit 与 200% 都按“原生高度 × 缩放、宽度 = 高度 × AR”），画面、视觉工具覆盖层与 Overscan 全部继续共享该矩形，不改源帧或 `PlayRes`。
+- **Overscan Mask**：`Video/Overscan Mask`（默认 false）绑定菜单勾选并在 Preferences 之外即时生效。按原版 BBC 比例基于完整 `contentRect_` 绘制、位于画面之上/视觉工具之下、随视口裁切：`AR > 1.75` 时外框每侧 `3.5%/3.5%`（93%×93%）、内框 `10%/5%`（80%×90%）；其余外框 `3.3%/3.5%`、内框 `6.7%/5%`。200% 缩放时仍锚定完整画面矩形，不用裁切后的可见区域重算。
+- **验证**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe` 与全量双轨均退出 0。新增[Stage 19A 集成测试](../src/qt_ui/stage19a_integration_test.cpp)并注册为 `qt-stage19a-timecodes`，覆盖 VFR v2 加载后的 fps/seek/帧映射/音频关键帧毫秒、Aegisub v1 与 WWXD 关键帧、坏文件保留状态并从 MRU 移除、关闭回退、Unicode 路径写出、只读目标失败不损坏旧文件、ASS 相对关联与重开恢复、Snap to Scene 四种边界与一次撤销、`KF` 帧号判定、Slider 刻度开关、AR 预设/Custom/非法值、Fit 与 200% 的 `contentRect`、Overscan 可见性与覆盖范围。Qt 6.6.3 SDK、离屏软件渲染、隔离 `TEMP/TMP` 下 `meson test -C build --no-rebuild -j1 'qt-*'`：**12/12 通过，退出 0**。设置 `AEGISUB_STAGE19A_SCREENSHOTS` 可输出 `stage19a-dark.png` / `stage19a-light.png`，本机已采集到 `.build-tools/stage19a/`（不入库）。
+- **已知差异**：Dummy 视频 provider 不报告 DAR，因此打开 Dummy 仍是 Default（真实视频才按 DAR 进入 Custom）；Overscan 遮罩用 Canvas 矩形带近似原版的圆角多边形，比例与层级一致但拐角不是样条曲线；外部时基不会改写视频自身的帧内容缓存键（解码仍按帧号）。
+
 ## Stage 18B：共用热键表与 Hotkeys 设置页
 
 - Qt 只读打包原版默认表；有效的 `?user/hotkey.json` 整体替代默认表。热键路由用 `agi::hotkey::Hotkey::Scan`，顺序为启用时的 `Always`、焦点上下文、`Default`；错误配置启动时回退，不在启动时覆写用户文件。保存先用原版 `SetHotkeyMap` 写入同目录临时区并校验，再原子更新用户文件，保留未接管的条目；恢复默认也不删除这些条目。

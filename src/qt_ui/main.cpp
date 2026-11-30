@@ -100,6 +100,7 @@ int runStage17CIntegrationTest(QQmlApplicationEngine &engine);
 int runStage18AIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 bool writeStage18BHotkeyFixture();
 int runStage18BIntegrationTest(QGuiApplication &, QQmlApplicationEngine &, bool restart);
+int runStage19AIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -121,6 +122,7 @@ int main(int argc, char *argv[]) {
     bool stage18ARestart = false;
     bool stage18BTest = false;
     bool stage18BRestart = false;
+    bool stage19ATest = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -134,6 +136,7 @@ int main(int argc, char *argv[]) {
         stage18ARestart |= QByteArray(argv[i]) == "--stage18a-restart";
         stage18BTest |= QByteArray(argv[i]) == "--stage18b";
         stage18BRestart |= QByteArray(argv[i]) == "--stage18b-restart";
+        stage19ATest |= QByteArray(argv[i]) == "--stage19a";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -213,6 +216,20 @@ int main(int argc, char *argv[]) {
     QObject::connect(&audioVM, &AudioViewModel::audioChanged, &documentVM, [&] {
         documentVM.setLinkedAudioPath(audioVM.filePath());
     });
+    QObject::connect(&videoVM, &VideoViewModel::timecodesChanged, &documentVM, [&] {
+        documentVM.setLinkedTimecodesPath(videoVM.timecodesFilePath());
+    });
+    QObject::connect(&videoVM, &VideoViewModel::keyframesChanged, &documentVM, [&] {
+        documentVM.setLinkedKeyframesPath(videoVM.keyframesFilePath());
+    });
+    QObject::connect(&videoVM, &VideoViewModel::timecodesFileUsed,
+                     &mruVM, &MruViewModel::recordTimecode);
+    QObject::connect(&videoVM, &VideoViewModel::keyframesFileUsed,
+                     &mruVM, &MruViewModel::recordKeyframe);
+    QObject::connect(&videoVM, &VideoViewModel::timecodesFileRejected,
+                     &mruVM, &MruViewModel::removeTimecode);
+    QObject::connect(&videoVM, &VideoViewModel::keyframesFileRejected,
+                     &mruVM, &MruViewModel::removeKeyframe);
     auto recordVideoUiState = [&] {
         documentVM.setVideoUiState(videoVM.hasVideo() ? videoVM.zoomPercent() / 100. : 0.,
                                    videoVM.hasVideo() ? videoVM.currentFrame() : 0);
@@ -376,6 +393,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage19ATest) return runStage19AIntegrationTest(engine);
     if (stage18BTest || stage18BRestart) return runStage18BIntegrationTest(app, engine, stage18BRestart);
     if (stage18ATest || stage18ARestart) return runStage18AIntegrationTest(engine, stage18ARestart);
     if (stage17CTest) return runStage17CIntegrationTest(engine);

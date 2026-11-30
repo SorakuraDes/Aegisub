@@ -12,7 +12,8 @@
 #include <algorithm>
 
 namespace {
-const QString keys[] = {QStringLiteral("Subtitle"), QStringLiteral("Video"), QStringLiteral("Audio")};
+const QString keys[] = {QStringLiteral("Subtitle"), QStringLiteral("Video"), QStringLiteral("Audio"),
+                    QStringLiteral("Timecodes"), QStringLiteral("Keyframes")};
 QJsonObject readLists(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject{};
@@ -24,7 +25,7 @@ MruViewModel::MruViewModel(QObject *parent) : QObject(parent) {
     if (!options.isEmpty()) {
         filePath_ = QFileInfo(options).dir().filePath(QStringLiteral("mru.json"));
         const auto entries = readLists(filePath_);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 5; ++i)
             for (const auto &value : entries.value(keys[i]).toArray())
                 if (value.isString() && !value.toString().isEmpty())
                     lists_[i].append(value.toString());
@@ -59,10 +60,19 @@ void MruViewModel::record(int kind, const QString &path) {
     emit changed();
 }
 
+void MruViewModel::remove(int kind, const QString &path) {
+    if (path.isEmpty()) return;
+    const auto absolute = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    auto &list = lists_[kind];
+    if (!list.removeAll(absolute)) return;
+    save();
+    emit changed();
+}
+
 void MruViewModel::save() const {
     if (filePath_.isEmpty()) return;
     auto entries = readLists(filePath_);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 5; ++i)
         entries.insert(keys[i], QJsonArray::fromStringList(lists_[i]));
     QSaveFile file(filePath_);
     const auto json = QJsonDocument(entries).toJson();

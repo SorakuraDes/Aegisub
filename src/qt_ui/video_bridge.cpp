@@ -16,7 +16,9 @@
 #include <libaegisub/fs.h>
 #include <libaegisub/log.h>
 #include <libaegisub/make_unique.h>
+#include <libaegisub/vfr.h>
 
+#include <algorithm>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -53,28 +55,6 @@ public:
 
 /// Keyframe start times in milliseconds (agi::vfr::START semantics), ascending
 /// and de-duplicated.
-std::vector<int> CollectKeyframeTimes(VideoProvider &provider) {
-    std::vector<int> times;
-    const int frame_count = provider.GetFrameCount();
-    if (frame_count <= 0)
-        return times;
-
-    const auto fps = provider.GetFPS();
-    const auto frames = provider.GetKeyFrames();
-    times.reserve(frames.size());
-    for (int frame : frames) {
-        if (frame < 0 || frame >= frame_count)
-            continue;
-        // agi::vfr::START semantics gives the time at which a line starting on
-        // this frame is first visible; for the first frame that can be slightly
-        // negative, which is clamped to 0 for drawing/snapping.
-        const int ms = std::max(0, fps.TimeAtFrame(frame, agi::vfr::START));
-        if (!times.empty() && ms <= times.back())
-            continue;
-        times.push_back(ms);
-    }
-    return times;
-}
 
 } // namespace
 
@@ -85,6 +65,22 @@ struct VideoBridge::Impl {
     std::unique_ptr<VideoProvider> provider;
     std::unique_ptr<SubtitlesProvider> subtitles;
     VideoFrame frame;
+
+    /// Frame rate reported by the video provider (unloaded when closed).
+    agi::vfr::Framerate provider_fps;
+    /// Frame rate every time/frame conversion must use: an external timecodes
+    /// file when one is loaded, otherwise provider_fps.
+    agi::vfr::Framerate effective_fps;
+    bool external_timecodes = false;
+
+    /// Raw keyframes from the provider / the loaded keyframe file.
+    std::vector<int> provider_keyframe_frames;
+    std::vector<int> external_keyframe_frames;
+    bool external_keyframes = false;
+
+    /// 0-based, sorted, de-duplicated keyframes inside [0, frame count).
+    std::vector<int> effective_keyframe_frames;
+    /// Effective keyframe start times in milliseconds (ascending, no dups).
     std::vector<int> keyframe_times_ms;
 
     Impl()
@@ -92,6 +88,50 @@ struct VideoBridge::Impl {
     {
     }
 };
+
+/// Rebuild the effective keyframe table from whichever source is active.
+void VideoBridge::rebuildKeyframeData() {
+    impl_->effective_keyframe_frames.clear();
+    impl_->keyframe_times_ms.clear();
+
+    if (!impl_->provider)
+        return;
+
+    const int frame_count = impl_->provider->GetFrameCount();
+    const auto &source = impl_->external_keyframes
+        ? impl_->external_keyframe_frames
+        : impl_->provider_keyframe_frames;
+
+    std::vector<int> frames;
+    frames.reserve(source.size());
+    for (int frame : source) {
+        if (frame >= 0 && frame < frame_count)
+            frames.push_back(frame);
+    }
+    std::sort(frames.begin(), frames.end());
+    frames.erase(std::unique(frames.begin(), frames.end()), frames.end());
+    impl_->effective_keyframe_frames = frames;
+
+    if (!impl_->effective_fps.IsLoaded())
+        return;
+
+    impl_->keyframe_times_ms.reserve(frames.size());
+    for (int frame : frames) {
+        // agi::vfr::START semantics gives the time at which a line starting on
+        // this frame is first visible; for the first frame that can be slightly
+        // negative, which is clamped to 0 for drawing/snapping.
+        const int ms = std::max(0, impl_->effective_fps.TimeAtFrame(frame, agi::vfr::START));
+        if (!impl_->keyframe_times_ms.empty() && ms <= impl_->keyframe_times_ms.back())
+            continue;
+        impl_->keyframe_times_ms.push_back(ms);
+    }
+}
+
+/// Drop the effective frame rate back to the provider's own timecodes.
+void VideoBridge::resetEffectiveFramerate() {
+    impl_->effective_fps = impl_->provider ? impl_->provider_fps
+                                           : agi::vfr::Framerate{};
+}
 
 VideoBridge::VideoBridge()
 : impl_(agi::make_unique<Impl>())
@@ -132,17 +172,30 @@ bool VideoBridge::OpenFile(agi::fs::path const &path, std::string *error,
             return false;
         }
         impl_->provider = CreateCacheVideoProvider(std::move(provider));
-        impl_->keyframe_times_ms = CollectKeyframeTimes(*impl_->provider);
+        impl_->provider_fps = impl_->provider->GetFPS();
+        impl_->provider_keyframe_frames = impl_->provider->GetKeyFrames();
+        // A new video always starts from the provider's own timecodes/frames;
+        // external files are re-loaded afterwards when the project references
+        // them.
+        impl_->external_timecodes = false;
+        impl_->external_keyframes = false;
+        impl_->external_keyframe_frames.clear();
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         return true;
     } catch (agi::Exception const &ex) {
         impl_->provider.reset();
-        impl_->keyframe_times_ms.clear();
+        impl_->provider_fps = agi::vfr::Framerate{};
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         if (error)
             *error = ex.GetMessage();
         return false;
     } catch (std::exception const &ex) {
         impl_->provider.reset();
-        impl_->keyframe_times_ms.clear();
+        impl_->provider_fps = agi::vfr::Framerate{};
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         if (error)
             *error = ex.what();
         return false;
@@ -177,17 +230,27 @@ bool VideoBridge::OpenDummy(int width, int height, double fps, int frame_count,
             agi::vfr::Framerate(fps), frame_count, width, height,
             agi::Color(31, 31, 31), true);
         // The dummy provider reports no keyframes (GetKeyFrames() == {}).
-        impl_->keyframe_times_ms.clear();
+        impl_->provider_fps = impl_->provider->GetFPS();
+        impl_->provider_keyframe_frames.clear();
+        impl_->external_timecodes = false;
+        impl_->external_keyframes = false;
+        impl_->external_keyframe_frames.clear();
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         return true;
     } catch (agi::Exception const &ex) {
         impl_->provider.reset();
-        impl_->keyframe_times_ms.clear();
+        impl_->provider_fps = agi::vfr::Framerate{};
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         if (error)
             *error = ex.GetMessage();
         return false;
     } catch (std::exception const &ex) {
         impl_->provider.reset();
-        impl_->keyframe_times_ms.clear();
+        impl_->provider_fps = agi::vfr::Framerate{};
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
         if (error)
             *error = ex.what();
         return false;
@@ -198,6 +261,13 @@ void VideoBridge::Close() {
     impl_->provider.reset();
     impl_->subtitles.reset();
     impl_->frame = VideoFrame{};
+    impl_->provider_fps = agi::vfr::Framerate{};
+    impl_->effective_fps = agi::vfr::Framerate{};
+    impl_->external_timecodes = false;
+    impl_->provider_keyframe_frames.clear();
+    impl_->external_keyframe_frames.clear();
+    impl_->external_keyframes = false;
+    impl_->effective_keyframe_frames.clear();
     impl_->keyframe_times_ms.clear();
 }
 
@@ -205,60 +275,100 @@ bool VideoBridge::IsOpen() const { return impl_->provider != nullptr; }
 
 int VideoBridge::Width() const { return impl_->provider ? impl_->provider->GetWidth() : 0; }
 int VideoBridge::Height() const { return impl_->provider ? impl_->provider->GetHeight() : 0; }
+double VideoBridge::NativeAspectRatio() const {
+    if (!IsOpen() || Height() <= 0) return 0.0;
+    return double(Width()) / Height();
+}
+double VideoBridge::ProviderAspectRatio() const {
+    return IsOpen() ? impl_->provider->GetDAR() : 0.0;
+}
 double VideoBridge::DisplayAspectRatio() const {
     if (!IsOpen() || Height() <= 0) return 0.0;
     const double dar = impl_->provider->GetDAR();
-    return dar > 0.0 ? dar : double(Width()) / Height();
+    return dar > 0.0 ? dar : NativeAspectRatio();
 }
 std::vector<int> VideoBridge::GetKeyframes() const {
     return IsOpen() ? impl_->provider->GetKeyFrames() : std::vector<int>{};
 }
 int VideoBridge::FrameCount() const { return impl_->provider ? impl_->provider->GetFrameCount() : 0; }
-double VideoBridge::FPS() const { return impl_->provider ? impl_->provider->GetFPS().FPS() : 0.0; }
-agi::vfr::Framerate VideoBridge::FramerateSnapshot() const {
-    return impl_->provider ? impl_->provider->GetFPS() : agi::vfr::Framerate{};
+double VideoBridge::FPS() const {
+    return impl_->effective_fps.IsLoaded() ? impl_->effective_fps.FPS() : 0.0;
 }
+agi::vfr::Framerate VideoBridge::FramerateSnapshot() const { return impl_->effective_fps; }
 bool VideoBridge::HasAudio() const { return impl_->provider && impl_->provider->HasAudio(); }
+
+void VideoBridge::SetExternalTimecodes(agi::vfr::Framerate const &framerate) {
+    impl_->external_timecodes = framerate.IsLoaded();
+    impl_->effective_fps = framerate;
+    rebuildKeyframeData();
+}
+
+void VideoBridge::ClearExternalTimecodes() {
+    impl_->external_timecodes = false;
+    resetEffectiveFramerate();
+    rebuildKeyframeData();
+}
+
+bool VideoBridge::HasExternalTimecodes() const { return impl_->external_timecodes; }
+
+void VideoBridge::SetExternalKeyframes(std::vector<int> const &frames) {
+    impl_->external_keyframes = true;
+    impl_->external_keyframe_frames = frames;
+    rebuildKeyframeData();
+}
+
+void VideoBridge::ClearExternalKeyframes() {
+    impl_->external_keyframes = false;
+    impl_->external_keyframe_frames.clear();
+    rebuildKeyframeData();
+}
+
+bool VideoBridge::HasExternalKeyframes() const { return impl_->external_keyframes; }
+
+std::vector<int> const &VideoBridge::GetEffectiveKeyframeFrames() const {
+    return impl_->effective_keyframe_frames;
+}
 
 std::string VideoBridge::DecoderName() const {
     return impl_->provider ? impl_->provider->GetDecoderName() : std::string();
 }
 
 int VideoBridge::TimeAtFrame(int frame) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    const int last = impl_->provider->GetFrameCount() - 1;
-    return impl_->provider->GetFPS().TimeAtFrame(frame < 0 ? 0 : (frame > last ? last : frame));
+    const int last = impl_->provider ? impl_->provider->GetFrameCount() - 1 : -1;
+    const int target = frame < 0 ? 0 : (last >= 0 && frame > last ? last : frame);
+    return impl_->effective_fps.TimeAtFrame(target);
 }
 
 int VideoBridge::TimeAtFrameStart(int frame) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    return impl_->provider->GetFPS().TimeAtFrame(frame, agi::vfr::START);
+    return impl_->effective_fps.TimeAtFrame(frame, agi::vfr::START);
 }
 
 int VideoBridge::TimeAtFrameEnd(int frame) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    return impl_->provider->GetFPS().TimeAtFrame(frame, agi::vfr::END);
+    return impl_->effective_fps.TimeAtFrame(frame, agi::vfr::END);
 }
 
 int VideoBridge::FrameAtTime(int ms) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    return impl_->provider->GetFPS().FrameAtTime(ms, agi::vfr::EXACT);
+    return impl_->effective_fps.FrameAtTime(ms, agi::vfr::EXACT);
 }
 
 int VideoBridge::FrameAtTimeStart(int ms) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    return impl_->provider->GetFPS().FrameAtTime(ms, agi::vfr::START);
+    return impl_->effective_fps.FrameAtTime(ms, agi::vfr::START);
 }
 
 int VideoBridge::FrameAtTimeEnd(int ms) const {
-    if (!impl_->provider)
+    if (!impl_->effective_fps.IsLoaded())
         return 0;
-    return impl_->provider->GetFPS().FrameAtTime(ms, agi::vfr::END);
+    return impl_->effective_fps.FrameAtTime(ms, agi::vfr::END);
 }
 
 void VideoBridge::LoadSubtitles(AssFile *file) {

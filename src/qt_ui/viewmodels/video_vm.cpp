@@ -27,15 +27,20 @@
 
 #include <libaegisub/ass/time.h>
 #include <libaegisub/exception.h>
+#include <libaegisub/fs.h>
+#include <libaegisub/keyframe.h>
 #include <libaegisub/log.h>
 #include <libaegisub/path.h>
 #include <libaegisub/vfr.h>
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -60,6 +65,134 @@ QVariantList tracksToVariantList(const std::vector<aegisub_qt::MediaTrackInfo> &
         list.append(track);
     }
     return list;
+}
+
+} // namespace
+
+namespace {
+
+/// Absolute, cleaned path for the file association stored in the project.
+QString absolutePath(const QString &path) {
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+/// Replace `path` with `data` through a same-directory temporary file plus an
+/// explicit commit. QSaveFile never falls back to a direct write here, so a
+/// locked/failed target keeps its previous bytes, and no destructor can throw.
+bool writeFileAtomically(const QString &path, const QByteArray &data, QString *error) {
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error)
+            *error = QStringLiteral("Could not open the target file for writing: ") + path;
+        return false;
+    }
+    if (file.write(data) != data.size()) {
+        file.cancelWriting();
+        if (error)
+            *error = QStringLiteral("Could not write the temporary file for: ") + path;
+        return false;
+    }
+    if (!file.commit()) {
+        if (error)
+            *error = QStringLiteral("Could not replace the target file: ") + path;
+        return false;
+    }
+    return true;
+}
+
+/// Number of frame entries in a VFR timecodes file, so saving can reproduce the
+/// full v2 list (and extend it to the video length without truncating it).
+int timecodeEntryCount(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return 0;
+    auto lines = file.readAll().split('\n');
+    if (lines.isEmpty())
+        return 0;
+    int first = 0;
+    while (first < lines.size() && lines[first].trimmed().isEmpty())
+        ++first;
+    if (first >= lines.size())
+        return 0;
+    auto header = lines[first].trimmed();
+    if (header.startsWith("\xEF\xBB\xBF"))
+        header = header.mid(3);
+    if (header.startsWith("# timecode format v2")) {
+        int count = 0;
+        for (int i = first + 1; i < lines.size(); ++i) {
+            const auto line = lines[i].trimmed();
+            if (line.isEmpty())
+                continue;
+            bool ok = false;
+            line.toInt(&ok);
+            if (ok)
+                ++count;
+        }
+        return count;
+    }
+    if (header.startsWith("# timecode format v1") || header.startsWith("Assume ")) {
+        int max_end = -1;
+        for (int i = first + 1; i < lines.size(); ++i) {
+            const auto line = lines[i].trimmed();
+            if (line.isEmpty() || line.startsWith('#'))
+                continue;
+            const auto chunks = QString::fromLatin1(line).split(',');
+            if (chunks.size() != 3)
+                continue;
+            bool ok = false;
+            const int end = chunks[1].trimmed().toInt(&ok);
+            if (ok && end > max_end)
+                max_end = end;
+        }
+        // v1_parse pushes frames 0..end inclusive plus the final frame time.
+        return max_end + 2;
+    }
+    return 0;
+}
+
+/// Parse the Override AR "Custom..." syntax: decimal, ratio ("16:9") or
+/// resolution ("853x480"). Values outside 0.5-5.0 are rejected like the wx
+/// dialog does.
+bool parseAspectRatioText(const QString &text, double *value) {
+    const auto trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return false;
+
+    bool ok = false;
+    const double direct = trimmed.toDouble(&ok);
+    double parsed = 0.0;
+    if (ok)
+        parsed = direct;
+    else {
+        const auto chunks = trimmed.split(QRegularExpression(QStringLiteral("[:/xX]")));
+        if (chunks.size() != 2)
+            return false;
+        bool num_ok = false;
+        bool den_ok = false;
+        const double num = chunks[0].trimmed().toDouble(&num_ok);
+        const double den = chunks[1].trimmed().toDouble(&den_ok);
+        if (!num_ok || !den_ok || den == 0.0)
+            return false;
+        parsed = num / den;
+    }
+
+    if (!std::isfinite(parsed) || parsed < 0.5 || parsed > 5.0)
+        return false;
+    if (value)
+        *value = parsed;
+    return true;
+}
+
+/// AR presets, matching wx's AspectRatio enum.
+double aspectRatioForMode(int mode, double custom) {
+    switch (mode) {
+        case 1: return 4.0 / 3.0;
+        case 2: return 16.0 / 9.0;
+        case 3: return 2.35;
+        case 4: return custom;
+        default: return 0.0;
+    }
 }
 
 } // namespace
@@ -102,6 +235,22 @@ VideoViewModel::VideoViewModel(AssFile *file, SubtitleGridModel *gridModel,
         auto_seek_option_ = OPT_SUB("Video/Subtitle Sync", [this] {
             setAutoSeekToActiveLine(OPT_GET("Video/Subtitle Sync")->GetBool());
         });
+        overscan_mask_ = OPT_GET("Video/Overscan Mask")->GetBool();
+        overscan_option_ = OPT_SUB("Video/Overscan Mask", [this] {
+            const bool enabled = OPT_GET("Video/Overscan Mask")->GetBool();
+            if (enabled == overscan_mask_)
+                return;
+            overscan_mask_ = enabled;
+            emit overscanMaskChanged();
+        });
+        show_slider_keyframes_ = OPT_GET("Video/Slider/Show Keyframes")->GetBool();
+        slider_keyframes_option_ = OPT_SUB("Video/Slider/Show Keyframes", [this] {
+            const bool enabled = OPT_GET("Video/Slider/Show Keyframes")->GetBool();
+            if (enabled == show_slider_keyframes_)
+                return;
+            show_slider_keyframes_ = enabled;
+            emit showSliderKeyframesChanged();
+        });
     }
     playback_timer_.setTimerType(Qt::PreciseTimer);
     connect(&playback_timer_, &QTimer::timeout, this, &VideoViewModel::onPlaybackTick);
@@ -137,8 +286,337 @@ double VideoViewModel::fps() const { return bridge_->FPS(); }
 agi::vfr::Framerate VideoViewModel::framerateSnapshot() const { return bridge_->FramerateSnapshot(); }
 int VideoViewModel::videoWidth() const { return bridge_->Width(); }
 double VideoViewModel::sourceDisplayAspectRatio() const { return bridge_->DisplayAspectRatio(); }
-std::vector<int> VideoViewModel::sourceKeyframes() const { return bridge_->GetKeyframes(); }
+std::vector<int> VideoViewModel::sourceKeyframes() const {
+    if (hasVideo())
+        return keyframe_frames_;
+    return external_keyframes_;
+}
 int VideoViewModel::videoHeight() const { return bridge_->Height(); }
+
+double VideoViewModel::displayAspectRatio() const {
+    if (!hasVideo())
+        return 0.0;
+    if (aspect_ratio_mode_ == 0)
+        return bridge_->NativeAspectRatio();
+    if (aspect_ratio_mode_ == 4)
+        return aspect_ratio_value_;
+    return aspectRatioForMode(aspect_ratio_mode_, aspect_ratio_value_);
+}
+
+void VideoViewModel::storeAspectRatio() {
+    if (!file_)
+        return;
+    file_->Properties.ar_mode = aspect_ratio_mode_;
+    file_->Properties.ar_value = aspect_ratio_value_;
+}
+
+void VideoViewModel::applyProviderAspectRatio() {
+    if (!hasVideo())
+        return;
+    const double dar = bridge_->ProviderAspectRatio();
+    if (dar > 0.0) {
+        // The wx frontend turns a positive provider DAR into Custom mode.
+        aspect_ratio_mode_ = 4;
+        aspect_ratio_value_ = std::clamp(dar, 0.5, 5.0);
+    } else {
+        aspect_ratio_mode_ = 0;
+        aspect_ratio_value_ = 0.0;
+    }
+    storeAspectRatio();
+    emit aspectRatioChanged();
+}
+
+void VideoViewModel::applyDocumentAspectRatio() {
+    if (!hasVideo() || !file_)
+        return;
+    const int mode = std::clamp(int(file_->Properties.ar_mode), 0, 4);
+    aspect_ratio_mode_ = mode;
+    if (mode == 4)
+        aspect_ratio_value_ = std::clamp(double(file_->Properties.ar_value), 0.5, 5.0);
+    else if (mode == 0)
+        aspect_ratio_value_ = bridge_->NativeAspectRatio();
+    else
+        aspect_ratio_value_ = aspectRatioForMode(mode, 0.0);
+    storeAspectRatio();
+    emit aspectRatioChanged();
+}
+
+void VideoViewModel::setAspectRatio(int mode) {
+    if (!hasVideo() || mode < 0 || mode > 4 || mode == 4)
+        return;
+    aspect_ratio_mode_ = mode;
+    aspect_ratio_value_ = mode == 0 ? bridge_->NativeAspectRatio()
+                                    : aspectRatioForMode(mode, 0.0);
+    aspect_ratio_value_ = std::clamp(aspect_ratio_value_, 0.5, 5.0);
+    storeAspectRatio();
+    emit aspectRatioChanged();
+}
+
+bool VideoViewModel::setCustomAspectRatio(const QString &text) {
+    if (!hasVideo())
+        return false;
+    double value = 0.0;
+    if (!parseAspectRatioText(text, &value))
+        return false;
+    aspect_ratio_mode_ = 4;
+    aspect_ratio_value_ = std::clamp(value, 0.5, 5.0);
+    storeAspectRatio();
+    emit aspectRatioChanged();
+    return true;
+}
+
+void VideoViewModel::setOverscanMask(bool enabled) {
+    if (enabled == overscan_mask_)
+        return;
+    overscan_mask_ = enabled;
+    if (config::opt) {
+        OPT_SET("Video/Overscan Mask")->SetBool(enabled);
+        aegisub_qt::FlushOptions();
+    }
+    emit overscanMaskChanged();
+}
+
+void VideoViewModel::setShowSliderKeyframes(bool enabled) {
+    if (enabled == show_slider_keyframes_)
+        return;
+    show_slider_keyframes_ = enabled;
+    if (config::opt) {
+        OPT_SET("Video/Slider/Show Keyframes")->SetBool(enabled);
+        aegisub_qt::FlushOptions();
+    }
+    emit showSliderKeyframesChanged();
+}
+
+void VideoViewModel::snapToScene() {
+    if (!hasVideo() || !grid_model_ || keyframe_frames_.empty() || current_frame_ < 0)
+        return;
+
+    const int current = current_frame_;
+    int previous = 0;
+    int next = 0;
+    if (current < keyframe_frames_.front()) {
+        previous = 0;
+        next = keyframe_frames_.front();
+    } else if (current >= keyframe_frames_.back()) {
+        previous = keyframe_frames_.back();
+        next = frameCount();
+    } else {
+        const auto it = std::lower_bound(keyframe_frames_.begin(), keyframe_frames_.end(), current);
+        if (*it == current) {
+            previous = *it;
+            next = (it + 1) != keyframe_frames_.end() ? *(it + 1) : frameCount();
+        } else {
+            previous = *(it - 1);
+            next = *it;
+        }
+    }
+
+    if (next <= 0)
+        return;
+
+    grid_model_->snapSelectionToRange(bridge_->TimeAtFrameStart(previous),
+                                      bridge_->TimeAtFrameEnd(next - 1));
+}
+
+void VideoViewModel::clearTimecodesOverride() {
+    has_external_timecodes_ = false;
+    timecodes_file_.clear();
+    external_timecodes_ = agi::vfr::Framerate{};
+    emit timecodesChanged();
+}
+
+void VideoViewModel::clearKeyframesOverride() {
+    has_external_keyframes_ = false;
+    keyframes_file_.clear();
+    external_keyframes_.clear();
+    emit keyframesChanged();
+}
+
+bool VideoViewModel::loadTimecodesFile(const QString &path) {
+    if (path.isEmpty()) {
+        setError(QStringLiteral("No timecodes file selected"));
+        return false;
+    }
+    const QFileInfo info(path);
+    if (!info.isFile()) {
+        setError(QStringLiteral("Timecodes file not found: ") + path);
+        emit timecodesFileRejected(path);
+        return false;
+    }
+
+    try {
+        const agi::vfr::Framerate framerate(
+            aegisub_qt::ToNativePath(info.absoluteFilePath()));
+        external_timecodes_ = framerate;
+        has_external_timecodes_ = true;
+        timecodes_file_ = absolutePath(path);
+        if (hasVideo())
+            bridge_->SetExternalTimecodes(framerate);
+        resetError();
+        rebuildKeyframeData();
+        emit timecodesChanged();
+        emit timecodesFileUsed(timecodes_file_);
+        return true;
+    } catch (agi::fs::FileSystemError const &e) {
+        setError(QStringLiteral("Could not read the timecodes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (agi::vfr::Error const &e) {
+        setError(QStringLiteral("Failed to parse timecodes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (agi::Exception const &e) {
+        setError(QStringLiteral("Failed to load timecodes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (std::exception const &e) {
+        setError(QStringLiteral("Failed to load timecodes file: ")
+                 + QString::fromUtf8(e.what()));
+    } catch (...) {
+        setError(QStringLiteral("Failed to load timecodes file"));
+    }
+    emit timecodesFileRejected(path);
+    return false;
+}
+
+bool VideoViewModel::saveTimecodesFile(const QString &path) {
+    if (path.isEmpty()) {
+        setError(QStringLiteral("No timecodes file selected"));
+        return false;
+    }
+
+    int count = has_external_timecodes_ ? timecodeEntryCount(timecodes_file_) : 0;
+    if (hasVideo())
+        count = std::max(count, frameCount());
+    if (count <= 0) {
+        setError(QStringLiteral("No timecodes are loaded"));
+        return false;
+    }
+
+    const agi::vfr::Framerate framerate = hasVideo()
+        ? bridge_->FramerateSnapshot()
+        : external_timecodes_;
+    if (!framerate.IsLoaded()) {
+        setError(QStringLiteral("No timecodes are loaded"));
+        return false;
+    }
+
+    // Same bytes agi::vfr::Framerate::Save() writes, but through QSaveFile so
+    // no destructor can throw and a locked target keeps its old contents.
+    QByteArray data("# timecode format v2\n");
+    for (int frame = 0; frame < count; ++frame) {
+        data += QByteArray::number(framerate.TimeAtFrame(frame));
+        data += '\n';
+    }
+
+    QString error;
+    if (!writeFileAtomically(path, data, &error)) {
+        setError(error);
+        return false;
+    }
+    resetError();
+    emit timecodesFileUsed(absolutePath(path));
+    return true;
+}
+
+void VideoViewModel::closeTimecodesFile() {
+    if (!has_external_timecodes_ && timecodes_file_.isEmpty())
+        return;
+    has_external_timecodes_ = false;
+    timecodes_file_.clear();
+    external_timecodes_ = agi::vfr::Framerate{};
+    if (hasVideo())
+        bridge_->ClearExternalTimecodes();
+    rebuildKeyframeData();
+    emit timecodesChanged();
+}
+
+bool VideoViewModel::loadKeyframesFile(const QString &path) {
+    if (path.isEmpty()) {
+        setError(QStringLiteral("No keyframes file selected"));
+        return false;
+    }
+    const QFileInfo info(path);
+    if (!info.isFile()) {
+        setError(QStringLiteral("Keyframes file not found: ") + path);
+        emit keyframesFileRejected(path);
+        return false;
+    }
+
+    try {
+        auto frames = agi::keyframe::Load(aegisub_qt::ToNativePath(info.absoluteFilePath()));
+        external_keyframes_ = std::move(frames);
+        has_external_keyframes_ = true;
+        keyframes_file_ = absolutePath(path);
+        if (hasVideo())
+            bridge_->SetExternalKeyframes(external_keyframes_);
+        resetError();
+        rebuildKeyframeData();
+        emit keyframesChanged();
+        emit keyframesFileUsed(keyframes_file_);
+        return true;
+    } catch (agi::fs::FileSystemError const &e) {
+        setError(QStringLiteral("Could not read the keyframes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (agi::keyframe::KeyframeFormatParseError const &e) {
+        setError(QStringLiteral("Failed to parse keyframes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (agi::keyframe::UnknownKeyframeFormatError const &e) {
+        setError(QStringLiteral("Keyframes file in unknown format: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (agi::Exception const &e) {
+        setError(QStringLiteral("Failed to load keyframes file: ")
+                 + QString::fromStdString(e.GetMessage()));
+    } catch (std::exception const &e) {
+        setError(QStringLiteral("Failed to load keyframes file: ")
+                 + QString::fromUtf8(e.what()));
+    } catch (...) {
+        setError(QStringLiteral("Failed to load keyframes file"));
+    }
+    emit keyframesFileRejected(path);
+    return false;
+}
+
+bool VideoViewModel::saveKeyframesFile(const QString &path) {
+    if (path.isEmpty()) {
+        setError(QStringLiteral("No keyframes file selected"));
+        return false;
+    }
+
+    std::vector<int> frames;
+    if (has_external_keyframes_)
+        frames = external_keyframes_;
+    else if (hasVideo())
+        frames = bridge_->GetKeyframes();
+    if (frames.empty()) {
+        setError(QStringLiteral("No keyframes are loaded"));
+        return false;
+    }
+
+    QByteArray data("# keyframe format v1\nfps 0\n");
+    for (int frame : frames) {
+        data += QByteArray::number(frame);
+        data += '\n';
+    }
+
+    QString error;
+    if (!writeFileAtomically(path, data, &error)) {
+        setError(error);
+        return false;
+    }
+    resetError();
+    emit keyframesFileUsed(absolutePath(path));
+    return true;
+}
+
+void VideoViewModel::closeKeyframesFile() {
+    if (!has_external_keyframes_ && keyframes_file_.isEmpty())
+        return;
+    has_external_keyframes_ = false;
+    keyframes_file_.clear();
+    external_keyframes_.clear();
+    if (hasVideo())
+        bridge_->ClearExternalKeyframes();
+    rebuildKeyframeData();
+    emit keyframesChanged();
+}
 
 int VideoViewModel::currentTimeMs() const {
     if (!hasVideo() || current_frame_ < 0)
@@ -244,6 +722,7 @@ bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
 
     file_path_ = info.absoluteFilePath();
     onVideoOpened(info.fileName());
+    applyProviderAspectRatio();
 
     if (audio_vm_)
         audio_vm_->updateAudioFromVideo(file_path_, !config::opt || OPT_GET("Video/Open Audio")->GetBool());
@@ -286,6 +765,8 @@ bool VideoViewModel::openDummyVideo(int width, int height, double fps_value, int
                       .arg(resolved_width)
                       .arg(resolved_height)
                       .arg(fps_value, 0, 'f', 3));
+    // Like the wx frontend, a positive provider DAR selects Custom.
+    applyProviderAspectRatio();
     if (audio_vm_)
         audio_vm_->updateAudioFromVideo({}, false);
     return true;
@@ -304,9 +785,16 @@ void VideoViewModel::closeVideo() {
     current_frame_ = -1;
     pending_track_path_.clear();
 
-    keyframe_times_ms_.clear();
-    emit keyframeTimesChanged();
+    // External timecodes/keyframes outlive the video (the wx project keeps
+    // them); provider-derived keyframes stay visible as well, matching the
+    // original CloseVideo() which does not clear them.
     updateCurrentFrameIsKeyframe();
+
+    // CloseVideo() drops the project's aspect ratio override.
+    aspect_ratio_mode_ = 0;
+    aspect_ratio_value_ = 0.0;
+    storeAspectRatio();
+    emit aspectRatioChanged();
 
     emit hasVideoChanged();
     emit videoNameChanged();
@@ -494,6 +982,10 @@ void VideoViewModel::onVideoOpened(const QString &name) {
     visual_reload_pending_ = false;
     loadSubtitleTrack();
 
+    // Opening a video resets both external overrides (the wx project drops the
+    // timecodes/keyframes file associations at the same point).
+    clearTimecodesOverride();
+    clearKeyframesOverride();
     rebuildKeyframes();
 
     emit hasVideoChanged();
@@ -533,6 +1025,14 @@ QVariantList VideoViewModel::keyframeTimesMs() const {
     return list;
 }
 
+QVariantList VideoViewModel::keyframeFrames() const {
+    QVariantList list;
+    list.reserve(int(keyframe_frames_.size()));
+    for (int frame : keyframe_frames_)
+        list.append(frame);
+    return list;
+}
+
 int VideoViewModel::keyframeCount() const {
     return int(keyframe_times_ms_.size());
 }
@@ -543,20 +1043,43 @@ std::vector<int> const &VideoViewModel::keyframeTimesMsVector() const {
     return keyframe_times_ms_;
 }
 
-void VideoViewModel::rebuildKeyframes() {
-    keyframe_times_ms_ = bridge_->GetKeyframeTimesMs();
+void VideoViewModel::rebuildKeyframes() { rebuildKeyframeData(); }
+
+void VideoViewModel::rebuildKeyframeData() {
+    keyframe_frames_.clear();
+    keyframe_times_ms_.clear();
+
+    if (hasVideo()) {
+        keyframe_frames_ = bridge_->GetEffectiveKeyframeFrames();
+        keyframe_times_ms_ = bridge_->GetKeyframeTimesMs();
+    } else if (has_external_keyframes_) {
+        // No provider to clamp against; keep the file's frames sorted/unique.
+        keyframe_frames_ = external_keyframes_;
+        std::sort(keyframe_frames_.begin(), keyframe_frames_.end());
+        keyframe_frames_.erase(std::unique(keyframe_frames_.begin(), keyframe_frames_.end()),
+                               keyframe_frames_.end());
+        if (has_external_timecodes_ && external_timecodes_.IsLoaded()) {
+            for (int frame : keyframe_frames_) {
+                const int ms = std::max(0, external_timecodes_.TimeAtFrame(frame, agi::vfr::START));
+                if (!keyframe_times_ms_.empty() && ms <= keyframe_times_ms_.back())
+                    continue;
+                keyframe_times_ms_.push_back(ms);
+            }
+        }
+    }
+
     emit keyframeTimesChanged();
     updateCurrentFrameIsKeyframe();
 }
 
 void VideoViewModel::updateCurrentFrameIsKeyframe() {
     bool is_keyframe = false;
-    if (hasVideo() && current_frame_ >= 0 && !keyframe_times_ms_.empty()) {
-        // The list stores agi::vfr::START times, so map the current frame the
-        // same way to get an exact hit for CFR and VFR alike.
-        const int ms = bridge_->TimeAtFrameStart(current_frame_);
-        is_keyframe = std::binary_search(keyframe_times_ms_.begin(),
-                                         keyframe_times_ms_.end(), ms);
+    if (hasVideo() && current_frame_ >= 0 && !keyframe_frames_.empty()) {
+        // Query the raw 0-based frame list: the millisecond projection is not
+        // injective (VFR can map two frames to the same ms) and clamps the
+        // first frame's negative START time to 0.
+        is_keyframe = std::binary_search(keyframe_frames_.begin(), keyframe_frames_.end(),
+                                         current_frame_);
     }
 
     if (is_keyframe == current_frame_is_keyframe_)

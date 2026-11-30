@@ -188,11 +188,14 @@ void DocumentViewModel::requestLinkedMedia(const QString &path) {
     const auto base = QFileInfo(path).absoluteDir();
     const auto video = localPath(file_->Properties.video_file, base);
     const auto audio = localPath(file_->Properties.audio_file, base);
+    const auto timecodes = localPath(file_->Properties.timecodes_file, base);
+    const auto keyframes = localPath(file_->Properties.keyframes_file, base);
     const bool restoreUi = OPT_GET("App/Save UI State")->GetBool();
     const int savedZoom = restoreUi && std::isfinite(video_zoom_)
         ? int(std::lround(std::clamp(video_zoom_, 0., 2.) * 100)) : 0;
     const int zoomPercent = savedZoom == 50 || savedZoom == 100 || savedZoom == 200 ? savedZoom : 0;
-    emit linkedMediaRequested(video, audio, mode == 2, zoomPercent, restoreUi ? video_frame_ : -1);
+    emit linkedMediaRequested(video, audio, timecodes, keyframes, mode == 2, zoomPercent,
+                              restoreUi ? video_frame_ : -1);
 }
 
 void DocumentViewModel::setLinkedVideoPath(const QString &path) {
@@ -204,6 +207,18 @@ void DocumentViewModel::setLinkedVideoPath(const QString &path) {
 void DocumentViewModel::setLinkedAudioPath(const QString &path) {
     if (loading_document_) return;
     linked_audio_path_ = path;
+    if (file_) updateSaveProperties(*file_, file_path_);
+}
+
+void DocumentViewModel::setLinkedTimecodesPath(const QString &path) {
+    if (loading_document_) return;
+    linked_timecodes_path_ = path;
+    if (file_) updateSaveProperties(*file_, file_path_);
+}
+
+void DocumentViewModel::setLinkedKeyframesPath(const QString &path) {
+    if (loading_document_) return;
+    linked_keyframes_path_ = path;
     if (file_) updateSaveProperties(*file_, file_path_);
 }
 
@@ -230,6 +245,8 @@ void DocumentViewModel::updateSaveProperties(AssFile &file, const QString &path)
     };
     file.Properties.video_file = relative(linked_video_path_);
     file.Properties.audio_file = relative(linked_audio_path_);
+    file.Properties.timecodes_file = relative(linked_timecodes_path_);
+    file.Properties.keyframes_file = relative(linked_keyframes_path_);
 }
 
 QString DocumentViewModel::filePath() const {
@@ -367,6 +384,8 @@ bool DocumentViewModel::loadFromPath(const QString &path) {
         const auto base = QFileInfo(path).absoluteDir();
         linked_video_path_ = localPath(file_->Properties.video_file, base);
         linked_audio_path_ = localPath(file_->Properties.audio_file, base);
+        linked_timecodes_path_ = localPath(file_->Properties.timecodes_file, base);
+        linked_keyframes_path_ = localPath(file_->Properties.keyframes_file, base);
         const bool restoreUi = config::opt && OPT_GET("App/Save UI State")->GetBool();
         video_zoom_ = restoreUi ? file_->Properties.video_zoom : 0.;
         video_frame_ = restoreUi ? file_->Properties.video_position : 0;

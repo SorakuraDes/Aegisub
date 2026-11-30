@@ -3,6 +3,7 @@
 // agi::signal (pulled in by ass_file.h) has a member named `slots`, which Qt's
 // `#define slots` would mangle. See undo_manager.h for the same pattern.
 #include <libaegisub/signal.h>
+#include <libaegisub/vfr.h>
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -14,8 +15,6 @@
 
 #include <memory>
 #include <vector>
-
-namespace agi::vfr { class Framerate; }
 
 class AssDialogue;
 class AssFile;
@@ -63,6 +62,26 @@ class VideoViewModel final : public QObject {
     /// True when the current frame is a keyframe (drives the KF badge).
     Q_PROPERTY(bool currentFrameIsKeyframe READ currentFrameIsKeyframe
                    NOTIFY currentFrameIsKeyframeChanged)
+    /// 0-based keyframe frame numbers of the effective (external or provider)
+    /// list, for the video slider ticks.
+    Q_PROPERTY(QVariantList keyframeFrames READ keyframeFrames NOTIFY keyframeTimesChanged)
+    /// External VFR timecodes file currently overriding the video timecodes.
+    Q_PROPERTY(QString timecodesFilePath READ timecodesFilePath NOTIFY timecodesChanged)
+    Q_PROPERTY(bool hasExternalTimecodes READ hasExternalTimecodes NOTIFY timecodesChanged)
+    /// External keyframe list currently overriding the video provider's.
+    Q_PROPERTY(QString keyframesFilePath READ keyframesFilePath NOTIFY keyframesChanged)
+    Q_PROPERTY(bool hasExternalKeyframes READ hasExternalKeyframes NOTIFY keyframesChanged)
+    /// Override AR mode: 0 Default, 1 Fullscreen (4:3), 2 Widescreen (16:9),
+    /// 3 Cinematic (2.35), 4 Custom.
+    Q_PROPERTY(int aspectRatioMode READ aspectRatioMode NOTIFY aspectRatioChanged)
+    Q_PROPERTY(double aspectRatioValue READ aspectRatioValue NOTIFY aspectRatioChanged)
+    /// Aspect ratio the preview is drawn with (0 when no video is open).
+    Q_PROPERTY(double displayAspectRatio READ displayAspectRatio NOTIFY aspectRatioChanged)
+    Q_PROPERTY(bool overscanMask READ overscanMask WRITE setOverscanMask
+                   NOTIFY overscanMaskChanged)
+    /// Video/Slider/Show Keyframes.
+    Q_PROPERTY(bool showSliderKeyframes READ showSliderKeyframes WRITE setShowSliderKeyframes
+                   NOTIFY showSliderKeyframesChanged)
 
 public:
     VideoViewModel(AssFile *file, SubtitleGridModel *gridModel, UndoManager *undoManager,
@@ -92,8 +111,45 @@ public:
     QVariantList keyframeTimesMs() const;
     int keyframeCount() const;
     bool currentFrameIsKeyframe() const;
+    QVariantList keyframeFrames() const;
     /// Raw keyframe list for main.cpp (wired into AudioViewModel).
     std::vector<int> const &keyframeTimesMsVector() const;
+
+    QString timecodesFilePath() const { return timecodes_file_; }
+    bool hasExternalTimecodes() const { return has_external_timecodes_; }
+    QString keyframesFilePath() const { return keyframes_file_; }
+    bool hasExternalKeyframes() const { return has_external_keyframes_; }
+
+    int aspectRatioMode() const { return aspect_ratio_mode_; }
+    double aspectRatioValue() const { return aspect_ratio_value_; }
+    double displayAspectRatio() const;
+    bool overscanMask() const { return overscan_mask_; }
+    void setOverscanMask(bool enabled);
+    bool showSliderKeyframes() const { return show_slider_keyframes_; }
+    void setShowSliderKeyframes(bool enabled);
+
+    /// Load/save/close an external VFR timecodes file (v1 or v2 input, v2
+    /// output). Loading never changes the video path; saving only adds an MRU
+    /// entry and leaves the current association alone.
+    Q_INVOKABLE bool loadTimecodesFile(const QString &path);
+    Q_INVOKABLE bool saveTimecodesFile(const QString &path);
+    Q_INVOKABLE void closeTimecodesFile();
+    /// Load/save/close an external keyframe file (Aegisub v1 / XviD / DivX /
+    /// x264 / WWXD input, Aegisub v1 output).
+    Q_INVOKABLE bool loadKeyframesFile(const QString &path);
+    Q_INVOKABLE bool saveKeyframesFile(const QString &path);
+    Q_INVOKABLE void closeKeyframesFile();
+
+    /// Restore the project's [Aegisub Project Garbage] aspect ratio after the
+    /// linked video was re-opened from a subtitle file.
+    Q_INVOKABLE void applyDocumentAspectRatio();
+    Q_INVOKABLE void setAspectRatio(int mode);
+    /// Accepts a decimal ("2.35") or a ratio/resolution ("16:9", "853x480").
+    /// Returns false when the value is malformed or outside 0.5-5.0.
+    Q_INVOKABLE bool setCustomAspectRatio(const QString &text);
+    /// Snap every selected line to the scene around the current frame, using
+    /// the keyframes as boundaries (Timing -> Snap to Scene).
+    Q_INVOKABLE void snapToScene();
 
     /// Connect the audio view model for A/V-synchronised playback.
     ///
@@ -155,6 +211,17 @@ signals:
     void autoSeekToActiveLineChanged();
     void keyframeTimesChanged();
     void currentFrameIsKeyframeChanged();
+    void timecodesChanged();
+    void keyframesChanged();
+    /// A timecodes/keyframes file was rejected: the path must leave its MRU.
+    void timecodesFileRejected(const QString &path);
+    void keyframesFileRejected(const QString &path);
+    /// A timecodes/keyframes file was successfully opened or saved (MRU add).
+    void timecodesFileUsed(const QString &path);
+    void keyframesFileUsed(const QString &path);
+    void aspectRatioChanged();
+    void overscanMaskChanged();
+    void showSliderKeyframesChanged();
     /// Multi-track file: ask QML to show the track picker. `tracks` is a list of
     /// {id:int, description:string, label:string} maps (label is display-ready,
     /// e.g. "Track 2 — pcm_s16le").
@@ -167,7 +234,12 @@ private:
     bool openLocalPathImpl(const QString &path, int trackId, bool interactive);
     void onVideoOpened(const QString &name);
     void rebuildKeyframes();
+    void rebuildKeyframeData();
     void updateCurrentFrameIsKeyframe();
+    void clearTimecodesOverride();
+    void clearKeyframesOverride();
+    void applyProviderAspectRatio();
+    void storeAspectRatio();
     void setCurrentFrame(int frame, bool redraw);
     void renderCurrentFrame();
     void setError(const QString &message);
@@ -206,6 +278,19 @@ private:
     agi::signal::Connection ffms_log_option_;
     bool current_frame_is_keyframe_ = false;
     std::vector<int> keyframe_times_ms_;
+    std::vector<int> keyframe_frames_;
+    QString timecodes_file_;
+    QString keyframes_file_;
+    agi::vfr::Framerate external_timecodes_;
+    std::vector<int> external_keyframes_;
+    bool has_external_timecodes_ = false;
+    bool has_external_keyframes_ = false;
+    int aspect_ratio_mode_ = 0;
+    double aspect_ratio_value_ = 0.0;
+    bool overscan_mask_ = false;
+    bool show_slider_keyframes_ = true;
+    agi::signal::Connection overscan_option_;
+    agi::signal::Connection slider_keyframes_option_;
     /// True while playback is clocked by the audio player instead of the wall
     /// clock (audio track open and playFrom() succeeded).
     bool audio_sync_ = false;

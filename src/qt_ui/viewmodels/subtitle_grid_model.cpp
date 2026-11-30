@@ -1095,6 +1095,27 @@ void SubtitleGridModel::snapToVideo(bool start) {
         aegisub_qt::commit(file_, "Snap to video", AssFile::COMMIT_DIAG_TIME);
 }
 
+void SubtitleGridModel::snapSelectionToRange(int startMs, int endMs) {
+    if (!file_ || endMs < startMs)
+        return;
+
+    // The wx command passes TimeAtFrame(0, START) through unchanged, which is
+    // slightly negative; clamp it the way the keyframe millisecond table is
+    // clamped so an ASS file never receives a negative time.
+    const agi::Time start(std::max(0, startMs));
+    const agi::Time end(std::max(startMs, endMs));
+    bool changed = false;
+    for (auto *line : selectedDialogues()) {
+        if (line->Start != start || line->End != end) {
+            line->Start = start;
+            line->End = end;
+            changed = true;
+        }
+    }
+    if (changed)
+        aegisub_qt::commit(file_, "snap to scene", AssFile::COMMIT_DIAG_TIME);
+}
+
 void SubtitleGridModel::makeTimesContinuous(bool changeStart) {
     const auto selected = sortedSelectedRows();
     if (!file_ || selected.size() < 2)

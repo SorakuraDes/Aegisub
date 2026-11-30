@@ -46,14 +46,17 @@ public:
     Q_INVOKABLE void clearError();
     void setLinkedVideoPath(const QString &path);
     void setLinkedAudioPath(const QString &path);
+    void setLinkedTimecodesPath(const QString &path);
+    void setLinkedKeyframesPath(const QString &path);
     void setVideoUiState(double zoom, int frame);
     Q_INVOKABLE void setGridScrollPosition(int row);
     Q_INVOKABLE int gridScrollPosition() const { return grid_scroll_position_; }
 
 signals:
     void fileOpened(const QString &path);
-    void linkedMediaRequested(const QString &videoPath, const QString &audioPath, bool ask,
-                              int zoomPercent, int frame);
+    void linkedMediaRequested(const QString &videoPath, const QString &audioPath,
+                              const QString &timecodesPath, const QString &keyframesPath,
+                              bool ask, int zoomPercent, int frame);
     void filePathChanged();
     void displayNameChanged();
     void dirtyChanged();
@@ -89,6 +92,8 @@ private:
     bool loading_document_ = false;
     QString linked_video_path_;
     QString linked_audio_path_;
+    QString linked_timecodes_path_;
+    QString linked_keyframes_path_;
     double video_zoom_ = 0.;
     int video_frame_ = 0;
     int grid_scroll_position_ = 0;

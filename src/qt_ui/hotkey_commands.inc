@@ -37,6 +37,7 @@
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
     command("time/snap/start_video", "Default", [&] { gridModel.snapToVideo(true); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/snap/end_video", "Default", [&] { gridModel.snapToVideo(false); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
+    command("time/snap/scene", "Default", [&] { videoVM.snapToScene(); }, [&] { return videoVM.hasVideo() && videoVM.keyframeCount() > 0 && gridModel.selectionCount() > 0; });
     command("time/frame/current", "Default", [&] { gridModel.shiftSelectionToCurrentFrame(); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/continuous/start", "Default", [&] { gridModel.makeTimesContinuous(true); }, [&] { return gridModel.selectionCount() >= 2; });
     command("time/continuous/end", "Default", [&] { gridModel.makeTimesContinuous(false); }, [&] { return gridModel.selectionCount() >= 2; });
@@ -49,6 +50,18 @@
     command("video/jump", "Default", [main] { showCommandUi(main, "video/jump"); }, [&] { return videoVM.hasVideo(); });
     command("video/jump/start", "Default", [&] { videoVM.seekToActiveLine(); }, [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
     command("video/jump/end", "Default", [&] { videoVM.seekToActiveLineEnd(); }, [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
+    command("timecode/open", "Default", [main] { showCommandUi(main, "timecode/open"); });
+    command("timecode/save", "Default", [main] { showCommandUi(main, "timecode/save"); }, [&] { return videoVM.hasExternalTimecodes() || videoVM.hasVideo(); });
+    command("timecode/close", "Default", [&] { videoVM.closeTimecodesFile(); }, [&] { return videoVM.hasExternalTimecodes(); });
+    command("keyframe/open", "Default", [main] { showCommandUi(main, "keyframe/open"); });
+    command("keyframe/save", "Default", [main] { showCommandUi(main, "keyframe/save"); }, [&] { return videoVM.keyframeCount() > 0; });
+    command("keyframe/close", "Default", [&] { videoVM.closeKeyframesFile(); }, [&] { return videoVM.hasExternalKeyframes(); });
+    command("video/aspect/default", "Default", [&] { videoVM.setAspectRatio(0); }, [&] { return videoVM.hasVideo(); });
+    command("video/aspect/full", "Default", [&] { videoVM.setAspectRatio(1); }, [&] { return videoVM.hasVideo(); });
+    command("video/aspect/wide", "Default", [&] { videoVM.setAspectRatio(2); }, [&] { return videoVM.hasVideo(); });
+    command("video/aspect/cinematic", "Default", [&] { videoVM.setAspectRatio(3); }, [&] { return videoVM.hasVideo(); });
+    command("video/aspect/custom", "Default", [main] { showCommandUi(main, "video/aspect/custom"); }, [&] { return videoVM.hasVideo(); });
+    command("video/show_overscan", "Default", [&] { videoVM.setOverscanMask(!videoVM.overscanMask()); }, [&] { return videoVM.hasVideo(); });
     command("audio/open", "Default", [main] { showCommandUi(main, "audio/open"); });
     command("audio/open/video", "Default", [&] { audioVM.openLocalPath(videoVM.filePath()); }, [&] { return videoVM.hasVideo() && !videoVM.filePath().isEmpty(); });
     command("qt/audio/select_track", "Default", [&] { audioVM.openAudioTrackPicker(); }, [&] { return audioVM.hasAudio(); });

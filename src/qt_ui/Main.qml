@@ -199,11 +199,20 @@ ApplicationWindow {
 
     property bool skipLinkedVideo: false
     property bool skipLinkedAudio: false
-    function openLinkedMedia(videoPath, audioPath, zoomPercent, frame, skipVideo, skipAudio) {
+    function openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath, zoomPercent, frame, skipVideo, skipAudio) {
+        let videoChanged = false
         if (!skipVideo) {
             if (videoPath.length === 0) {
-                if (videoVM.hasVideo) videoVM.closeVideo()
-            } else if (videoPath === videoVM.filePath || videoVM.openLocalPath(videoPath)) {
+                if (videoVM.hasVideo) {
+                    videoVM.closeVideo()
+                    videoChanged = true
+                }
+            } else if (videoPath === videoVM.filePath) {
+                videoVM.zoomPercent = zoomPercent
+                if (frame >= 0) videoVM.seekFrame(frame)
+            } else if (videoVM.openLocalPath(videoPath)) {
+                videoChanged = true
+                videoVM.applyDocumentAspectRatio()
                 videoVM.zoomPercent = zoomPercent
                 if (frame >= 0) videoVM.seekFrame(frame)
             }
@@ -215,11 +224,25 @@ ApplicationWindow {
                 audioVM.openLocalPath(audioPath)
             }
         }
+        // The wx project loads a non-empty associated timecodes/keyframes file
+        // after the video; empty fields only unload when the video itself changed.
+        if (timecodesPath.length > 0) {
+            if (timecodesPath !== videoVM.timecodesFilePath)
+                videoVM.loadTimecodesFile(timecodesPath)
+        } else if (videoChanged && videoVM.hasExternalTimecodes) {
+            videoVM.closeTimecodesFile()
+        }
+        if (keyframesPath.length > 0) {
+            if (keyframesPath !== videoVM.keyframesFilePath)
+                videoVM.loadKeyframesFile(keyframesPath)
+        } else if (videoChanged && videoVM.hasExternalKeyframes) {
+            videoVM.closeKeyframesFile()
+        }
     }
 
     Connections {
         target: documentVM
-        function onLinkedMediaRequested(videoPath, audioPath, ask, zoomPercent, frame) {
+        function onLinkedMediaRequested(videoPath, audioPath, timecodesPath, keyframesPath, ask, zoomPercent, frame) {
             const skipVideo = mainWindow.skipLinkedVideo
             const skipAudio = mainWindow.skipLinkedAudio
             const videoMatches = skipVideo || (videoPath === videoVM.filePath && (videoPath.length > 0 || !videoVM.hasVideo))
@@ -227,13 +250,16 @@ ApplicationWindow {
             if (ask && (!videoMatches || !audioMatches)) {
                 linkedMediaDialog.videoPath = videoPath
                 linkedMediaDialog.audioPath = audioPath
+                linkedMediaDialog.timecodesPath = timecodesPath
+                linkedMediaDialog.keyframesPath = keyframesPath
                 linkedMediaDialog.zoomPercent = zoomPercent
                 linkedMediaDialog.frame = frame
                 linkedMediaDialog.skipVideo = skipVideo
                 linkedMediaDialog.skipAudio = skipAudio
                 linkedMediaDialog.open()
             } else {
-                mainWindow.openLinkedMedia(videoPath, audioPath, zoomPercent, frame, skipVideo, skipAudio)
+                mainWindow.openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath,
+                                           zoomPercent, frame, skipVideo, skipAudio)
             }
         }
     }
@@ -344,6 +370,8 @@ ApplicationWindow {
         || automationManagerDialog.visible || automationErrorDialog.visible || automationForm.visible
         || automationProgress.visible || openDialog.visible || saveAsDialog.visible
         || videoDialog.visible || audioDialog.visible
+        || timecodeOpenDialog.visible || timecodeSaveDialog.visible
+        || keyframeOpenDialog.visible || keyframeSaveDialog.visible || customArDialog.visible
 
     function findNext() {
         if (searchVM.query.length === 0)
@@ -419,6 +447,11 @@ ApplicationWindow {
         case "video/open": videoDialog.open(); break
         case "video/details": detailsDialog.open(); break
         case "video/jump": jumpDialog.open(); break
+        case "timecode/open": timecodeOpenDialog.open(); break
+        case "timecode/save": timecodeSaveDialog.open(); break
+        case "keyframe/open": keyframeOpenDialog.open(); break
+        case "keyframe/save": keyframeSaveDialog.open(); break
+        case "video/aspect/custom": customArDialog.open(); break
         case "audio/open": audioDialog.open(); break
         case "am/manager": Qt.callLater(() => automationManagerDialog.open()); break
         case "am/reload/autoload": Qt.callLater(() => automationVM.reloadAutoload()); break
@@ -604,6 +637,7 @@ ApplicationWindow {
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Snap Start to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/start_video"}
             CommandMenuItem { text: i18n.t("Snap End to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/end_video"}
+            CommandMenuItem { text: i18n.t("Snap to Scene"); enabled: mainWindow.canSplit && videoVM.keyframeCount > 0; commandId: "time/snap/scene"}
             CommandMenuItem { text: i18n.t("Shift to Current Frame"); enabled: mainWindow.canSplit; commandId: "time/frame/current"}
             MenuSeparator {}
             Menu {
@@ -628,6 +662,26 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Use Dummy Video..."); commandId: "video/open/dummy"}
             CommandMenuItem { text: i18n.t("Show Video Details"); enabled: videoVM.hasVideo; commandId: "video/details"}
             MenuSeparator {}
+            CommandMenuItem { objectName: "openTimecodesMenuItem"; text: i18n.t("Open Timecodes File..."); commandId: "timecode/open"}
+            CommandMenuItem {
+                objectName: "saveTimecodesMenuItem"
+                text: i18n.t("Save Timecodes File...")
+                enabled: videoVM.hasExternalTimecodes || videoVM.hasVideo
+                commandId: "timecode/save"
+            }
+            CommandMenuItem { text: i18n.t("Close Timecodes File"); enabled: videoVM.hasExternalTimecodes; commandId: "timecode/close"}
+            RecentMenu { objectName: "recentTimecodesMenu"; paths: mruVM.timecodes; onOpenPath: path => videoVM.loadTimecodesFile(path) }
+            MenuSeparator {}
+            CommandMenuItem { objectName: "openKeyframesMenuItem"; text: i18n.t("Open Keyframes..."); commandId: "keyframe/open"}
+            CommandMenuItem {
+                objectName: "saveKeyframesMenuItem"
+                text: i18n.t("Save Keyframes...")
+                enabled: videoVM.keyframeCount > 0
+                commandId: "keyframe/save"
+            }
+            CommandMenuItem { text: i18n.t("Close Keyframes"); enabled: videoVM.hasExternalKeyframes; commandId: "keyframe/close"}
+            RecentMenu { objectName: "recentKeyframesMenu"; paths: mruVM.keyframes; onOpenPath: path => videoVM.loadKeyframesFile(path) }
+            MenuSeparator {}
             Menu {
                 objectName: "zoomMenu"
                 title: i18n.t("Set Zoom")
@@ -636,6 +690,24 @@ ApplicationWindow {
                 CommandMenuItem { text: "50%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 50; commandId: "video/zoom/50"; hotkeyContext: "Video"}
                 CommandMenuItem { text: "100%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 100; commandId: "video/zoom/100"; hotkeyContext: "Video"}
                 CommandMenuItem { text: "200%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 200; commandId: "video/zoom/200"; hotkeyContext: "Video"}
+            }
+            Menu {
+                objectName: "aspectRatioMenu"
+                title: i18n.t("Override AR")
+                enabled: videoVM.hasVideo
+                CommandMenuItem { objectName: "aspectDefaultItem"; text: i18n.t("Default"); checkable: true; autoExclusive: true; checked: videoVM.aspectRatioMode === 0; commandId: "video/aspect/default"}
+                CommandMenuItem { objectName: "aspectFullItem"; text: i18n.t("Fullscreen (4:3)"); checkable: true; autoExclusive: true; checked: videoVM.aspectRatioMode === 1; commandId: "video/aspect/full"}
+                CommandMenuItem { objectName: "aspectWideItem"; text: i18n.t("Widescreen (16:9)"); checkable: true; autoExclusive: true; checked: videoVM.aspectRatioMode === 2; commandId: "video/aspect/wide"}
+                CommandMenuItem { objectName: "aspectCinematicItem"; text: i18n.t("Cinematic (2.35)"); checkable: true; autoExclusive: true; checked: videoVM.aspectRatioMode === 3; commandId: "video/aspect/cinematic"}
+                CommandMenuItem { objectName: "aspectCustomItem"; text: i18n.t("Custom..."); checkable: true; autoExclusive: true; checked: videoVM.aspectRatioMode === 4; commandId: "video/aspect/custom"}
+            }
+            CommandMenuItem {
+                objectName: "overscanMaskItem"
+                text: i18n.t("Show Overscan Mask")
+                checkable: true
+                checked: videoVM.overscanMask
+                enabled: videoVM.hasVideo
+                commandId: "video/show_overscan"
             }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Jump to..."); enabled: videoVM.hasVideo; commandId: "video/jump"}
@@ -886,15 +958,20 @@ ApplicationWindow {
         standardButtons: Dialog.Yes | Dialog.No
         property string videoPath: ""
         property string audioPath: ""
+        property string timecodesPath: ""
+        property string keyframesPath: ""
         property int zoomPercent: 0
         property int frame: -1
         property bool skipVideo: false
         property bool skipAudio: false
-        onAccepted: mainWindow.openLinkedMedia(videoPath, audioPath, zoomPercent, frame, skipVideo, skipAudio)
+        onAccepted: mainWindow.openLinkedMedia(videoPath, audioPath, timecodesPath, keyframesPath,
+                                               zoomPercent, frame, skipVideo, skipAudio)
         contentItem: Label {
             wrapMode: Text.WrapAnywhere
             text: [linkedMediaDialog.skipVideo ? "" : (linkedMediaDialog.videoPath || (videoVM.hasVideo ? i18n.t("Close Video") : "")),
-                   linkedMediaDialog.skipAudio ? "" : (linkedMediaDialog.audioPath || (audioVM.hasAudio ? i18n.t("Close Audio") : ""))]
+                   linkedMediaDialog.skipAudio ? "" : (linkedMediaDialog.audioPath || (audioVM.hasAudio ? i18n.t("Close Audio") : "")),
+                   linkedMediaDialog.timecodesPath,
+                   linkedMediaDialog.keyframesPath]
                   .filter(path => path.length > 0).join("\n")
         }
     }
@@ -945,6 +1022,89 @@ ApplicationWindow {
                       "All files (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: audioVM.openAudio(selectedFile)
+    }
+
+    FileDialog {
+        id: timecodeOpenDialog
+        objectName: "timecodeOpenDialog"
+        title: "Open timecodes file"
+        nameFilters: ["Timecodes files (*.txt)", "All files (*)"]
+        fileMode: FileDialog.OpenFile
+        onAccepted: videoVM.loadTimecodesFile(selectedFile)
+    }
+
+    FileDialog {
+        id: timecodeSaveDialog
+        objectName: "timecodeSaveDialog"
+        title: "Save timecodes file"
+        nameFilters: ["Timecodes files (*.txt)", "All files (*)"]
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "txt"
+        onAccepted: videoVM.saveTimecodesFile(selectedFile)
+    }
+
+    FileDialog {
+        id: keyframeOpenDialog
+        objectName: "keyframeOpenDialog"
+        title: "Open keyframes file"
+        nameFilters: ["Keyframe files (*.txt *.pass *.stats *.log)", "All files (*)"]
+        fileMode: FileDialog.OpenFile
+        onAccepted: videoVM.loadKeyframesFile(selectedFile)
+    }
+
+    FileDialog {
+        id: keyframeSaveDialog
+        objectName: "keyframeSaveDialog"
+        title: "Save keyframes file"
+        nameFilters: ["Keyframe files (*.txt)", "All files (*)"]
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "txt"
+        onAccepted: videoVM.saveKeyframesFile(selectedFile)
+    }
+
+    Dialog {
+        id: customArDialog
+        objectName: "customArDialog"
+        title: i18n.t("Enter aspect ratio")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(460, mainWindow.width - 32)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property bool invalid: false
+        onOpened: {
+            invalid = false
+            customArField.text = Number(videoVM.aspectRatioValue).toFixed(3)
+            customArField.forceActiveFocus()
+            customArField.selectAll()
+        }
+        onAccepted: {
+            if (!videoVM.setCustomAspectRatio(customArField.text)) {
+                invalid = true
+                Qt.callLater(() => customArDialog.open())
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n.t("Enter aspect ratio in either:") + "\n"
+                      + i18n.t("  decimal (e.g. 2.35)") + "\n"
+                      + i18n.t("  fractional (e.g. 16:9)") + "\n"
+                      + i18n.t("  specific resolution (e.g. 853x480)")
+            }
+            TextField {
+                id: customArField
+                objectName: "customArField"
+                Layout.fillWidth: true
+                onAccepted: customArDialog.accept()
+            }
+            Label {
+                visible: customArDialog.invalid
+                color: themeVM.danger
+                text: i18n.t("Invalid value! Aspect ratio must be between 0.5 and 5.0.")
+            }
+        }
     }
 
     // Material 3 style guard against losing unsaved changes.

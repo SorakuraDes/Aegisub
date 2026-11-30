@@ -58,14 +58,37 @@ public:
 
     int Width() const;
     int Height() const;
+    /// Decoded picture aspect ratio (width / height), ignoring any external
+    /// aspect ratio override.
+    double NativeAspectRatio() const;
+    /// Aspect ratio reported by the provider itself (0 when it has none).
+    double ProviderAspectRatio() const;
+    /// Aspect ratio reported by the provider (falls back to the native ratio).
     double DisplayAspectRatio() const;
     std::vector<int> GetKeyframes() const;
     int FrameCount() const;
-    /// Average frame rate (exact for CFR sources).
+    /// Average frame rate of the effective (possibly external) timecodes.
     double FPS() const;
+    /// The effective timecodes: an external timecodes file when one is loaded,
+    /// otherwise the video provider's own frame rate. Unloaded when no video is
+    /// open and no external timecodes are present.
     agi::vfr::Framerate FramerateSnapshot() const;
     bool HasAudio() const;
     std::string DecoderName() const;
+
+    /// Replace the effective timecodes with an externally loaded VFR file.
+    /// Opening a new video drops the override and returns to the provider's
+    /// frame rate.
+    void SetExternalTimecodes(agi::vfr::Framerate const &framerate);
+    void ClearExternalTimecodes();
+    bool HasExternalTimecodes() const;
+
+    /// Replace the keyframe list with one loaded from a keyframe file. The
+    /// effective list holds 0-based frame numbers, sorted and de-duplicated.
+    void SetExternalKeyframes(std::vector<int> const &frames);
+    void ClearExternalKeyframes();
+    bool HasExternalKeyframes() const;
+    std::vector<int> const &GetEffectiveKeyframeFrames() const;
 
     /// Start time of `frame` in milliseconds.
     int TimeAtFrame(int frame) const;
@@ -107,6 +130,9 @@ public:
     std::vector<int> const &GetKeyframeTimesMs() const;
 
 private:
+    void rebuildKeyframeData();
+    void resetEffectiveFramerate();
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -27,6 +27,7 @@ Window {
          ["Snap markers by default", "Audio/Snap/Enable"], ["Maximum snap distance (px)", "Audio/Snap/Distance", 0, 25],
          ["Default mouse wheel to zoom", "Audio/Wheel Default to Zoom"]],
         [["Seek video to line start on selection change", "Video/Subtitle Sync"], ["Fast jump step in frames", "Video/Slider/Fast Jump Step", 1, 1000], ["Automatically open audio when opening video", "Video/Open Audio"],
+         ["Show keyframes in slider", "Video/Slider/Show Keyframes"],
          ["Automatic subtitle resolution", "Subtitle/Default Resolution/Auto"],
          ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768]],
         [["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],

@@ -141,6 +141,9 @@ public:
     Q_INVOKABLE void splitAtVideoFrame(bool keepBefore);
     Q_INVOKABLE void joinSelectedRows(bool concatenate);
     Q_INVOKABLE void snapToVideo(bool start);
+    /// Snap every selected line to [startMs, endMs] (Timing -> Snap to Scene).
+    /// One COMMIT_DIAG_TIME, so a single undo restores all of them.
+    void snapSelectionToRange(int startMs, int endMs);
     Q_INVOKABLE void makeTimesContinuous(bool changeStart);
     Q_INVOKABLE void sortAllLines(int field);
     Q_INVOKABLE void sortSelectedLines(int field);

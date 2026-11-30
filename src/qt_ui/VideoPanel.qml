@@ -142,11 +142,55 @@ Item {
                 objectName: "videoViewport"
                 TapHandler { onTapped: videoSurface.forceActiveFocus(Qt.MouseFocusReason) }
                 zoomPercent: videoVM.zoomPercent
+                aspectRatio: videoVM.displayAspectRatio
                 clip: true
                 Accessible.role: Accessible.Graphic
                 Accessible.name: i18n.t("Video preview")
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+
+                // Overscan mask: drawn over the frame but below the visual
+                // tools, and clipped with the viewport at any zoom level.
+                Canvas {
+                    id: overscanOverlay
+                    objectName: "overscanOverlay"
+                    anchors.fill: parent
+                    enabled: false
+                    visible: videoVM.hasVideo && videoVM.overscanMask
+                             && videoSurface.contentRect.width > 0
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        if (!videoVM.overscanMask || !visible)
+                            return
+                        const ar = videoVM.displayAspectRatio
+                        if (ar <= 0)
+                            return
+                        const r = videoSurface.contentRect
+                        // BBC guidelines as used by the wx renderer; percentages
+                        // are per side, so 3.5% leaves a 93% wide box.
+                        const wide = ar > 1.75
+                        const outerH = wide ? 0.035 : 0.033
+                        const outerV = wide ? 0.035 : 0.035
+                        const innerH = wide ? 0.10 : 0.067
+                        const innerV = wide ? 0.05 : 0.05
+                        const drawMask = function(hp, vp) {
+                            const dx = r.width * hp
+                            const dy = r.height * vp
+                            ctx.fillStyle = "rgba(30,70,200,0.5)"
+                            ctx.fillRect(r.left, r.top, r.width, dy)
+                            ctx.fillRect(r.left, r.bottom - dy, r.width, dy)
+                            ctx.fillRect(r.left, r.top + dy, dx, r.height - 2 * dy)
+                            ctx.fillRect(r.right - dx, r.top + dy, dx, r.height - 2 * dy)
+                            ctx.strokeStyle = "rgba(0,0,0,0.9)"
+                            ctx.lineWidth = 1
+                            ctx.strokeRect(r.left + dx + 0.5, r.top + dy + 0.5,
+                                           r.width - 2 * dx - 1, r.height - 2 * dy - 1)
+                        }
+                        drawMask(outerH, outerV)
+                        drawMask(innerH, innerV)
+                    }
+                }
 
                 VisualOverlay {
                     objectName: "visualOverlay"
@@ -232,6 +276,37 @@ Item {
                         when: !seekSlider.pressed
                     }
                     onMoved: videoVM.seekFrame(value)
+
+                    // Keyframe ticks (Video/Slider/Show Keyframes), mapped from
+                    // the 0-based effective keyframe frame numbers.
+                    Canvas {
+                        id: keyframeTicks
+                        objectName: "keyframeTicks"
+                        anchors.fill: parent
+                        enabled: false
+                        visible: videoVM.showSliderKeyframes && videoVM.hasVideo
+                                 && videoVM.keyframeCount > 0
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            if (!visible)
+                                return
+                            const frames = videoVM.keyframeFrames
+                            const span = seekSlider.to - seekSlider.from
+                            if (span <= 0)
+                                return
+                            const padLeft = seekSlider.leftPadding
+                            const padRight = seekSlider.rightPadding
+                            const available = seekSlider.width - padLeft - padRight
+                            if (available <= 0)
+                                return
+                            ctx.fillStyle = themeVM.kfLine
+                            for (let i = 0; i < frames.length; ++i) {
+                                const x = padLeft + (frames[i] - seekSlider.from) / span * available
+                                ctx.fillRect(Math.round(x), seekSlider.height - 8, 1, 6)
+                            }
+                        }
+                    }
                 }
 
                 Label {
@@ -288,6 +363,19 @@ Item {
     Connections {
         target: videoVM
         function onFrameReady(frame) { videoSurface.frame = frame }
+        function onOverscanMaskChanged() { overscanOverlay.requestPaint() }
+        function onAspectRatioChanged() { overscanOverlay.requestPaint() }
+        function onKeyframeTimesChanged() { keyframeTicks.requestPaint() }
+        function onShowSliderKeyframesChanged() { keyframeTicks.requestPaint() }
+    }
+
+    Connections {
+        target: videoSurface
+        function onContentRectChanged() {
+            overscanOverlay.requestPaint()
+            keyframeTicks.requestPaint()
+        }
+        function onZoomPercentChanged() { overscanOverlay.requestPaint() }
     }
 
     Label {
