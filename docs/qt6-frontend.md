@@ -4,6 +4,19 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 21：EditBox 三边距、Time/Frame 按帧编辑、Show Original 与多选差异
+
+基线 `feature@f43f8ae49`（Stage 20 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
+
+- **原版语义核查**：`SubsEditBox::MakeMarginCtrl` 每次文本变化都把选中行写一遍 `AssDialogue::Margin` 并提交 `COMMIT_DIAG_META`（多选传 `single_line = nullptr`）；Qt 版按任务约定把范围钳到 `0..9999`（原版是 `-9999..99999`）。`CommitTimes` 的 Start 会把 End 抬到 `max(newStart, 旧 End)`，End 会把 Start 压到 `min(newEnd, 旧 Start)`。`TimeEdit` 的 Start 用 `START`、End 用 `END`，Duration 帧数固定为 `endFrame - startFrame + 1`，按帧改 Duration 时 `End = TimeAtFrame(startFrame + frames - 1, END)`；这些换算全部走 Stage 19A 的**生效时基**（`VideoViewModel::framerateSnapshot()`，外部 Timecodes 或 provider 共用）。
+- **三边距**：[`EditBoxViewModel`](../src/qt_ui/viewmodels/edit_box_vm.cpp) 新增 `marginL` / `marginR` / `marginV` 读写属性，单选与多选都经 `metadataTargets()` 批量写并各用独立 `field_key` 合并，最后一次 `Ctrl+Z` 整体撤销。QML 在时间行右侧提供零 inset 的 `L`/`R`/`V` 数字框；输入按 `0..9999` 钳制，失焦时按模型值回填。
+- **Time / Frame**：新增 `byFrame` 与 `frameModeAvailable`。`byFrame` 只在 `framerateSnapshot().IsLoaded()` 且存在视频或外部 Timecodes 时可选；关闭视频/失去时基时 `hasVideoChanged`/`timecodesChanged`/`videoInfoChanged` 会把模式自动切回 Time 并禁用 Frame。Start / End / Duration 的 getter 在帧模式下返回整数帧号，setter 把帧号经 START/END 语义换回 `agi::Time` 后走 `COMMIT_DIAG_TIME`；显示切换本身不提交、不标脏。QML 时间框在失焦时会重新规范化。
+- **Show Original**：新增 `showOriginal`（沿用原版配置键 `Subtitle/Show Original`）与只读 `originalText`。行首次变为活动行（或 New/Open 后）时按 `AssDialogue::Id` 捕获该行 `Text`，当前行编辑正文不更新它；切行、文档重载会重新捕获。QML 在主编辑左侧展开只读 `ScrollView + TextArea`（`surfaceContainerLow` 底色 + 边框 + 同一套 ASS 语法高亮），关闭时整块折叠不占空间；只读文本可选中、复制。
+- **Edit Style 与多选差异**：Style 下拉旁新增 28×28 `edit.svg` 图标按钮（Material Symbols Outlined，沿用既有 Apache-2.0 说明）。`editActiveStyle()` 先把 `StylesViewModel` 定位到活动行样式再发 `styleEditorRequested`，[`Main.qml`](../src/qt_ui/Main.qml) 打开/复用 `StylesWindow`。`styleMixed` / `actorMixed` / `effectMixed` / `layerMixed` / `margin{L,R,V}Mixed` 在 `selectionCount > 1` 且选中行值不同时为真；Actor / Effect / 边距输入框显示 `<multiple>` 占位，Style 下拉旁显示 `<multiple>` 轻标签，批量写入后立即恢复。
+- **紧凑布局**：[`EditBox.qml`](../src/qt_ui/EditBox.qml) 仍为两行工具条 + 正文。四区 1000×700 下 EditBox 实际约 160 px：边距/间距压到 8/4 px、正文最小高度 36 px，所有新增控件都有 `isEditBoxField: true` 焦点保护。Show Original 采用左右分栏而不是上下分栏，避免在 160 px 高度里再压缩正文；分栏容器用锚定的 `Item`（见坑 65）。
+- **验证**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe` 与全量 `bash .build-tools/build_ninja.sh` 均 `EXIT 0`。新增[Stage 21 集成测试](../src/qt_ui/stage21_integration_test.cpp)并注册为 `qt-stage21-editbox`（`--stage21`）：覆盖单行/多选边距、一次 Undo、越界钳制、ASS 保存重开、边距焦点隔离、VFR 生效时基下 Start/End/Duration 帧显示与修改、显示切换不标脏、关闭视频回退 Time、Show Original 捕获/切行/折叠/复制、Edit Style 打开并定位 StylesWindow、多选差异占位与批量写入。Qt 6.6.3 SDK、离屏软件渲染、隔离 `TEMP/TMP`、`QT_QPA_FONTDIR=C:/Windows/Fonts` 下 `meson test -C build --no-rebuild -j1 'qt-*'`：**15/15 通过，退出 0**。设置 `AEGISUB_STAGE21_SCREENSHOTS` 可输出 `stage21-editbox-dark.png` / `stage21-editbox-light.png`，本机已采集到 `.build-tools/stage21/`（不入库）。
+- **已知差异**：边距钳制范围按任务约定为 `0..9999`，比 wx 版窄；新的 UI 文案（`Show Original`、`Time`、`Frame`、`Edit Style`、`<multiple>` 等）还没有进 po，实际显示英文；Show Original 采用左右分栏，而原版是正文上方；撤销会换入新的 `AssDialogue` 副本（Id 变化），因此 `originalText` 会按还原后的正文重新捕获，这一点比“首次选中时的文本”更贴近撤销后的实际文档。
+
 ## Stage 20：网格/视频右键菜单、视频 Pan 与高频音视频热键
 
 基线 `feature@f0352211a`（Stage 19B 已封板）。修改只落在 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`，未提交。
@@ -311,6 +324,10 @@ Stage 20 增加 `stage20_integration_test.cpp`（`--stage20`，注册为
 `qt-stage20-interaction`），并扩展 `video_viewport_item`、`video_bridge`
 与三个 ViewModel 的公开接口。
 
+Stage 21 增加 `stage21_integration_test.cpp`（`--stage21`，注册为
+`qt-stage21-editbox`）与 `icons/edit.svg`，并扩展 `EditBoxViewModel` 的边距、
+时基/帧、原稿与多选差异接口。
+
 ## 3. 架构
 
 ```
@@ -340,6 +357,7 @@ aegisub_core ──► libaegisub（agi::Path / agi::Options / agi::Time / agi::
 - **行操作（Stage 8A）**：`SubtitleGridModel::insertBefore` / `insertAfter` / `duplicateRow` / `deleteRow` 直接改 `AssFile::Events`（`new AssDialogue` / `new AssDialogue(*src)` 深拷贝、`iterator_to` + `insert`、`erase` + `delete`），随后 `Commit(COMMIT_DIAG_ADDREM)`。`Commit` 统一重排 `Row`，网格的 `onFileCommitted` 走 `refreshPreservingActiveRow()` 修索引，最后由操作自己 `setActiveRow` 定位到新行 / 邻行。时间规则对齐 wx 版：插前 = `End` 接当前行 `Start`、最多 `Timing/Default Duration` 且不压前一行；插后 = `Start` 接当前行 `End`、不越过下一行；删最后一行时补一条空默认行（同 `edit/line/delete`）。
 - **焦点隔离快捷键**：`Delete` / `Insert` / `Ctrl+D` 用 QML `Shortcut` 实现，`enabled` 绑 `!textInputFocused()`；`EditBox.qml` 的 `TextArea`/`TextField`/`SpinBox`/`ComboBox`/`CheckBox` 带 `isEditBoxField: true` 标记，`Main.qml` 的 `textInputFocused()` 从 `activeFocusItem` **沿 parent 链**找该标记（SpinBox 聚焦时焦点在它内部的 TextInput 上），避免抢文本框自己的 Delete/插入键操作。网格行的右键上下文菜单在 `SubtitleGrid.qml`（右键先选行再 `popup`，菜单项直接作用于 `gridModel.activeRow`）。
 - **EditBox 字段与键盘流（Stage 8B）**：`EditBoxViewModel` 现在覆盖 `Comment`/`Layer`/`Style`/`Actor`/`Effect`/`Duration`，全部走 `commitEdit()`（`COMMIT_DIAG_META` / `COMMIT_DIAG_TIME`）；因为元数据字段共用 `COMMIT_DIAG_META`，合并提交额外用 `field_key` 分组，避免 1 秒内改两个字段被并成一步。`Duration` 是派生值（`End - Start`，钳到非负），改它只写 `End`，改 `Start`/`End` 会发 `durationChanged()` 让 QML 刷新派生字段。`availableStyles` 在 `modelReset` / `COMMIT_STYLES` / `restored` 时重建（空表回退 `Default`）。`Enter` = 提交并跳下一行（末行自动 `insertAfter` 建行），`Shift+Enter` = 光标处插入字面 `\N`；这两个键由 `main.cpp` 的 `BodyEnterFilter` 转发（原因见坑 20）。
+- **EditBox 边距/帧/原稿（Stage 21）**：`marginL/R/V` 与其它元数据字段一样对 `metadataTargets()` 批量写，但使用独立 `field_key` 以免与 Actor/Effect 的合并窗口混在一起；Start / End 的帧模式分别用 `agi::vfr::START` / `END`，Duration 帧数固定 `endFrame - startFrame + 1`，改帧时 `End = TimeAtFrame(startFrame + N - 1, END)`。生效时基从 `VideoViewModel::framerateSnapshot()` 读取，`hasVideoChanged` / `timecodesChanged` / `videoInfoChanged` 会重算可用性并在失去时基时把 `byFrame` 归零。`showOriginal` 走原版 `Subtitle/Show Original` 配置键；`originalText` 在活动行 Id 变化（切行、New/Open、撤销换入副本）时捕获，正文自编辑不更新。`editActiveStyle()` 通过 `StylesViewModel::setCurrentIndex` 定位后发 `styleEditorRequested` 给 `Main.qml` 开窗。
 - **QML 字段回填策略**：EditBox 的输入框**不做属性绑定**，由 `loadSelection()` 显式回填；时间三件套在 `startTimeChanged`/`endTimeChanged`/`durationChanged` 时用 `syncTimeFields()` 只更新**没有焦点**的字段，避免把正在输入的文本按规范化格式覆盖掉（会跳光标）。
 - **多选与批量（Stage 9A）**：`SubtitleGridModel` 维护 `active_row_` + `selected_rows_`（`QSet<int>`）+ `anchor_row_`，新增 `isSelected` role、`selectionCount` 属性以及 `selectSingle` / `toggleSelect` / `selectRange` / `selectAll`；QML 按点击修饰键分派（`Shift`=区间、`Ctrl`=切换、普通=单选、`Ctrl+A`=全选，EditBox 有焦点时不许劫持）。`duplicateSelectedRows()` / `deleteSelectedRows()` 先收集 `AssDialogue*` 再一次性插入或「先摘链再 delete」，**单次** `Commit(COMMIT_DIAG_ADDREM)`，所以一次 `Ctrl+Z` 整体撤销；行结构变化后 `refreshPreservingActiveRow()` 调用 `sanitizeSelection()` 把选中集合校准到合法行号并保证至少选中活动行。EditBox 的元数据字段在多选时对 `metadataTargets()`（全部选中行）批量写入，并以 `single_line = nullptr` 单次提交 `COMMIT_DIAG_META`（正文/时间仍只改活动行）；网格对这类「无 single_line 的内容提交」只发全行 `dataChanged`，不做 model reset，这样撤销合并状态与选中集合都不会被打断。
 - **查找与替换（Stage 9A）**：`SearchViewModel` 独立持有 `AssFile*` + `SubtitleGridModel*`，按 `searchField`（0=Text、1=Actor、2=Effect、3=Style）取字段；普通模式用 `QString::contains`（可选大小写），正则模式用 `QRegularExpression`（非法正则只写 `statusMessage`，不崩溃）。`findNext`/`findPrev` 从活动行环形查找，命中后 `selectSingle` 并发 `locateRow`（QML 里 `positionViewAtIndex`）。`replaceAll` 遍历全表或 `inSelectionOnly` 时的选中行，累计后**单次** `Commit`，状态行报 `Replaced N occurrence(s) in M line(s)`；`replaceCurrent` 替换活动行后自动跳下一处。搜索窗口是独立的非模态 `Window`，`Edit→Find...`（`Ctrl+F`）/`Replace...`（`Ctrl+H`）复用同一实例并聚焦对应输入框，主窗口关闭时一起关闭。
@@ -478,6 +496,10 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 62. **QML 的字符索引是 UTF-16，不能直接当 UTF-8 字节偏移用**。`Text.positionAt()` 返回 UTF-16 code unit 索引，可能落在代理对中间，也可能落在「基字符 + 组合附加符」之间；直接用 `std::string::substr` 会切断多字节字符或字素簇。Stage 19B 的 `splitSyllableAtChar()` 先用 `QTextBoundaryFinder::Grapheme` 找最近的字素簇边界，再沿原始 UTF-8 字节只走完整码点得到 byte offset，最后交给 `AssKaraoke::AddSplit`。新增的 Stage 19B 测试用中文和 `e` + U+0301 验证了切分后文本仍可无损往返。
 63. **QML delegate 的 `height: parent.height` 会形成绑定环**。Karaoke 切分条最初写的是 `Row { Item { height: parent.height ... } }`，delegate 的 `Row` 没有显式高度，父高依赖子高、子高又依赖父高，最终裁成一条细缝，文字只露出一小截；截图阶段才暴露。修复方式是给 delegate `Row` 显式 `height: syllableRow.height`（或直接给子项固定高度），不要让父子高度互相绑定。
+64. **`agi::Time` 的 `int` 转换按厘秒四舍五入**：`operator int()` 返回 `(time + 5) - (time + 5) % 10`，所以 `int(line->End) == fps.TimeAtFrame(...)` 这种比较会差 0..9 ms（Stage 21 实测 END 帧得到 8825、`int(End)` 是 8830）。时间/帧断言要比较 `GetAssFormatted()`，或把期望值也套一层 `agi::Time(ms)`；`FrameAtTime`/`TimeAtFrame` 本身的入参同样经过这个厘秒化，和原版 `TimeEdit` 一致。
+65. **两个 ScrollView 不要直接放进同一个 RowLayout**：两个 `TextArea` 的 `height: implicitHeight` 会经 ScrollView 的 implicit 尺寸反馈给 RowLayout，ColumnLayout 在初始布局时报告 `Layout polish loop detected ... Aborting after two iterations`。Stage 21 的 Show Original 分栏改成普通 `Item` + 两个锚定 `ScrollView`（左窗宽度按父宽比例），尺寸只由父 Item 决定，警告消失。定位这类问题的办法是先把可疑布局换成单 ScrollView 二分。
+66. **Duration 的帧定义是 `endFrame - startFrame + 1`，不是差值**：Start 用 `FrameAtTime(Start, START)`，End 用 `FrameAtTime(End, END)`；按帧写 Duration N 时 `End = TimeAtFrame(startFrame + N - 1, END)`。直接写 `startFrame + N` 会让每行差一帧，VFR 下更明显。
+67. **撤销会换入新的 `AssDialogue` 副本**：`UndoManager` 恢复的是整份 `AssFile` 快照，拷贝构造会给每行分配新的全局 `Id`，因此按 Id 跟踪的 `originalText` 会在撤销后重新捕获还原文本（原版 `InitialLineState` 同样按 Id 判断，行为一致）。不要把 `AssDialogue*` 跨 Undo 保存使用。
 
 ### Stage 12：视频视觉工具（M3 路线 B）
 
@@ -498,7 +520,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **Edit 菜单不显示快捷键文本**：Qt Quick Controls 的 `MenuItem` 不渲染 `Action.shortcut` 的文本（Qt Widgets 的 QMenu 才会），所以菜单里只有 `Undo` / `Redo <desc>`，看不到 `Ctrl+Z`/`Ctrl+Y` 提示；快捷键本身由 `main.cpp` 的事件过滤器实现并已验证（要提示得给两个菜单项写自定义 `contentItem`）。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
-- **EditBox 仍缺的字段/交互**：没有 `MarginL/MarginR/MarginV` 三个边距、没有时间微调按钮（±10ms/±帧）与「按帧编辑」、没有自动定位到视频时间；`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）；新增字段的 UI 文案（`Comment`/`Layer`/`Style`/`Actor`/`Effect`/`Duration`/`chars`）还没进 po，实际显示英文。
+- **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style 与多选 `<multiple>` 已在 Stage 21 补齐；仍没有原版的时间微调按钮（±10ms/±帧）与自动定位到视频时间，`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库），边距钳制为 `0..9999`（比 wx 窄），新增字段的 UI 文案还没进 po，实际显示英文。
 - **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作（含 Undo/Redo），但键盘范围选择（`Shift+↑/↓`）、拖拽框选、表头点击排序、跨行拖动都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
 - **样式管理器限制**：只编辑当前脚本的 `[V4+ Styles]`，不读写样式库/样式目录（`AssStyleStorage`）；未暴露 ScaleX/ScaleY、Spacing、Angle、Encoding；没有颜色选择器（只能填 `#RRGGBB` + Alpha）、不能多选样式；预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。

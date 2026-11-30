@@ -264,6 +264,13 @@ ApplicationWindow {
         }
     }
 
+    // The EditBox style shortcut already selected the active line's style in
+    // stylesVM; opening the manager now shows that style's form.
+    Connections {
+        target: editBoxVM
+        function onStyleEditorRequested(styleName) { mainWindow.openStyles() }
+    }
+
     function closeChildWindows() {
         resampleDialog.close()
         jumpDialog.close()

@@ -105,6 +105,7 @@ int runStage18BIntegrationTest(QGuiApplication &, QQmlApplicationEngine &, bool 
 int runStage19AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage19BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage20IntegrationTest(QQmlApplicationEngine &engine);
+int runStage21IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -129,6 +130,7 @@ int main(int argc, char *argv[]) {
     bool stage19ATest = false;
     bool stage19BTest = false;
     bool stage20Test = false;
+    bool stage21Test = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -145,6 +147,7 @@ int main(int argc, char *argv[]) {
         stage19ATest |= QByteArray(argv[i]) == "--stage19a";
         stage19BTest |= QByteArray(argv[i]) == "--stage19b";
         stage20Test |= QByteArray(argv[i]) == "--stage20";
+        stage21Test |= QByteArray(argv[i]) == "--stage21";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -256,6 +259,10 @@ int main(int argc, char *argv[]) {
     // A/V synchronised playback: the video transport starts the audio player at
     // the current video position and then follows the audio clock.
     videoVM.setAudioViewModel(&audioVM);
+    // The edit box needs the effective timebase (frame mode) and the style
+    // manager (the "Edit" button next to the Style combo).
+    editBoxVM.setVideoViewModel(&videoVM);
+    editBoxVM.setStylesViewModel(&stylesVM);
     gridModel.setVideoViewModel(&videoVM);
     ShiftTimesViewModel shiftTimesVM(&script, &gridModel, &videoVM);
     ResampleViewModel resampleVM(&script, &videoVM);
@@ -275,6 +282,9 @@ int main(int argc, char *argv[]) {
                      &audioVM, &AudioViewModel::handleDocumentReload);
     QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
                      &karaokeVM, &KaraokeViewModel::handleDocumentReload);
+    // The edit box recaptures the Show Original reference for the new document.
+    QObject::connect(&documentVM, &DocumentViewModel::documentReloaded,
+                     &editBoxVM, &EditBoxViewModel::handleDocumentReload);
 
     // Stage 11B: video keyframes drive the waveform overlay and the snapping.
     QObject::connect(&videoVM, &VideoViewModel::keyframeTimesChanged, &audioVM, [&] {
@@ -408,6 +418,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);
     if (stage19BTest) return runStage19BIntegrationTest(engine);
     if (stage19ATest) return runStage19AIntegrationTest(engine);

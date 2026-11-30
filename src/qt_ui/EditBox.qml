@@ -3,12 +3,13 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import Aegisub 1.0
 
-// Edit box for the selected line: two compact toolbars (metadata + times) and
-// the body text editor. Fields are filled by loadSelection() instead of being
-// bound, so typing never fights a binding and external changes (undo, row
-// switch) can be pushed in explicitly.
+// Edit box for the selected line: a compact metadata toolbar, a time/margin
+// toolbar and the body text editor. Fields are filled by loadSelection()
+// instead of being bound, so typing never fights a binding and external changes
+// (undo, row switch) can be pushed in explicitly.
 Rectangle {
     id: editBox
+    objectName: "editBox"
     readonly property string hotkeyContext: "Subtitle Edit Box"
     color: themeVM.surfaceContainerLow
     radius: themeVM.radiusMedium
@@ -20,11 +21,27 @@ Rectangle {
         primary: themeVM.primary
         darkMode: themeVM.darkMode
     }
-    implicitHeight: 196
+    // The Show Original reference pane gets the same tag highlighting; it is
+    // target-less while the pane is collapsed so no work happens in the
+    // background.
+    AssSyntaxHighlighter {
+        objectName: "originalSyntaxHighlighter"
+        colors: preferencesVM.syntaxColors
+        target: editBoxVM.showOriginal && preferencesVM.syntaxHighlighting
+                ? originalArea.textDocument : null
+        primary: themeVM.primary
+        darkMode: themeVM.darkMode
+    }
+    implicitHeight: 176
 
     property bool editorReady: false
     readonly property int fieldHeight: themeVM.controlHeight
     readonly property int labelSize: 11
+    readonly property int marginWidth: 46
+
+    function marginText(value, mixed) {
+        return mixed ? "" : String(value)
+    }
 
     // Rewrites the time fields from the view model. While typing, only the
     // fields the caret is NOT in are refreshed (the view model normalizes what
@@ -40,18 +57,42 @@ Rectangle {
             durationField.text = editBoxVM.duration
     }
 
+    function syncMarginFields(force) {
+        const values = [
+            [marginLField, editBoxVM.marginL, editBoxVM.marginLMixed],
+            [marginRField, editBoxVM.marginR, editBoxVM.marginRMixed],
+            [marginVField, editBoxVM.marginV, editBoxVM.marginVMixed]
+        ]
+        for (let i = 0; i < values.length; ++i) {
+            const field = values[i][0]
+            const text = marginText(values[i][1], values[i][2])
+            if ((force || !field.activeFocus) && field.text !== text)
+                field.text = text
+        }
+    }
+
+    function syncFrameRadios() {
+        timeModeRadio.checked = !editBoxVM.byFrame
+        frameModeRadio.checked = editBoxVM.byFrame
+    }
+
     function loadSelection() {
         // External change: every field is rewritten, including the focused one.
         syncTimeFields(true)
+        syncMarginFields(true)
+        syncFrameRadios()
 
         if (commentCheck.checked !== editBoxVM.comment)
             commentCheck.checked = editBoxVM.comment
         if (layerSpin.value !== editBoxVM.layer)
             layerSpin.value = editBoxVM.layer
-        if (actorField.text !== editBoxVM.actor)
-            actorField.text = editBoxVM.actor
-        if (effectField.text !== editBoxVM.effect)
-            effectField.text = editBoxVM.effect
+        if (showOriginalCheck.checked !== editBoxVM.showOriginal)
+            showOriginalCheck.checked = editBoxVM.showOriginal
+
+        if (actorField.text !== (editBoxVM.actorMixed ? "" : editBoxVM.actor))
+            actorField.text = editBoxVM.actorMixed ? "" : editBoxVM.actor
+        if (effectField.text !== (editBoxVM.effectMixed ? "" : editBoxVM.effect))
+            effectField.text = editBoxVM.effectMixed ? "" : editBoxVM.effect
 
         var styleIndex = editBoxVM.availableStyles.indexOf(editBoxVM.style)
         if (styleIndex >= 0 && styleCombo.currentIndex !== styleIndex)
@@ -61,6 +102,18 @@ Rectangle {
             textArea.text = editBoxVM.text
 
         editBoxVM.editorCursorPosition = textArea.cursorPosition
+    }
+
+    function commitMargin(margin, value) {
+        if (value.length === 0)
+            return
+        const parsed = Number(value)
+        if (!isFinite(parsed))
+            return
+        const clamped = Math.max(0, Math.min(9999, Math.round(parsed)))
+        if (margin === 0) editBoxVM.marginL = clamped
+        else if (margin === 1) editBoxVM.marginR = clamped
+        else editBoxVM.marginV = clamped
     }
 
     // Shift+Enter: insert a literal ASS hard line break ("\N" in the file).
@@ -75,8 +128,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 6
+        anchors.margins: 8
+        spacing: 4
 
         // ---- Row 1: metadata ------------------------------------------------
         RowLayout {
@@ -85,6 +138,7 @@ Rectangle {
 
             CheckBox {
                 id: commentCheck
+                objectName: "editBoxComment"
                 text: i18n.t("Comment")
                 font.pixelSize: 12
                 implicitHeight: editBox.fieldHeight
@@ -104,6 +158,7 @@ Rectangle {
 
             SpinBox {
                 id: layerSpin
+                objectName: "editBoxLayer"
                 from: 0
                 to: 9999
                 editable: true
@@ -123,6 +178,7 @@ Rectangle {
 
             ComboBox {
                 id: styleCombo
+                objectName: "editBoxStyle"
                 model: editBoxVM.availableStyles
                 implicitHeight: editBox.fieldHeight
                 implicitWidth: 118
@@ -130,6 +186,29 @@ Rectangle {
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
                 onActivated: editBoxVM.style = currentText
+            }
+
+            // Opens the styles manager on this line's style (same action as the
+            // wx "Edit" button next to the style combo).
+            CompactIconButton {
+                objectName: "editBoxEditStyleButton"
+                implicitWidth: 28
+                implicitHeight: 28
+                icon.source: "qrc:/icons/edit.svg"
+                icon.width: 16
+                icon.height: 16
+                actionDescription: i18n.t("Edit Style")
+                enabled: gridModel.activeRow >= 0
+                property bool isEditBoxField: true
+                onClicked: editBoxVM.editActiveStyle()
+            }
+
+            Label {
+                objectName: "editBoxStyleMixed"
+                visible: editBoxVM.styleMixed
+                text: "<multiple>"
+                font.pixelSize: editBox.labelSize
+                color: themeVM.onSurfaceVariant
             }
 
             Label {
@@ -140,7 +219,9 @@ Rectangle {
 
             TextField {
                 id: actorField
-                Layout.preferredWidth: 110
+                objectName: "editBoxActor"
+                Layout.preferredWidth: 92
+                Layout.minimumWidth: 64
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
@@ -150,6 +231,7 @@ Rectangle {
                 rightPadding: 8
                 font.pixelSize: 12
                 enabled: gridModel.activeRow >= 0
+                placeholderText: editBoxVM.actorMixed ? "<multiple>" : ""
                 property bool isEditBoxField: true
                 onTextEdited: editBoxVM.actor = text
             }
@@ -162,8 +244,9 @@ Rectangle {
 
             TextField {
                 id: effectField
+                objectName: "editBoxEffect"
                 Layout.fillWidth: true
-                Layout.minimumWidth: 80
+                Layout.minimumWidth: 70
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
@@ -173,6 +256,7 @@ Rectangle {
                 rightPadding: 8
                 font.pixelSize: 12
                 enabled: gridModel.activeRow >= 0
+                placeholderText: editBoxVM.effectMixed ? "<multiple>" : ""
                 property bool isEditBoxField: true
                 onTextEdited: editBoxVM.effect = text
             }
@@ -192,10 +276,10 @@ Rectangle {
             }
         }
 
-        // ---- Row 2: times ---------------------------------------------------
+        // ---- Row 2: times, frame mode, margins and Show Original ------------
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 6
 
             Label {
                 text: i18n.t("Start")
@@ -205,7 +289,8 @@ Rectangle {
 
             TextField {
                 id: startField
-                Layout.preferredWidth: 118
+                objectName: "editBoxStartField"
+                Layout.preferredWidth: 104
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
@@ -218,6 +303,7 @@ Rectangle {
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
                 onTextEdited: editBoxVM.startTime = text
+                onEditingFinished: loadSelection()
             }
 
             Label {
@@ -228,7 +314,8 @@ Rectangle {
 
             TextField {
                 id: endField
-                Layout.preferredWidth: 118
+                objectName: "editBoxEndField"
+                Layout.preferredWidth: 104
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
@@ -241,6 +328,7 @@ Rectangle {
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
                 onTextEdited: editBoxVM.endTime = text
+                onEditingFinished: loadSelection()
             }
 
             Label {
@@ -251,7 +339,8 @@ Rectangle {
 
             TextField {
                 id: durationField
-                Layout.preferredWidth: 118
+                objectName: "editBoxDurationField"
+                Layout.preferredWidth: 104
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
@@ -264,6 +353,147 @@ Rectangle {
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
                 onTextEdited: editBoxVM.duration = text
+                onEditingFinished: loadSelection()
+            }
+
+            // Compact Time / Frame radios. Frame is only selectable while the
+            // effective timebase (video provider or external timecodes) exists.
+            RadioButton {
+                id: timeModeRadio
+                objectName: "editBoxTimeMode"
+                text: i18n.t("Time")
+                font.pixelSize: 11
+                spacing: 4
+                leftPadding: 0
+                rightPadding: 4
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: editBox.fieldHeight
+                enabled: gridModel.activeRow >= 0
+                property bool isEditBoxField: true
+                onToggled: if (checked && editBoxVM.byFrame) editBoxVM.byFrame = false
+            }
+
+            RadioButton {
+                id: frameModeRadio
+                objectName: "editBoxFrameMode"
+                text: i18n.t("Frame")
+                font.pixelSize: 11
+                spacing: 4
+                leftPadding: 0
+                rightPadding: 4
+                topPadding: 0
+                bottomPadding: 0
+                implicitHeight: editBox.fieldHeight
+                enabled: gridModel.activeRow >= 0 && editBoxVM.frameModeAvailable
+                property bool isEditBoxField: true
+                onToggled: if (checked && !editBoxVM.byFrame) editBoxVM.byFrame = true
+            }
+
+            RowLayout {
+                spacing: 2
+                Label {
+                    text: "L"
+                    font.pixelSize: editBox.labelSize
+                    color: themeVM.onSurfaceVariant
+                }
+                TextField {
+                    id: marginLField
+                    objectName: "editBoxMarginL"
+                    Layout.preferredWidth: editBox.marginWidth
+                    Layout.minimumWidth: editBox.marginWidth
+                    implicitHeight: editBox.fieldHeight
+                    topInset: 0
+                    bottomInset: 0
+                    leftInset: 0
+                    rightInset: 0
+                    leftPadding: 2
+                    rightPadding: 2
+                    horizontalAlignment: TextInput.AlignHCenter
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+                    enabled: gridModel.activeRow >= 0
+                    placeholderText: editBoxVM.marginLMixed ? "<multiple>" : ""
+                    property bool isEditBoxField: true
+                    onTextEdited: editBox.commitMargin(0, text)
+                    onEditingFinished: loadSelection()
+                }
+            }
+
+            RowLayout {
+                spacing: 2
+                Label {
+                    text: "R"
+                    font.pixelSize: editBox.labelSize
+                    color: themeVM.onSurfaceVariant
+                }
+                TextField {
+                    id: marginRField
+                    objectName: "editBoxMarginR"
+                    Layout.preferredWidth: editBox.marginWidth
+                    Layout.minimumWidth: editBox.marginWidth
+                    implicitHeight: editBox.fieldHeight
+                    topInset: 0
+                    bottomInset: 0
+                    leftInset: 0
+                    rightInset: 0
+                    leftPadding: 2
+                    rightPadding: 2
+                    horizontalAlignment: TextInput.AlignHCenter
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+                    enabled: gridModel.activeRow >= 0
+                    placeholderText: editBoxVM.marginRMixed ? "<multiple>" : ""
+                    property bool isEditBoxField: true
+                    onTextEdited: editBox.commitMargin(1, text)
+                    onEditingFinished: loadSelection()
+                }
+            }
+
+            RowLayout {
+                spacing: 2
+                Label {
+                    text: "V"
+                    font.pixelSize: editBox.labelSize
+                    color: themeVM.onSurfaceVariant
+                }
+                TextField {
+                    id: marginVField
+                    objectName: "editBoxMarginV"
+                    Layout.preferredWidth: editBox.marginWidth
+                    Layout.minimumWidth: editBox.marginWidth
+                    implicitHeight: editBox.fieldHeight
+                    topInset: 0
+                    bottomInset: 0
+                    leftInset: 0
+                    rightInset: 0
+                    leftPadding: 2
+                    rightPadding: 2
+                    horizontalAlignment: TextInput.AlignHCenter
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+                    enabled: gridModel.activeRow >= 0
+                    placeholderText: editBoxVM.marginVMixed ? "<multiple>" : ""
+                    property bool isEditBoxField: true
+                    onTextEdited: editBox.commitMargin(2, text)
+                    onEditingFinished: loadSelection()
+                }
+            }
+
+            CheckBox {
+                id: showOriginalCheck
+                objectName: "editBoxShowOriginal"
+                text: i18n.t("Show Original")
+                font.pixelSize: 12
+                implicitHeight: editBox.fieldHeight
+                topPadding: 0
+                bottomPadding: 0
+                leftPadding: 0
+                rightPadding: 4
+                enabled: gridModel.activeRow >= 0
+                property bool isEditBoxField: true
+                onToggled: if (editBoxVM.showOriginal !== checked)
+                               editBoxVM.showOriginal = checked
             }
 
             Item { Layout.fillWidth: true }
@@ -271,48 +501,107 @@ Rectangle {
 
         // ---- Body: the panel lives on the ScrollView so the TextArea can keep
         // its own (zero-inset) geometry: text then always stays inside the
-        // background. ----------------------------------------------
-        ScrollView {
-            id: textScroll
+        // background. With Show Original enabled the reference pane sits next
+        // to the editor so the compact height does not change. ----------------
+        // The body is a plain Item with anchored ScrollViews: a RowLayout here
+        // made the ColumnLayout's implicit-size pass oscillate (Qt logs a
+        // "Layout polish loop" warning) because both panes' ScrollView sizes
+        // derive from their TextArea content.
+        Item {
+            id: bodyArea
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 56
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            background: Rectangle {
-                color: themeVM.surfaceContainerHighest
-                radius: themeVM.radiusSmall
+            Layout.minimumHeight: 36
+
+            ScrollView {
+                id: originalScroll
+                objectName: "editBoxOriginalPane"
+                visible: editBoxVM.showOriginal
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: visible ? Math.min(380, Math.round(parent.width * 0.45)) : 0
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                background: Rectangle {
+                    color: themeVM.surfaceContainerLow
+                    radius: themeVM.radiusSmall
+                    border.width: 1
+                    border.color: themeVM.outlineVariant
+                }
+
+                TextArea {
+                    id: originalArea
+                    objectName: "editBoxOriginalText"
+                    width: originalScroll.availableWidth
+                    height: implicitHeight
+                    readOnly: true
+                    selectByMouse: true
+                    topInset: 0
+                    bottomInset: 0
+                    leftInset: 0
+                    rightInset: 0
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 6
+                    font.family: preferencesVM.editFontFace || Qt.application.font.family
+                    font.pointSize: preferencesVM.editFontSize
+                    textFormat: TextEdit.PlainText
+                    color: preferencesVM.syntaxHighlighting
+                           ? (preferencesVM.syntaxColors["Normal"] || themeVM.onSurface)
+                           : themeVM.onSurfaceVariant
+                    wrapMode: TextArea.Wrap
+                    text: editBoxVM.originalText
+                    Accessible.name: i18n.t("Show Original")
+                    background: null
+                }
             }
 
-            TextArea {
-                id: textArea
-                // Read by main.cpp's key filter: the TextArea swallows Enter
-                // itself, so Enter/Shift+Enter are forwarded from C++.
-                objectName: "editBoxTextArea"
-                width: textScroll.availableWidth
-                height: implicitHeight
-                topInset: 0
-                bottomInset: 0
-                leftInset: 0
-                rightInset: 0
-                leftPadding: 10
-                rightPadding: 10
-                topPadding: 8
-                bottomPadding: 8
-                font.family: preferencesVM.editFontFace || Qt.application.font.family
-                font.pointSize: preferencesVM.editFontSize
-                textFormat: TextEdit.PlainText
-                color: preferencesVM.syntaxHighlighting
-                       ? (preferencesVM.syntaxColors["Normal"] || themeVM.onSurface)
-                       : themeVM.onSurface
-                wrapMode: TextArea.Wrap
-                enabled: gridModel.activeRow >= 0
-                // Lets Main.qml keep Delete/Insert/Ctrl+D away from text editing.
-                property bool isEditBoxField: true
-                placeholderText: i18n.t("No line selected")
-                onTextChanged: if (editBox.editorReady && editBoxVM.text !== text) editBoxVM.text = text
-                onCursorPositionChanged: editBoxVM.editorCursorPosition = cursorPosition
-                background: null
+            ScrollView {
+                id: textScroll
+                anchors.left: originalScroll.visible ? originalScroll.right : parent.left
+                anchors.leftMargin: originalScroll.visible ? 6 : 0
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                background: Rectangle {
+                    color: themeVM.surfaceContainerHighest
+                    radius: themeVM.radiusSmall
+                }
+
+                TextArea {
+                    id: textArea
+                    // Read by main.cpp's key filter: the TextArea swallows Enter
+                    // itself, so Enter/Shift+Enter are forwarded from C++.
+                    objectName: "editBoxTextArea"
+                    width: textScroll.availableWidth
+                    height: implicitHeight
+                    topInset: 0
+                    bottomInset: 0
+                    leftInset: 0
+                    rightInset: 0
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 6
+                    bottomPadding: 6
+                    font.family: preferencesVM.editFontFace || Qt.application.font.family
+                    font.pointSize: preferencesVM.editFontSize
+                    textFormat: TextEdit.PlainText
+                    color: preferencesVM.syntaxHighlighting
+                           ? (preferencesVM.syntaxColors["Normal"] || themeVM.onSurface)
+                           : themeVM.onSurface
+                    wrapMode: TextArea.Wrap
+                    enabled: gridModel.activeRow >= 0
+                    // Lets Main.qml keep Delete/Insert/Ctrl+D away from text editing.
+                    property bool isEditBoxField: true
+                    placeholderText: i18n.t("No line selected")
+                    onTextChanged: if (editBox.editorReady && editBoxVM.text !== text) editBoxVM.text = text
+                    onCursorPositionChanged: editBoxVM.editorCursorPosition = cursorPosition
+                    background: null
+                }
             }
         }
         Label {
@@ -351,6 +640,12 @@ Rectangle {
         function onStartTimeChanged() { syncTimeFields() }
         function onEndTimeChanged() { syncTimeFields() }
         function onDurationChanged() { syncTimeFields() }
+        function onMarginLChanged() { syncMarginFields() }
+        function onMarginRChanged() { syncMarginFields() }
+        function onMarginVChanged() { syncMarginFields() }
+        function onByFrameChanged() { syncFrameRadios(); syncTimeFields(true) }
+        function onFrameModeAvailableChanged() { syncFrameRadios() }
+        function onShowOriginalChanged() { showOriginalCheck.checked = editBoxVM.showOriginal }
         function onAvailableStylesChanged() { loadSelection() }
         function onLineBreakRequested() { insertLineBreak() }
         function onColorTagInserted(text, cursorPosition) {

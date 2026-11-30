@@ -219,6 +219,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage19a_integration_test.cpp',
         'stage19b_integration_test.cpp',
         'stage20_integration_test.cpp',
+        'stage21_integration_test.cpp',
     ), qt6_resources,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -287,6 +288,12 @@ test('qt-stage19b-karaoke', stage15_integration_test,
 
 test('qt-stage20-interaction', stage15_integration_test,
     args: ['--stage20'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 240,
+)
+
+test('qt-stage21-editbox', stage15_integration_test,
+    args: ['--stage21'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 240,
 )

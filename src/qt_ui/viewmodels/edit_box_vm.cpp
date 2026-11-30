@@ -7,13 +7,16 @@
 #include "edit_box_vm.h"
 
 #include "../commit_bridge.h"
+#include "styles_vm.h"
 #include "subtitle_grid_model.h"
 #include "undo_manager.h"
+#include "video_vm.h"
 
 #include "../../ass_dialogue.h"
 #include "../../ass_style.h"
 
 #include <libaegisub/ass/time.h>
+#include <libaegisub/vfr.h>
 
 #include <algorithm>
 #include <cctype>
@@ -162,7 +165,31 @@ enum Field : int {
     kFieldStyle,
     kFieldActor,
     kFieldEffect,
+    kFieldMarginL,
+    kFieldMarginR,
+    kFieldMarginV,
 };
+
+/// Parse an integer frame number. The wx TimeEdit only accepts digits, so an
+/// empty or malformed value falls back to frame 0 like its ToLong() failure.
+int parseFrameNumber(QString const &value) {
+    bool ok = false;
+    const int frame = value.trimmed().toInt(&ok);
+    return ok ? std::max(0, frame) : 0;
+}
+
+/// True when the field getter returns different values for the selected rows.
+template <typename Getter>
+bool mixedField(QList<AssDialogue *> const &targets, Getter getter) {
+    if (targets.size() < 2)
+        return false;
+    const auto first = getter(targets.first());
+    for (int i = 1; i < targets.size(); ++i) {
+        if (getter(targets.at(i)) != first)
+            return true;
+    }
+    return false;
+}
 
 } // namespace
 
@@ -198,7 +225,20 @@ EditBoxViewModel::EditBoxViewModel(SubtitleGridModel *model, AssFile *file,
     if (undo_manager_)
         connect(undo_manager_, &UndoManager::restored, this, &EditBoxViewModel::onRestored);
 
+    // A Ctrl+Click changes the batch targets without moving the active line;
+    // mixed-value placeholders must follow the selection.
+    if (model_) {
+        connect(model_, &SubtitleGridModel::selectionCountChanged, this, [this] {
+            emit mixChanged();
+            emit externalReload();
+        });
+    }
+
+    if (config::opt)
+        show_original_ = OPT_GET("Subtitle/Show Original")->GetBool();
+
     refreshAvailableStyles();
+    captureOriginalText(true);
 }
 
 AssDialogue *EditBoxViewModel::active() const {
@@ -206,6 +246,7 @@ AssDialogue *EditBoxViewModel::active() const {
 }
 
 void EditBoxViewModel::reload() {
+    captureOriginalText(false);
     // Every property is derived from the active dialogue, so re-emit them all
     // and let QML reload the edit box.
     emit textChanged();
@@ -217,6 +258,10 @@ void EditBoxViewModel::reload() {
     emit styleChanged();
     emit actorChanged();
     emit effectChanged();
+    emit marginLChanged();
+    emit marginRChanged();
+    emit marginVChanged();
+    emit mixChanged();
 }
 
 void EditBoxViewModel::resetCoalescing() {
@@ -443,46 +488,135 @@ void EditBoxViewModel::insertColorTag(int kind) {
 // Times
 // ---------------------------------------------------------------------------
 
+int EditBoxViewModel::frameForTime(int ms, bool end) const {
+    if (!video_vm_)
+        return 0;
+    return video_vm_->framerateSnapshot().FrameAtTime(
+        ms, end ? agi::vfr::END : agi::vfr::START);
+}
+
+int EditBoxViewModel::timeForFrame(int frame, bool end) const {
+    if (!video_vm_)
+        return 0;
+    return video_vm_->framerateSnapshot().TimeAtFrame(
+        frame, end ? agi::vfr::END : agi::vfr::START);
+}
+
+void EditBoxViewModel::emitTimeFieldsChanged() {
+    emit startTimeChanged();
+    emit endTimeChanged();
+    emit durationChanged();
+}
+
+bool EditBoxViewModel::frameModeAvailable() const {
+    if (!video_vm_ || !video_vm_->framerateSnapshot().IsLoaded())
+        return false;
+    // A provider timebase (any open video, including Dummy) or external
+    // timecodes are both usable; without either the frame radio stays disabled.
+    return video_vm_->hasVideo() || video_vm_->hasExternalTimecodes();
+}
+
+void EditBoxViewModel::refreshFrameModeAvailability() {
+    const bool available = frameModeAvailable();
+    if (available != frame_mode_available_) {
+        frame_mode_available_ = available;
+        emit frameModeAvailableChanged();
+    }
+    if (!available && by_frame_)
+        setByFrame(false);
+    else if (by_frame_)
+        emitTimeFieldsChanged();
+}
+
+void EditBoxViewModel::setVideoViewModel(VideoViewModel *video) {
+    video_vm_ = video;
+    if (video_vm_) {
+        connect(video_vm_, &VideoViewModel::hasVideoChanged,
+                this, &EditBoxViewModel::refreshFrameModeAvailability);
+        connect(video_vm_, &VideoViewModel::timecodesChanged,
+                this, &EditBoxViewModel::refreshFrameModeAvailability);
+        connect(video_vm_, &VideoViewModel::videoInfoChanged,
+                this, &EditBoxViewModel::refreshFrameModeAvailability);
+    }
+    refreshFrameModeAvailability();
+}
+
+void EditBoxViewModel::setByFrame(bool value) {
+    if (value && !frame_mode_available_)
+        value = false;
+    if (value == by_frame_)
+        return;
+    // Display-only switch: no AssFile change, no commit, no dirty flag.
+    by_frame_ = value;
+    emit byFrameChanged();
+    emitTimeFieldsChanged();
+}
+
 QString EditBoxViewModel::startTime() const {
     const AssDialogue *line = active();
-    return line ? QString::fromStdString(line->Start.GetAssFormatted()) : QString();
+    if (!line)
+        return {};
+    if (by_frame_)
+        return QString::number(frameForTime(int(line->Start), false));
+    return QString::fromStdString(line->Start.GetAssFormatted());
 }
 
 void EditBoxViewModel::setStartTime(const QString &value) {
     AssDialogue *line = active();
     if (!line)
         return;
-    const agi::Time parsed(toStdString(value));
-    if (int(line->Start) == int(parsed))
+    const int old_start = int(line->Start);
+    const int old_end = int(line->End);
+    const int new_start = by_frame_ ? timeForFrame(parseFrameNumber(value), false)
+                                    : int(agi::Time(toStdString(value)));
+    // Matches SubsEditBox::CommitTimes(TIME_START): a start pushed past the
+    // end also moves the end so the line can never become inverted.
+    const int new_end = std::max(new_start, old_end);
+    if (old_start == new_start && old_end == new_end)
         return;
-    line->Start = parsed;
+    line->Start = agi::Time(new_start);
+    line->End = agi::Time(new_end);
     commitEdit(QStringLiteral("Edit start time"), AssFile::COMMIT_DIAG_TIME, line, kFieldStart);
-    emit startTimeChanged();
-    emit durationChanged();
+    emitTimeFieldsChanged();
 }
 
 QString EditBoxViewModel::endTime() const {
     const AssDialogue *line = active();
-    return line ? QString::fromStdString(line->End.GetAssFormatted()) : QString();
+    if (!line)
+        return {};
+    if (by_frame_)
+        return QString::number(frameForTime(int(line->End), true));
+    return QString::fromStdString(line->End.GetAssFormatted());
 }
 
 void EditBoxViewModel::setEndTime(const QString &value) {
     AssDialogue *line = active();
     if (!line)
         return;
-    const agi::Time parsed(toStdString(value));
-    if (int(line->End) == int(parsed))
+    const int old_start = int(line->Start);
+    const int old_end = int(line->End);
+    const int new_end = by_frame_ ? timeForFrame(parseFrameNumber(value), true)
+                                  : int(agi::Time(toStdString(value)));
+    // SubsEditBox::CommitTimes(TIME_END) drags the start back when the new end
+    // would be before it.
+    const int new_start = std::min(new_end, old_start);
+    if (old_start == new_start && old_end == new_end)
         return;
-    line->End = parsed;
+    line->End = agi::Time(new_end);
+    line->Start = agi::Time(new_start);
     commitEdit(QStringLiteral("Edit end time"), AssFile::COMMIT_DIAG_TIME, line, kFieldEnd);
-    emit endTimeChanged();
-    emit durationChanged();
+    emitTimeFieldsChanged();
 }
 
 QString EditBoxViewModel::duration() const {
     const AssDialogue *line = active();
     if (!line)
         return {};
+    if (by_frame_) {
+        // SubsEditBox::SetDurationField(): endFrame - startFrame + 1.
+        return QString::number(frameForTime(int(line->End), true)
+                               - frameForTime(int(line->Start), false) + 1);
+    }
     const int ms = std::max(0, int(line->End) - int(line->Start));
     return QString::fromStdString(agi::Time(ms).GetAssFormatted());
 }
@@ -492,15 +626,25 @@ void EditBoxViewModel::setDuration(const QString &value) {
     if (!line)
         return;
 
-    const agi::Time parsed(toStdString(value));
-    const int ms = std::max(0, int(parsed));
-    if (std::max(0, int(line->End) - int(line->Start)) == ms)
+    const int start_ms = int(line->Start);
+    int new_end = int(line->End);
+    if (by_frame_) {
+        // SubsEditBox::CommitTimes(TIME_DURATION): frame count N means the end
+        // lands on startFrame + N - 1, so duration stays end - start + 1.
+        const int frames = parseFrameNumber(value);
+        const int start_frame = frameForTime(start_ms, false);
+        new_end = timeForFrame(start_frame + frames - 1, true);
+    } else {
+        const agi::Time parsed(toStdString(value));
+        new_end = start_ms + std::max(0, int(parsed));
+    }
+
+    if (new_end == int(line->End))
         return;
 
-    line->End = agi::Time(int(line->Start) + ms);
+    line->End = agi::Time(new_end);
     commitEdit(QStringLiteral("Edit duration"), AssFile::COMMIT_DIAG_TIME, line, kFieldDuration);
-    emit endTimeChanged();
-    emit durationChanged();
+    emitTimeFieldsChanged();
 }
 
 // ---------------------------------------------------------------------------
@@ -546,6 +690,7 @@ void EditBoxViewModel::setLayer(int value) {
         return;
     commitMetadata(QStringLiteral("Edit layer"), kFieldLayer, targets);
     emit layerChanged();
+    emit mixChanged();
 }
 
 QString EditBoxViewModel::style() const {
@@ -567,6 +712,7 @@ void EditBoxViewModel::setStyle(const QString &value) {
         return;
     commitMetadata(QStringLiteral("Edit style"), kFieldStyle, targets);
     emit styleChanged();
+    emit mixChanged();
 }
 
 QString EditBoxViewModel::actor() const {
@@ -588,6 +734,7 @@ void EditBoxViewModel::setActor(const QString &value) {
         return;
     commitMetadata(QStringLiteral("Edit actor"), kFieldActor, targets);
     emit actorChanged();
+    emit mixChanged();
 }
 
 QString EditBoxViewModel::effect() const {
@@ -609,4 +756,181 @@ void EditBoxViewModel::setEffect(const QString &value) {
         return;
     commitMetadata(QStringLiteral("Edit effect"), kFieldEffect, targets);
     emit effectChanged();
+    emit mixChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Margins
+// ---------------------------------------------------------------------------
+
+namespace {
+constexpr int kMinMargin = 0;
+constexpr int kMaxMargin = 9999;
+}
+
+int EditBoxViewModel::marginL() const {
+    const AssDialogue *line = active();
+    return line ? line->Margin[0] : 0;
+}
+
+int EditBoxViewModel::marginR() const {
+    const AssDialogue *line = active();
+    return line ? line->Margin[1] : 0;
+}
+
+int EditBoxViewModel::marginV() const {
+    const AssDialogue *line = active();
+    return line ? line->Margin[2] : 0;
+}
+
+void EditBoxViewModel::applyMargin(int index, int value, int field_key,
+                                   const QString &description) {
+    if (index < 0 || index > 2)
+        return;
+    const QList<AssDialogue *> targets = metadataTargets();
+    const int clamped = std::clamp(value, kMinMargin, kMaxMargin);
+    bool changed = false;
+    for (auto *line : targets) {
+        if (line->Margin[size_t(index)] != clamped) {
+            line->Margin[size_t(index)] = clamped;
+            changed = true;
+        }
+    }
+    if (!changed) {
+        // The QML field may still show an out-of-range value that was clamped
+        // back to the current one; refresh it without touching the document.
+        switch (index) {
+        case 0: emit marginLChanged(); break;
+        case 1: emit marginRChanged(); break;
+        default: emit marginVChanged(); break;
+        }
+        return;
+    }
+    commitMetadata(description, field_key, targets);
+    switch (index) {
+    case 0: emit marginLChanged(); break;
+    case 1: emit marginRChanged(); break;
+    default: emit marginVChanged(); break;
+    }
+    emit mixChanged();
+}
+
+void EditBoxViewModel::setMarginL(int value) {
+    applyMargin(0, value, kFieldMarginL, QStringLiteral("Edit left margin"));
+}
+
+void EditBoxViewModel::setMarginR(int value) {
+    applyMargin(1, value, kFieldMarginR, QStringLiteral("Edit right margin"));
+}
+
+void EditBoxViewModel::setMarginV(int value) {
+    applyMargin(2, value, kFieldMarginV, QStringLiteral("Edit vertical margin"));
+}
+
+// ---------------------------------------------------------------------------
+// Multi-selection mixed-value indicators
+// ---------------------------------------------------------------------------
+
+bool EditBoxViewModel::styleMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Style.get();
+    });
+}
+
+bool EditBoxViewModel::actorMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Actor.get();
+    });
+}
+
+bool EditBoxViewModel::effectMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Effect.get();
+    });
+}
+
+bool EditBoxViewModel::layerMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Layer;
+    });
+}
+
+bool EditBoxViewModel::marginLMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Margin[0];
+    });
+}
+
+bool EditBoxViewModel::marginRMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Margin[1];
+    });
+}
+
+bool EditBoxViewModel::marginVMixed() const {
+    return mixedField(metadataTargets(), [](AssDialogue *line) {
+        return line->Margin[2];
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Show Original
+// ---------------------------------------------------------------------------
+
+void EditBoxViewModel::captureOriginalText(bool force) {
+    AssDialogue *line = active();
+    if (!line) {
+        original_line_id_ = -1;
+        if (!original_text_.isEmpty()) {
+            original_text_.clear();
+            emit originalTextChanged();
+        }
+        return;
+    }
+
+    // SubsEditBox uses Project's InitialLineState: the text is captured when a
+    // different line becomes active and is not touched while that line is
+    // edited. Line Ids are globally unique, so they identify the capture even
+    // after an undo swapped in fresh AssDialogue copies.
+    if (!force && line->Id == original_line_id_)
+        return;
+    original_line_id_ = line->Id;
+    const QString text = toQString(line->Text.get());
+    if (text == original_text_)
+        return;
+    original_text_ = text;
+    emit originalTextChanged();
+}
+
+void EditBoxViewModel::setShowOriginal(bool value) {
+    if (value == show_original_)
+        return;
+    show_original_ = value;
+    // The wx frontend stores this outside the Edit Box group.
+    if (config::opt)
+        OPT_SET("Subtitle/Show Original")->SetBool(value);
+    emit showOriginalChanged();
+}
+
+void EditBoxViewModel::handleDocumentReload() {
+    resetCoalescing();
+    refreshAvailableStyles();
+    captureOriginalText(true);
+    refreshFrameModeAvailability();
+}
+
+// ---------------------------------------------------------------------------
+// Edit Style
+// ---------------------------------------------------------------------------
+
+void EditBoxViewModel::editActiveStyle() {
+    AssDialogue *line = active();
+    if (!line || !styles_vm_)
+        return;
+    const QString style_name = toQString(line->Style.get());
+    const int index = styles_vm_->styleNames().indexOf(style_name);
+    if (index < 0)
+        return;
+    styles_vm_->setCurrentIndex(index);
+    emit styleEditorRequested(style_name);
 }
