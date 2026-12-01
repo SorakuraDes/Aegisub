@@ -22,6 +22,7 @@ class AssFile;
 class AudioViewModel;
 class SubtitleGridModel;
 class UndoManager;
+struct VideoFrame;
 
 namespace aegisub_qt {
 class VideoBridge;
@@ -120,6 +121,7 @@ public:
     QString currentTimeText() const;
     double fps() const;
     agi::vfr::Framerate framerateSnapshot() const;
+    bool decodeRawFrame(int frame, VideoFrame &output) const;
     int videoWidth() const;
     int videoHeight() const;
     double sourceDisplayAspectRatio() const;

@@ -319,6 +319,10 @@ QString VideoViewModel::lastError() const { return last_error_; }
 bool VideoViewModel::autoSeekToActiveLine() const { return auto_seek_; }
 double VideoViewModel::fps() const { return bridge_->FPS(); }
 agi::vfr::Framerate VideoViewModel::framerateSnapshot() const { return bridge_->FramerateSnapshot(); }
+
+bool VideoViewModel::decodeRawFrame(int frame, VideoFrame &output) const {
+    return bridge_->DecodeFrameRaw(frame, output, nullptr);
+}
 int VideoViewModel::videoWidth() const { return bridge_->Width(); }
 double VideoViewModel::sourceDisplayAspectRatio() const { return bridge_->DisplayAspectRatio(); }
 std::vector<int> VideoViewModel::sourceKeyframes() const {

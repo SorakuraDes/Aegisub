@@ -17,6 +17,7 @@ namespace agi::vfr { class Framerate; }
 #include <vector>
 
 class AssFile;
+struct VideoFrame;
 
 namespace aegisub_qt {
 
@@ -128,6 +129,8 @@ public:
     bool DecodeFrame(int frame, int time_ms, std::string *error);
     /// Decode `frame` without drawing the subtitle track (raw video pixels).
     bool DecodeFrameRaw(int frame, std::string *error);
+    /// Decode into caller-owned storage, preserving the provider's pitch and orientation.
+    bool DecodeFrameRaw(int frame, VideoFrame &output, std::string *error);
     /// Render only the subtitle layer at `time_ms` with a transparent
     /// background (BGRA8; the alpha channel carries the subtitle coverage).
     /// The same black/white solve as AsyncVideoProvider::GetSubtitles is used,

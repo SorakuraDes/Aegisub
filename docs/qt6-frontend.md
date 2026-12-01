@@ -4,6 +4,17 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 26B：Align to Video by Key Point
+
+基线为 `feature@e292dc4fb`。Timing → **Align to Video by Key Point...** 在视频已加载且存在活动行时可用。Subtitle Grid 的小键盘 Tab 也可打开同一个非模态窗口。Qt 热键扫描将 `KP_TAB` 与 `KP_Tab` 视为同一个键，热键文件保留用户原有拼写。默认热键命令覆盖 **90/91（98.9%）**，唯一缺项为 `help/contents`。
+
+- 打开窗口时停止播放，并用 `VideoBridge::DecodeFrameRaw()` 读取当前 BGRA8 原始帧。预览、十字线、鼠标拖动和 X/Y 输入统一使用从零开始的显示坐标。底朝上的帧只在访问原始缓冲时使用一次 `height - 1 - y`。
+- 搜索沿用原版的 CIELAB 转换、中心像素检查和四向边界，允许各边界偏差 5 像素。向两侧每两帧探测一次，失败或到达视频边缘时回查中间一帧。Qt 事件循环每次处理一个探测帧，取消或更换视频会停止搜索。
+- OK 和预览双击均按当前生效的时基写入触发应用时活动行的 `TimeAtFrame(left, START)` 与 `TimeAtFrame(right, END)`，产生一次 `COMMIT_DIAG_TIME`。Cancel 停止任务并保留合法的 Tolerance 设置。窗口打开时读取 `Tool/Align to Video/Tolerance` 和 `Tool/Align to Video/Maximized`，默认分别为 20 与开启。
+- 集成测试注册为 `qt-stage26b-align-video`，覆盖合成底朝上 BGRA8、FFMS2 原始帧、外部 VFR 时间码、撤销和取消、坐标与颜色控件、小键盘 Tab 分发和自定义绑定保存。设置 `AEGISUB_STAGE26B_SCREENSHOTS` 可输出 EN/简中、深/浅主题截图，并校验窗口不透明度和按钮对比度。
+- Qt 单目标和全量双轨构建均退出 0。Qt 6.6.3 离屏软件渲染环境下，设置 `QT_QPA_FONTDIR=C:/Windows/Fonts` 后执行 `meson test -C build --no-rebuild -j1 'qt-*'`，结果为 **20/20 PASS，退出 0**。Ninja 编译命令和有效头依赖覆盖 144/144 个 Qt 翻译单元，wx 头、宏和 PCH 命中均为 0。应用及四个测试可执行文件的 wx 静态库命中 0/8，Qt 应用 PE 无 wx DLL 导入。
+- 本地截图和日志位于 `.build-tools/stage26b/`。四张截图所有像素的 Alpha 均为 255。两种语言的 OK 对比度在浅色和深色主题下分别为 6.70:1 和 10.59:1，Cancel 分别为 12.52:1 和 11.43:1。
+
 ## Stage 26A：Spell Checker 与 Timing Post-Processor
 
 基线为 `feature@b04357459`。Subtitle 菜单在 Resample Resolution 下方提供 Spell Checker，Timing 菜单在 Shift Times 下方提供 Timing Post-Processor。两个工具的字幕改动均通过 Qt 提交桥进入现有撤销栈。

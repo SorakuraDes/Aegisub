@@ -461,6 +461,18 @@ bool VideoBridge::DecodeFrame(int frame, int time_ms, std::string *error) {
 }
 
 bool VideoBridge::DecodeFrameRaw(int frame, std::string *error) {
+    if (!DecodeFrameRaw(frame, impl_->frame, error)) return false;
+    try {
+        packTight(impl_->frame);
+        return true;
+    } catch (std::exception const &ex) {
+        if (error)
+            *error = ex.what();
+        return false;
+    }
+}
+
+bool VideoBridge::DecodeFrameRaw(int frame, VideoFrame &output, std::string *error) {
     if (!impl_->provider) {
         if (error)
             *error = "No video is open";
@@ -471,8 +483,7 @@ bool VideoBridge::DecodeFrameRaw(int frame, std::string *error) {
     const int target = frame < 0 ? 0 : (frame > last ? last : frame);
 
     try {
-        impl_->provider->GetFrame(target, impl_->frame);
-        packTight(impl_->frame);
+        impl_->provider->GetFrame(target, output);
         return true;
     } catch (agi::Exception const &ex) {
         if (error)

@@ -207,11 +207,11 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
     }
     // The wx catalog has no plain Timing/View msgids, and its mnemonic
     // versions use different wording. It leaves Stripped Text untranslated.
+    const auto addQtLabel = [&next](const QByteArray &id, const QString &value) {
+        if (!next.exact.contains(id))
+            next.exact.insert(id, value);
+    };
     if (code == QStringLiteral("zh_CN")) {
-        const auto addQtLabel = [&next](const QByteArray &id, const QString &value) {
-            if (!next.exact.contains(id))
-                next.exact.insert(id, value);
-        };
         addQtLabel("Timing", QStringLiteral("时间"));
         addQtLabel("View", QStringLiteral("视图"));
         addQtLabel("Stripped Text", QStringLiteral("去除标签的文本"));
@@ -236,6 +236,21 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Font collection failed", QStringLiteral("字体收集失败"));
         addQtLabel("Font files found: %1; missing: %2", QStringLiteral("找到 %1 个字体文件；缺失 %2 项"));
         addQtLabel("Zip Archives (*.zip)", QStringLiteral("ZIP 压缩文件 (*.zip)"));
+        addQtLabel("Align to Video by Key Point...", QStringLiteral("按关键点对齐到视频..."));
+        addQtLabel("Align subtitle to video by key point", QStringLiteral("按关键点将字幕对齐到视频"));
+        addQtLabel("Aligning subtitle to video...", QStringLiteral("正在将字幕对齐到视频…"));
+        addQtLabel("Could not decode the video frame.", QStringLiteral("无法解码视频帧。"));
+        addQtLabel("Selected position and color are not within tolerance!", QStringLiteral("所选位置的像素颜色超出容差。"));
+        addQtLabel("Color", QStringLiteral("颜色"));
+        addQtLabel("Tolerance", QStringLiteral("容差"));
+    } else if (code == QStringLiteral("zh_TW")) {
+        addQtLabel("Align to Video by Key Point...", QStringLiteral("依關鍵點對齊至影片..."));
+        addQtLabel("Align subtitle to video by key point", QStringLiteral("依關鍵點將字幕對齊至影片"));
+        addQtLabel("Aligning subtitle to video...", QStringLiteral("正在將字幕對齊至影片…"));
+        addQtLabel("Could not decode the video frame.", QStringLiteral("無法解碼影片影格。"));
+        addQtLabel("Selected position and color are not within tolerance!", QStringLiteral("所選位置的像素色彩超出容差。"));
+        addQtLabel("Color", QStringLiteral("色彩"));
+        addQtLabel("Tolerance", QStringLiteral("容差"));
     }
     catalog = std::move(next);
     return true;

@@ -100,8 +100,16 @@ QStringView baseKey(QStringView key) {
     return key;
 }
 
+// The wx default table spells the keypad Tab key differently from wx key
+// events. Match both spellings while keeping the user's JSON tokens intact.
+QString matchingKey(QString key) {
+    if (baseKey(key) == u"KP_TAB") key.replace(key.size() - 6, 6, QStringLiteral("KP_Tab"));
+    return key;
+}
+
 bool supportedKey(const QString &key) {
-    const auto base = baseKey(key);
+    const auto normalized = matchingKey(key);
+    const auto base = baseKey(normalized);
     if (base.size() == 1 && base[0].unicode() > 32 && base[0].unicode() < 127)
         return !base[0].isLower();
     for (const auto &entry : keyNames) {
@@ -123,7 +131,8 @@ QString displayKey(QString key) {
 }
 
 QKeyCombination qtCombination(const QString &key) {
-    auto base = baseKey(key);
+    const auto normalized = matchingKey(key);
+    auto base = baseKey(normalized);
     const auto modifiers = QStringView(key).left(key.size() - base.size());
     Qt::KeyboardModifiers mods;
     if (modifiers.contains(u"Ctrl-")) mods |= Qt::ControlModifier;
@@ -157,11 +166,11 @@ QString bindingKey(const QJsonValue &value) {
     return result + key.toString();
 }
 
-QStringList bindings(const QJsonValue &value) {
+QStringList bindings(const QJsonValue &value, bool forMatching = false) {
     QStringList result;
     for (const auto &entry : value.toArray()) {
         const auto key = bindingKey(entry);
-        if (!key.isEmpty()) result << key;
+        if (!key.isEmpty()) result << (forMatching ? matchingKey(key) : key);
     }
     return result;
 }
@@ -173,7 +182,7 @@ std::unique_ptr<agi::hotkey::Hotkey> makeScanner(const QJsonObject &map) {
         const auto commands = context.value().toObject();
         QJsonObject keys;
         for (auto command = commands.constBegin(); command != commands.constEnd(); ++command)
-            keys.insert(command.key(), QJsonArray::fromStringList(bindings(command.value())));
+            keys.insert(command.key(), QJsonArray::fromStringList(bindings(command.value(), true)));
         projection.insert(context.key(), keys);
     }
     const auto json = QJsonDocument(projection).toJson(QJsonDocument::Compact);
@@ -327,7 +336,7 @@ BindingTable normalizedBindings(const QJsonObject &map) {
     for (auto context = map.constBegin(); context != map.constEnd(); ++context) {
         const auto commands = context.value().toObject();
         for (auto command = commands.constBegin(); command != commands.constEnd(); ++command) {
-            auto keys = bindings(command.value());
+            auto keys = bindings(command.value(), true);
             if (keys.isEmpty()) continue;
             keys.sort();
             result[context.key()].insert(command.key(), std::move(keys));
@@ -410,7 +419,7 @@ struct HotkeyViewModel::State {
     const Command *bindingHandler(const QString &id, const QString &context, const QString &key) const {
         const auto order = {always ? alwaysContext : QString{}, context, defaultContext};
         for (const auto &source : order) {
-            if (source.isEmpty() || !bindings(map.value(source).toObject().value(id)).contains(key)) continue;
+            if (source.isEmpty() || !bindings(map.value(source).toObject().value(id), true).contains(matchingKey(key))) continue;
             if (auto *callback = exact(id, source)) return callback;
             break;
         }
@@ -418,7 +427,7 @@ struct HotkeyViewModel::State {
     }
 
     QString scan(const QString &context, const QString &key) const {
-        return scanner ? QString::fromStdString(scanner->Scan(context.toStdString(), key.toStdString(), always)) : QString{};
+        return scanner ? QString::fromStdString(scanner->Scan(context.toStdString(), matchingKey(key).toStdString(), always)) : QString{};
     }
 
     QString menuWinner(const QString &context, const QString &key) const {
@@ -524,7 +533,8 @@ QVariantList HotkeyViewModel::rows(const QString &context, const QString &search
         for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
             const auto keys = bindings(it.value());
             byCommand.insert(it.key(), keys);
-            QSet<QString> distinct(keys.cbegin(), keys.cend());
+            const auto matchKeys = bindings(it.value(), true);
+            QSet<QString> distinct(matchKeys.cbegin(), matchKeys.cend());
             for (const auto &key : distinct) ++uses[key];
         }
         for (auto it = state_->commands.cbegin(); it != state_->commands.cend(); ++it)
@@ -534,7 +544,7 @@ QVariantList HotkeyViewModel::rows(const QString &context, const QString &search
             bool conflict = false;
             for (const auto &key : it.value()) {
                 matches |= key.contains(search, Qt::CaseInsensitive) || displayKey(key).contains(search, Qt::CaseInsensitive);
-                conflict |= uses.value(key) > 1;
+                conflict |= uses.value(matchingKey(key)) > 1;
             }
             if (matches) result.append(QVariantMap{{QStringLiteral("context"), name},
                 {QStringLiteral("command"), it.key()}, {QStringLiteral("bindings"), it.value()},
@@ -579,11 +589,11 @@ bool HotkeyViewModel::rebind(const QString &context, const QString &command, con
             if (bindingKey(keys.at(i)) == oldKey) { oldIndex = i; break; }
         if (oldIndex < 0) return fail(tr("The original hotkey no longer exists."));
     }
-    if (oldKey == newKey) { fail({}); return true; }
+    if (matchingKey(oldKey) == matchingKey(newKey)) { fail({}); return true; }
     if (!newKey.isEmpty()) {
         if (!supportedKey(newKey)) return fail(tr("This key combination is not supported."));
         for (auto it = group.constBegin(); it != group.constEnd(); ++it) {
-            if (!bindings(it.value()).contains(newKey)) continue;
+            if (!bindings(it.value(), true).contains(matchingKey(newKey))) continue;
             if (it.key() != command) return fail(tr("%1 is already assigned to %2.").arg(displayKey(newKey), it.key()));
             return fail(tr("%1 is already assigned to this command.").arg(displayKey(newKey)));
         }
@@ -715,7 +725,7 @@ bool HotkeyViewModel::eventFilter(QObject *watched, QEvent *event) {
         if (textBlocks(info, key, id)) return false;
     } else {
         const auto boundIn = [&](const QString &name) {
-            return bindings(state_->map.value(name).toObject().value(id)).contains(combination);
+            return bindings(state_->map.value(name).toObject().value(id), true).contains(combination);
         };
         const bool medusa = state_->always && boundIn(alwaysContext);
         const bool deleteLine = id == QLatin1String("edit/line/delete") &&

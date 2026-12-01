@@ -118,7 +118,7 @@ int runStage25IntegrationTest(QQmlApplicationEngine &engine) {
             managedCommands.insert(row.value("command").toString());
     }
     CHECK(defaultCommands.size() == 91);
-    CHECK((defaultCommands - managedCommands) == (QSet<QString>{"help/contents", "time/align"}));
+    CHECK((defaultCommands - managedCommands) == (QSet<QString>{"help/contents"}));
 
     QTemporaryDir dir;
     CHECK(dir.isValid());
@@ -313,6 +313,6 @@ int runStage25IntegrationTest(QQmlApplicationEngine &engine) {
             }
         }
     }
-    qInfo() << "Stage 25 assistants and hotkeys passed (89/91 default command IDs)";
+    qInfo() << "Stage 25 assistants and hotkeys passed (90/91 default command IDs)";
     return 0;
 }

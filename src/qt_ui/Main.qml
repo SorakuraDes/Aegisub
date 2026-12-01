@@ -475,6 +475,7 @@ ApplicationWindow {
         case "tool/line/select": mainWindow.openSelectLines(); break
         case "time/shift": mainWindow.openShiftTimes(); break
         case "tool/time/postprocess": timingProcessorDialog.openDialog(); break
+        case "time/align": alignVideoDialog.openDialog(); break
         case "video/open": videoDialog.open(); break
         case "video/open/dummy": dummyVideoDialog.openDialog(); break
         case "video/details": detailsDialog.refresh(); detailsDialog.open(); break
@@ -675,6 +676,13 @@ ApplicationWindow {
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Shift Times..."); commandId: "time/shift"}
             CommandMenuItem { text: i18n.t("Timing Post-Processor..."); commandId: "tool/time/postprocess" }
+            CommandMenuItem {
+                objectName: "alignVideoMenuItem"
+                text: i18n.t("Align to Video by Key Point...")
+                commandId: "time/align"
+                hotkeyContext: "Subtitle Grid"
+                enabled: videoVM.hasVideo && gridModel.activeRow >= 0
+            }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Snap Start to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/start_video"}
             CommandMenuItem { text: i18n.t("Snap End to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/end_video"}
@@ -883,6 +891,7 @@ ApplicationWindow {
     TranslationAssistantDialog { id: translationAssistantDialog; transientParent: mainWindow }
     SpellCheckerDialog { id: spellCheckerDialog; transientParent: mainWindow }
     TimingProcessorDialog { id: timingProcessorDialog; transientParent: mainWindow }
+    AlignVideoDialog { id: alignVideoDialog; transientParent: mainWindow }
     Connections {
         target: documentVM
         function onDocumentReloaded() { if (spellCheckerDialog.visible) spellCheckerDialog.close() }

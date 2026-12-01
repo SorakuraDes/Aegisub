@@ -63,6 +63,8 @@
     command("subtitle/select/all", "Subtitle Grid", [&] { gridModel.selectAll(); });
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
     command("tool/time/postprocess", "Default", [main] { showCommandUi(main, "tool/time/postprocess"); });
+    command("time/align", "Subtitle Grid", [main] { showCommandUi(main, "time/align"); },
+            [&] { return videoVM.hasVideo() && gridModel.dialogueAt(gridModel.activeRow()); });
     command("time/snap/start_video", "Default", [&] { gridModel.snapToVideo(true); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/snap/end_video", "Default", [&] { gridModel.snapToVideo(false); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/snap/scene", "Default", [&] { videoVM.snapToScene(); }, [&] { return videoVM.hasVideo() && videoVM.keyframeCount() > 0 && gridModel.selectionCount() > 0; });
