@@ -252,6 +252,10 @@ std::vector<MediaTrackInfo> AudioBridge::ProbeAudioTracks(agi::fs::path const &p
     return tracks;
 }
 
+void AudioBridge::SaveClip(agi::fs::path const &path, int start, int end) const {
+    agi::SaveAudioClip(*impl_->provider, path, start, end);
+}
+
 bool AudioBridge::IsOpen() const { return impl_->provider != nullptr; }
 
 int AudioBridge::SampleRate() const {

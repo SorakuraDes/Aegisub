@@ -29,6 +29,7 @@ class EditBoxViewModel final : public QObject {
     Q_PROPERTY(QString startTime READ startTime WRITE setStartTime NOTIFY startTimeChanged)
     Q_PROPERTY(QString endTime READ endTime WRITE setEndTime NOTIFY endTimeChanged)
     Q_PROPERTY(QString duration READ duration WRITE setDuration NOTIFY durationChanged)
+    Q_PROPERTY(bool spellTemplateLine READ spellTemplateLine NOTIFY spellTemplateLineChanged)
     Q_PROPERTY(bool comment READ comment WRITE setComment NOTIFY commentChanged)
     Q_PROPERTY(int layer READ layer WRITE setLayer NOTIFY layerChanged)
     Q_PROPERTY(QString style READ style WRITE setStyle NOTIFY styleChanged)
@@ -83,6 +84,10 @@ public:
     void setDuration(const QString &value);
 
     bool comment() const;
+    bool spellTemplateLine() const;
+    Q_INVOKABLE bool replaceSpelling(int start, int length, const QString &word,
+                                     const QString &replacement);
+    Q_INVOKABLE void splitAtCursor(int position, int timing);
     void setComment(bool value);
 
     int layer() const;
@@ -156,6 +161,7 @@ signals:
     void endTimeChanged();
     void durationChanged();
     void commentChanged();
+    void spellTemplateLineChanged();
     void layerChanged();
     void styleChanged();
     void actorChanged();

@@ -27,6 +27,7 @@
 #include "viewmodels/log_vm.h"
 #include "viewmodels/theme_vm.h"
 #include "ass_syntax_highlighter.h"
+#include "spell_service.h"
 #include "viewmodels/properties_vm.h"
 #include "viewmodels/resample_vm.h"
 #include "viewmodels/search_vm.h"
@@ -118,6 +119,7 @@ int runStage23IntegrationTest(QQmlApplicationEngine &engine);
 int runStage25IntegrationTest(QQmlApplicationEngine &engine);
 int runStage26AIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage26BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
+int runStage27AIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -148,6 +150,7 @@ int main(int argc, char *argv[]) {
     bool stage25Test = false;
     bool stage26ATest = false;
     bool stage26ARestart = false;
+    bool stage27ATest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -172,6 +175,7 @@ int main(int argc, char *argv[]) {
         stage25Test |= QByteArray(argv[i]) == "--stage25";
         stage26ATest |= QByteArray(argv[i]) == "--stage26a";
         stage26ARestart |= QByteArray(argv[i]) == "--stage26a-restart";
+        stage27ATest |= QByteArray(argv[i]) == "--stage27a";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -244,7 +248,8 @@ int main(int argc, char *argv[]) {
     VideoViewModel videoVM(&script, &gridModel, &undoManager);
     StylingAssistantViewModel stylingAssistantVM(script, gridModel, videoVM, undoManager);
     TranslationAssistantViewModel translationAssistantVM(script, gridModel, videoVM, undoManager);
-    SpellCheckerViewModel spellCheckerVM(script, gridModel, editBoxVM);
+    SpellService spellService;
+    SpellCheckerViewModel spellCheckerVM(script, gridModel, editBoxVM, spellService);
     TimingProcessorViewModel timingProcessorVM(script, gridModel, videoVM);
     AlignVideoViewModel alignVideoVM(script, gridModel, videoVM);
     propertiesVM.setVideoViewModel(&videoVM);
@@ -348,6 +353,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("hotkeyVM", &hotkeyVM);
     engine.rootContext()->setContextProperty("stylingAssistantVM", &stylingAssistantVM);
     engine.rootContext()->setContextProperty("translationAssistantVM", &translationAssistantVM);
+    engine.rootContext()->setContextProperty("spellingVM", &spellService);
     engine.rootContext()->setContextProperty("spellCheckerVM", &spellCheckerVM);
     engine.rootContext()->setContextProperty("timingProcessorVM", &timingProcessorVM);
     engine.rootContext()->setContextProperty("alignVideoVM", &alignVideoVM);
@@ -468,6 +474,7 @@ int main(int argc, char *argv[]) {
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);
     if (stage26BTest || stage26BRestart) return runStage26BIntegrationTest(engine, stage26BRestart);
+    if (stage27ATest) return runStage27AIntegrationTest(engine);
     if (stage22Test) return runStage22IntegrationTest(engine);
     if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);

@@ -49,6 +49,7 @@ public:
     bool OpenDummy(int duration_seconds = 10, std::string *error = nullptr);
     void Close();
     bool IsOpen() const;
+    void SaveClip(agi::fs::path const &path, int start, int end) const;
 
     int SampleRate() const;
     int Channels() const;

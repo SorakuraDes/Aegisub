@@ -92,6 +92,7 @@ public:
     Q_INVOKABLE int visibleRowForDocRow(int docRow) const;
     Q_INVOKABLE int docRowForVisibleRow(int visibleRow) const;
     Q_INVOKABLE void selectRangeVisible(int visibleRow);
+    Q_INVOKABLE void extendSelectionByVisibleRow(int direction);
     Q_INVOKABLE void ensureRowVisible(int docRow);
     void restoreActiveRow(int docRow);
 
@@ -140,6 +141,8 @@ public:
     /// True splits before the current frame; false splits after it.
     Q_INVOKABLE void splitAtVideoFrame(bool keepBefore);
     Q_INVOKABLE void joinSelectedRows(bool concatenate);
+    void joinSelectedRowsAsKaraoke();
+    void recombineSelectedRows();
     Q_INVOKABLE void snapToVideo(bool start);
     /// Snap every selected line to [startMs, endMs] (Timing -> Snap to Scene).
     /// One COMMIT_DIAG_TIME, so a single undo restores all of them.

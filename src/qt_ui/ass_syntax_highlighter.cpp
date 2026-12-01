@@ -16,6 +16,22 @@ void AssSyntaxHighlighter::setTarget(QQuickTextDocument *target) {
     emit targetChanged();
 }
 
+void AssSyntaxHighlighter::setSpellService(SpellService *service) {
+    if (spell_service_ == service) return;
+    if (spell_service_)
+        disconnect(spell_service_, nullptr, this, nullptr);
+    spell_service_ = service;
+    if (service)
+        connect(service, &SpellService::dictionaryChanged, this, &AssSyntaxHighlighter::refreshFormats);
+    refreshFormats();
+}
+
+void AssSyntaxHighlighter::setTemplateLine(bool value) {
+    if (template_line_ == value) return;
+    template_line_ = value;
+    refreshFormats();
+}
+
 void AssSyntaxHighlighter::setPrimary(const QColor &color) {
     if (!color.isValid() || color == primary_) return;
     primary_ = color;
@@ -65,8 +81,16 @@ void AssSyntaxHighlighter::highlightBlock(const QString &text) {
     const auto bytes = text.toStdString(); // UTF-8; Qt layout offsets are UTF-16.
     size_t byte = 0;
     int end = 0, open = -1;
-    for (const auto &token : agi::ass::TokenizeDialogueBody(bytes)) {
+    const bool spell = spell_service_ && spell_service_->enabled();
+    auto tokens = agi::ass::TokenizeDialogueBody(bytes, template_line_);
+    if (spell)
+        agi::ass::SplitWords(bytes, tokens);
+    QTextCharFormat misspelled;
+    misspelled.setUnderlineStyle(QTextCharFormat::DotLine);
+    misspelled.setUnderlineColor(dark_ ? QColor(0xff, 0xb4, 0xab) : QColor(0xb3, 0x26, 0x1e));
+    for (const auto &token : tokens) {
         const int start = end;
+        const size_t tokenStart = byte;
         const size_t next = byte + token.length;
         for (; byte < next; ++byte) {
             const unsigned char c = static_cast<unsigned char>(bytes[byte]);
@@ -84,6 +108,10 @@ void AssSyntaxHighlighter::highlightBlock(const QString &text) {
             break;
         case dt::ERROR:
             setFormat(start, length, error);
+            break;
+        case dt::WORD:
+            if (spell && !spell_service_->check(bytes.substr(tokenStart, token.length)))
+                setFormat(start, length, misspelled);
             break;
         case dt::TEXT:
             // The renderer treats stray closing braces as text. Flag only the brace.

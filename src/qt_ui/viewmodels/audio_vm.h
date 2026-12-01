@@ -106,6 +106,7 @@ public:
     int nearestKeyframeMs(int targetMs, int toleranceMs) const;
 
     Q_INVOKABLE bool openAudio(const QUrl &url);
+    Q_INVOKABLE bool saveSelectionClip(const QUrl &url);
     Q_INVOKABLE bool openLocalPath(const QString &path);
     /// Follow a newly opened video without replacing explicitly opened audio.
     /// An empty path clears stale automatic audio without trying to load any.

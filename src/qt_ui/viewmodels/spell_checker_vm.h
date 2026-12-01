@@ -8,7 +8,7 @@
 #include <set>
 #include <string>
 
-namespace agi { class SpellChecker; }
+class SpellService;
 class AssFile;
 class EditBoxViewModel;
 class SubtitleGridModel;
@@ -26,8 +26,7 @@ class SpellCheckerViewModel final : public QObject {
     Q_PROPERTY(bool skipUppercase READ skipUppercase WRITE setSkipUppercase NOTIFY filtersChanged)
 
 public:
-    SpellCheckerViewModel(AssFile &file, SubtitleGridModel &grid, EditBoxViewModel &editor);
-    ~SpellCheckerViewModel() override;
+    SpellCheckerViewModel(AssFile &file, SubtitleGridModel &grid, EditBoxViewModel &editor, SpellService &service);
 
     QString word() const;
     QStringList suggestions() const { return suggestions_; }
@@ -68,7 +67,9 @@ private:
     AssFile &file_;
     SubtitleGridModel &grid_;
     EditBoxViewModel &editor_;
-    std::unique_ptr<agi::SpellChecker> engine_;
+    SpellService &service_;
+    bool open_ = false;
+    void refreshLanguages();
     QStringList languages_;
     QStringList labels_;
     int language_index_ = -1;

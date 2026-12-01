@@ -4,6 +4,14 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 27A：字幕网格交互与 EditBox 实时拼写
+
+- 字幕网格的 Shift+↑/↓ 沿可见行移动，保留文档行锚点。跨越折叠时，落点之间的隐藏行也进入选区。右键菜单覆盖 23 项，新增按卡拉 OK 合并、重组字幕和导出音频片段。两条字幕结构命令各提交一次撤销。WAV 导出复用当前音频 provider，连续覆盖所选行的最早起点至最晚终点。
+- EditBox 的实时拼写、右键菜单和 Stage 26A 对话框共用一套零 wx Hunspell 服务。拼写下划线用点线区分 ASS 语法错误。语言、词典路径和用户词条变更会使查词缓存失效并刷新高亮。鼠标右键按点击命中，菜单键按光标命中，替换建议作为独立撤销步。
+- 集成测试 `qt-stage27a-grid-editbox` 覆盖折叠范围选择、网格命令、WAV 采样、UTF-16 选区、拼写格式及词典切换。验收日志位于 [Stage 27A 日志目录](../.build-tools/stage27a/)。
+
+- Qt 6.6.3 下，Qt 单目标及全量双轨构建均退出 0。离屏全量 Qt 回归 **21/21 PASS**。全量编译命令及有效头依赖覆盖 **145/145** 个 Qt 翻译单元，wx 头、宏及 PCH 命中均为 0。Qt 应用和四个测试可执行文件的 wx 静态库命中 **0/8**，Qt 应用 PE 无 wx DLL 导入。 [Qt 构建](../.build-tools/stage27a/qt-build.log) · [双轨构建](../.build-tools/stage27a/full-build.log) · [Qt 回归](../.build-tools/stage27a/qt-tests.log) · [零 wx 审计](../.build-tools/stage27a/wx-audit.log)
+
 ## Stage 26B：Align to Video by Key Point
 
 基线为 `feature@e292dc4fb`。Timing → **Align to Video by Key Point...** 在视频已加载且存在活动行时可用。Subtitle Grid 的小键盘 Tab 也可打开同一个非模态窗口。Qt 热键扫描将 `KP_TAB` 与 `KP_Tab` 视为同一个键，热键文件保留用户原有拼写。默认热键命令覆盖 **90/91（98.9%）**，唯一缺项为 `help/contents`。
@@ -637,7 +645,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Edit 菜单不显示快捷键文本**：Qt Quick Controls 的 `MenuItem` 不渲染 `Action.shortcut` 的文本（Qt Widgets 的 QMenu 才会），所以菜单里只有 `Undo` / `Redo <desc>`，看不到 `Ctrl+Z`/`Ctrl+Y` 提示；快捷键本身由 `main.cpp` 的事件过滤器实现并已验证（要提示得给两个菜单项写自定义 `contentItem`）。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
 - **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style 与多选 `<multiple>` 已在 Stage 21 补齐；仍没有原版的时间微调按钮（±10ms/±帧）与自动定位到视频时间，`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库），边距钳制为 `0..9999`（比 wx 窄），新增字段的 UI 文案还没进 po，实际显示英文。
-- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作（含 Undo/Redo），但键盘范围选择（`Shift+↑/↓`）、拖拽框选、表头点击排序、跨行拖动都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
+- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作（含 Undo/Redo），但拖拽框选、表头点击排序、跨行拖动都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
 - **样式管理器限制**：只编辑当前脚本的 `[V4+ Styles]`，不读写样式库/样式目录（`AssStyleStorage`）；未暴露 ScaleX/ScaleY、Spacing、Angle、Encoding；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但不能多选样式；预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
 - **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）。
@@ -648,7 +656,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Autosave / Dummy / Video Details / ColorPicker 限制**：Autosave 只扫描 `Path/Auto/Save`，不含 Backup 与 recovered 目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
 - **视频预览（Stage 10A）限制**：索引视频与构建 libass 字体缓存走同步版 `QtBackgroundRunner`，**首次打开会短暂卡住 UI**（没有进度对话框/取消）；帧解码在 GUI 线程同步完成，4K/高码率播放可能掉帧；没有 DAR 非等比拉伸、缩放/裁切、旋转显示（旋转/翻转由原 ffms provider 处理）；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）；`Open Video...` 的 Windows 原生文件对话框已由 Stage 11B 的自动化覆盖（原生 `#32770`，控件 id 1148/1），多视频轨文件由 Qt `TrackPickerDialog` 选轨（见下条）。
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
-- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有频谱/立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；没有“自动滚动跟随播放头”；播放只支持活动行区间，没有循环播放与速率控制；音频电平/波形颜色不可配置（固定配色）。
+- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；没有“自动滚动跟随播放头”；播放只支持活动行区间，没有循环播放与速率控制；音频电平/波形颜色不可配置（固定配色）。
 - **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3）；但没有 Aegisub 的 audio lead-in/lead-out 与音视频偏移调节，也没有「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
 - **Karaoke 打轴（Stage 19B）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；`Audio/Auto/Commit` 自动提交开关未接，边界始终在松手时提交一次；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
 - **纯 Qt 多轨选轨（Stage 11B）限制**：只对 ffms2 能枚举出多轨的容器生效（AVI/MKV/MP4 等）；每次 open 会多做一次轻量 `FFMS_Indexer` probe（只读头，成本低）；命令行 `--video/--audio` 与开视频自动加载音轨固定选第一条，暂不支持 `--audio-track N` 之类的参数；`Audio → Select Audio Track...` 会在当前文件上重新 probe 并重开（会停止播放、重解码/波形，不保留播放位置）；取消选轨会保留原来已打开的文件和面板状态，但不会把"已关闭的旧文件"恢复回来；选轨结果没有持久化（关闭/重开文件会回到第一条）；多轨标签只在音频面板较宽（>620px）时显示。

@@ -19,6 +19,7 @@
 #include <libaegisub/vfr.h>
 
 #include <algorithm>
+#include <boost/algorithm/string/trim.hpp>
 #include <cctype>
 #include <string>
 #include <vector>
@@ -258,6 +259,7 @@ void EditBoxViewModel::reload() {
     emit styleChanged();
     emit actorChanged();
     emit effectChanged();
+    emit spellTemplateLineChanged();
     emit marginLChanged();
     emit marginRChanged();
     emit marginVChanged();
@@ -415,6 +417,60 @@ int EditBoxViewModel::longestVisibleLineLength(const QString &value) const {
     if (config::opt && OPT_GET("Subtitle/Character Counter/Ignore Whitespace")->GetBool()) flags |= agi::IGNORE_WHITESPACE;
     if (config::opt && OPT_GET("Subtitle/Character Counter/Ignore Punctuation")->GetBool()) flags |= agi::IGNORE_PUNCTUATION;
     return int(agi::MaxLineLength(toStdString(value), flags));
+}
+
+bool EditBoxViewModel::spellTemplateLine() const {
+    const auto *line = active();
+    if (!line || !line->Comment)
+        return false;
+    const auto effect = toQString(line->Effect.get());
+    return effect.startsWith(QStringLiteral("template"), Qt::CaseInsensitive)
+        || effect.startsWith(QStringLiteral("mixin"), Qt::CaseInsensitive);
+}
+
+bool EditBoxViewModel::replaceSpelling(int start, int length, const QString &word,
+                                      const QString &replacement) {
+    auto *line = active();
+    auto value = text();
+    if (!line || start < 0 || length <= 0 || start > value.size()
+        || length > value.size() - start || value.mid(start, length) != word)
+        return false;
+    if (word != replacement) {
+        value.replace(start, length, replacement);
+        line->Text = toStdString(value);
+        commit_id_ = -1;
+        aegisub_qt::commit(file_, "spell check replace", AssFile::COMMIT_DIAG_TEXT, -1, line);
+        emit textChanged();
+    }
+    return true;
+}
+
+void EditBoxViewModel::splitAtCursor(int position, int timing) {
+    auto *line = active();
+    if (!line || !model_ || !model_->selectionCount() || timing < 0 || timing > 2
+        || (timing != 0 && (!video_vm_ || !video_vm_->hasVideo())))
+        return;
+
+    const auto original = line->Text.get();
+    const auto offset = utf16ToByteOffset(text(), position);
+    auto left = boost::trim_right_copy(original.substr(0, offset));
+    auto right = boost::trim_left_copy(original.substr(offset));
+    auto *second = new AssDialogue(*line);
+    auto next = file_->Events.iterator_to(*line);
+    file_->Events.insert(++next, *second);
+    if (timing == 1 && (!left.empty() || !right.empty())) {
+        const auto ratio = double(left.size()) / (left.size() + right.size());
+        second->Start = line->End = int(ratio * (line->End - line->Start)) + int(line->Start);
+    }
+    if (timing == 2) {
+        const int startFrame = video_vm_->frameAtTimeMs(line->Start, false);
+        const int endFrame = video_vm_->frameAtTimeMs(line->End, true);
+        const int frame = std::max(startFrame, std::min(video_vm_->currentFrame(), endFrame));
+        second->Start = line->End = video_vm_->timeAtFrameMs(frame, true);
+    }
+    line->Text = std::move(left);
+    second->Text = std::move(right);
+    aegisub_qt::commit(file_, "split", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
 }
 
 QString EditBoxViewModel::text() const {
@@ -673,6 +729,7 @@ void EditBoxViewModel::setComment(bool value) {
         return;
     commitMetadata(QStringLiteral("Toggle comment"), kFieldComment, targets);
     emit commentChanged();
+    emit spellTemplateLineChanged();
 }
 
 int EditBoxViewModel::layer() const {
@@ -760,6 +817,7 @@ void EditBoxViewModel::setEffect(const QString &value) {
         return;
     commitMetadata(QStringLiteral("Edit effect"), kFieldEffect, targets);
     emit effectChanged();
+    emit spellTemplateLineChanged();
     emit mixChanged();
 }
 

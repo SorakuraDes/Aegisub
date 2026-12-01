@@ -16,6 +16,8 @@ Rectangle {
 
     AssSyntaxHighlighter {
         objectName: "assSyntaxHighlighter"
+        spellService: spellingVM
+        templateLine: editBoxVM.spellTemplateLine
         colors: preferencesVM.syntaxColors
         target: preferencesVM.syntaxHighlighting ? textArea.textDocument : null
         primary: themeVM.primary
@@ -114,6 +116,13 @@ Rectangle {
         if (margin === 0) editBoxVM.marginL = clamped
         else if (margin === 1) editBoxVM.marginR = clamped
         else editBoxVM.marginV = clamped
+    }
+
+    function openSpellingMenu(position, point) {
+        bodyMenu.hit = spellingVM.wordAt(textArea.text, position, editBoxVM.spellTemplateLine)
+        bodyMenu.sourceText = textArea.text
+        bodyMenu.sourceRow = gridModel.activeRow
+        bodyMenu.popup(point.x, point.y)
     }
 
     Connections {
@@ -605,6 +614,127 @@ Rectangle {
                     placeholderText: i18n.t("No line selected")
                     onTextChanged: if (editBox.editorReady && editBoxVM.text !== text) editBoxVM.text = text
                     onCursorPositionChanged: editBoxVM.editorCursorPosition = cursorPosition
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: function(point) {
+                            textArea.forceActiveFocus()
+                            editBox.openSpellingMenu(textArea.positionAt(point.position.x, point.position.y),
+                                                     point.position)
+                        }
+                    }
+
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Menu
+                                || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+                            const caret = textArea.positionToRectangle(textArea.cursorPosition)
+                            editBox.openSpellingMenu(textArea.cursorPosition, Qt.point(caret.x, caret.y + caret.height))
+                            event.accepted = true
+                        }
+                    }
+
+                    Menu {
+                        id: bodyMenu
+                        objectName: "editBoxContextMenu"
+                        property var hit: ({})
+                        property string sourceText
+                        property int sourceRow: -1
+                        delegate: MenuItem {
+                            visible: subMenu !== correctSuggestions
+                                     || (!!bodyMenu.hit.correct && bodyMenu.hit.suggestions.length > 0)
+                            height: visible ? implicitHeight : 0
+                        }
+
+                        function applySuggestion(value) {
+                            if (sourceRow === gridModel.activeRow && sourceText === textArea.text
+                                    && editBoxVM.replaceSpelling(hit.start, hit.length, hit.word, value))
+                                textArea.select(hit.start, hit.start + value.length)
+                        }
+
+                        function changeDictionary(ok) {
+                            if (!ok && spellingVM.error().length)
+                                mainWindow.showError(spellingVM.error())
+                        }
+
+                        MenuItem {
+                            text: i18n.t("Remove from dictionary")
+                            visible: !!bodyMenu.hit.canRemove
+                            height: visible ? implicitHeight : 0
+                            onTriggered: bodyMenu.changeDictionary(spellingVM.remove(bodyMenu.hit.word))
+                        }
+                        Instantiator {
+                            model: bodyMenu.hit.word && !bodyMenu.hit.correct ? bodyMenu.hit.suggestions : []
+                            delegate: MenuItem {
+                                required property string modelData
+                                text: modelData
+                                onTriggered: bodyMenu.applySuggestion(modelData)
+                            }
+                            onObjectAdded: (index, item) => bodyMenu.insertItem(index + 1, item)
+                            onObjectRemoved: (index, item) => bodyMenu.removeItem(item)
+                        }
+                        MenuItem {
+                            visible: !!bodyMenu.hit.word && !bodyMenu.hit.suggestions.length
+                            height: visible ? implicitHeight : 0
+                            enabled: false
+                            text: bodyMenu.hit.correct ? i18n.t("No spell checker suggestions")
+                                                       : i18n.t("No correction suggestions")
+                        }
+                        Menu {
+                            id: correctSuggestions
+                            objectName: "editBoxCorrectSuggestions"
+                            title: i18n.t("Spell checker suggestions for \"%s\"").replace("%s", bodyMenu.hit.word || "")
+                            Instantiator {
+                                model: bodyMenu.hit.correct ? bodyMenu.hit.suggestions : []
+                                delegate: MenuItem {
+                                    required property string modelData
+                                    text: modelData
+                                    onTriggered: bodyMenu.applySuggestion(modelData)
+                                }
+                                onObjectAdded: (index, item) => correctSuggestions.insertItem(index, item)
+                                onObjectRemoved: (index, item) => correctSuggestions.removeItem(item)
+                            }
+                        }
+                        MenuItem {
+                            text: i18n.t("Add to dictionary")
+                            visible: !!bodyMenu.hit.word && !bodyMenu.hit.correct
+                            height: visible ? implicitHeight : 0
+                            enabled: !!bodyMenu.hit.canAdd
+                            onTriggered: bodyMenu.changeDictionary(spellingVM.add(bodyMenu.hit.word))
+                        }
+                        Menu {
+                            id: dictionaryLanguages
+                            objectName: "editBoxSpellLanguages"
+                            title: i18n.t("Spell checker language")
+                            MenuItem {
+                                text: i18n.t("Disable")
+                                checkable: true
+                                checked: spellingVM.language === ""
+                                onTriggered: bodyMenu.changeDictionary(spellingVM.setLanguage(""))
+                            }
+                            Instantiator {
+                                model: spellingVM.languages
+                                delegate: MenuItem {
+                                    required property int index
+                                    required property string modelData
+                                    text: spellingVM.labels[index]
+                                    checkable: true
+                                    checked: spellingVM.language === modelData
+                                    onTriggered: bodyMenu.changeDictionary(spellingVM.setLanguage(modelData))
+                                }
+                                onObjectAdded: (index, item) => dictionaryLanguages.insertItem(index + 1, item)
+                                onObjectRemoved: (index, item) => dictionaryLanguages.removeItem(item)
+                            }
+                        }
+                        MenuSeparator {}
+                        MenuItem { text: i18n.t("Cut"); enabled: textArea.selectedText.length > 0; onTriggered: textArea.cut() }
+                        MenuItem { text: i18n.t("Copy"); enabled: textArea.selectedText.length > 0; onTriggered: textArea.copy() }
+                        MenuItem { text: i18n.t("Paste"); enabled: textArea.canPaste; onTriggered: textArea.paste() }
+                        MenuItem { text: i18n.t("Select All"); onTriggered: textArea.selectAll() }
+                        MenuSeparator {}
+                        MenuItem { text: i18n.t("Split at cursor (preserve times)"); onTriggered: editBoxVM.splitAtCursor(textArea.selectionStart, 0) }
+                        MenuItem { text: i18n.t("Split at cursor (estimate times)"); enabled: videoVM.hasVideo; onTriggered: editBoxVM.splitAtCursor(textArea.selectionStart, 1) }
+                        MenuItem { text: i18n.t("Split at cursor (at video frame)"); enabled: videoVM.hasVideo; onTriggered: editBoxVM.splitAtCursor(textArea.selectionStart, 2) }
+                    }
                     background: null
                 }
             }

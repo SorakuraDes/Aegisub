@@ -141,6 +141,7 @@ int runStage26AIntegrationTest(QQmlApplicationEngine &engine, bool restart) {
     const QDir dir(qEnvironmentVariable("AEGISUB_QT_CONFIG_DIR"));
     const auto bundled = dir.filePath("bundled-dictionaries");
     config::path->SetToken("?dictionary", aegisub_qt::ToNativePath(bundled));
+    OPT_SET("Path/Dictionary")->SetString(OPT_GET("Path/Dictionary")->GetString());
     const auto customScript = dir.filePath("custom.ass");
     if (restart) {
         CHECK(timing->options().isEmpty());
@@ -164,6 +165,7 @@ int runStage26AIntegrationTest(QQmlApplicationEngine &engine, bool restart) {
     CHECK(QMetaObject::invokeMethod(notice, "close"));
     CHECK(writeFile(QDir(bundled).filePath("en_US.aff"), "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyz\n"));
     CHECK(writeFile(QDir(bundled).filePath("en_US.dic"), "5\nwrong\n中文\n中\n文\nfirst\n"));
+    OPT_SET("Path/Dictionary")->SetString(OPT_GET("Path/Dictionary")->GetString());
     const auto spellScript = dir.filePath("spell.ass");
     CHECK(writeFile(spellScript, QByteArray(assHeader) + spellEvents));
     CHECK(writeFile(customScript, QByteArray(assHeader) +

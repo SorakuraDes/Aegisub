@@ -41,6 +41,10 @@ ApplicationWindow {
     }
 
     function openPasteOver() { if (hasSelection && !pasteOverDialog.visible) pasteOverDialog.open() }
+    function showError(message) {
+        automationErrorText.text = message
+        automationErrorDialog.open()
+    }
     function openAttachments() { attachmentsDialog.open() }
     property var fontsCollectorDialog: null
     function openFontsCollector() {
@@ -489,6 +493,7 @@ ApplicationWindow {
         case "keyframe/open": keyframeOpenDialog.open(); break
         case "keyframe/save": keyframeSaveDialog.open(); break
         case "video/aspect/custom": customArDialog.open(); break
+        case "audio/save/clip": saveAudioClipDialog.open(); break
         case "audio/open": audioDialog.open(); break
         case "am/manager": Qt.callLater(() => automationManagerDialog.open()); break
         case "am/reload/autoload": Qt.callLater(() => automationVM.reloadAutoload()); break
@@ -1086,6 +1091,19 @@ ApplicationWindow {
     }
 
     ResampleDialog { id: resampleDialog }
+
+    FileDialog {
+        id: saveAudioClipDialog
+        objectName: "saveAudioClipDialog"
+        title: i18n.t("Save audio clip")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "wav"
+        nameFilters: [i18n.t("WAV audio") + " (*.wav)"]
+        onAccepted: {
+            if (!audioVM.saveSelectionClip(selectedFile) && audioVM.lastError.length)
+                mainWindow.showError(audioVM.lastError)
+        }
+    }
 
     FileDialog {
         id: openDialog

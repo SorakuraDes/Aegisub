@@ -103,6 +103,30 @@ AudioViewModel::~AudioViewModel() {
     bridge_.Stop();
 }
 
+bool AudioViewModel::saveSelectionClip(const QUrl &url) {
+    if (!hasAudio() || !grid_model_ || !grid_model_->selectionCount() || !url.isLocalFile())
+        return false;
+
+    int start = std::numeric_limits<int>::max();
+    int end = 0;
+    for (const int row : grid_model_->sortedSelectedRows()) {
+        const auto *line = grid_model_->dialogueAt(row);
+        start = std::min(start, int(line->Start));
+        end = std::max(end, int(line->End));
+    }
+    try {
+        bridge_.SaveClip(aegisub_qt::ToNativePath(url.toLocalFile()), start, end);
+        return true;
+    }
+    catch (const agi::Exception &e) {
+        setError(QString::fromStdString(e.GetMessage()));
+    }
+    catch (const std::exception &e) {
+        setError(QString::fromUtf8(e.what()));
+    }
+    return false;
+}
+
 bool AudioViewModel::hasAudio() const { return bridge_.IsOpen(); }
 QString AudioViewModel::audioName() const { return audio_name_; }
 int AudioViewModel::durationMs() const { return bridge_.DurationMs(); }

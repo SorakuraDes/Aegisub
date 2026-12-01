@@ -22,6 +22,9 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <boost/algorithm/string/predicate.hpp>
+#include <boost/regex.hpp>
+#include <set>
 #include <memory>
 #include <string>
 
@@ -292,6 +295,14 @@ int SubtitleGridModel::visibleRowForDocRow(int docRow) const {
 
 int SubtitleGridModel::docRowForVisibleRow(int visibleRow) const {
     return visibleRow >= 0 && visibleRow < rowCount() ? visible_to_doc_[visibleRow] : -1;
+}
+
+void SubtitleGridModel::extendSelectionByVisibleRow(int direction) {
+    if (!rowCount())
+        return;
+    const int representative = folds_.visibleRepresentative(active_row_);
+    const int visible = std::max(0, visibleRowForDocRow(representative));
+    selectRangeVisible(std::clamp(visible + direction, 0, rowCount() - 1));
 }
 
 void SubtitleGridModel::selectRangeVisible(int visibleRow) {
@@ -1070,6 +1081,109 @@ void SubtitleGridModel::joinSelectedRows(bool concatenate) {
 
     aegisub_qt::commit(file_, "Join lines", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
     selectLine(first);
+}
+
+void SubtitleGridModel::joinSelectedRowsAsKaraoke() {
+    const auto rows = sortedSelectedRows();
+    if (!file_ || rows.size() < 2)
+        return;
+
+    auto *first = dialogueAt(rows.front());
+    auto end = first->End;
+    std::string text;
+    std::vector<std::unique_ptr<AssDialogue>> removed;
+    for (const int row : rows) {
+        auto *line = dialogueAt(row);
+        text += "{\\k" + std::to_string((line->End - line->Start) / 10) + "}" + line->Text.get();
+        end = std::max(end, line->End);
+        if (line != first) {
+            file_->Events.erase(file_->Events.iterator_to(*line));
+            removed.emplace_back(line);
+        }
+    }
+    first->Text = std::move(text);
+    first->End = end;
+    aegisub_qt::commit(file_, "join as karaoke", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
+    selectDialogues({first}, first);
+}
+
+namespace {
+std::string trimRecombineText(std::string text) {
+    static const boost::regex edges(R"(^( |\t|\\[nNh])+|( |\t|\\[nNh])+$)");
+    return boost::regex_replace(text, edges, "");
+}
+
+void expandRecombinedTime(AssDialogue *source, AssDialogue *target) {
+    target->Start = std::min(target->Start, source->Start);
+    target->End = std::max(target->End, source->End);
+}
+
+bool peelRecombineText(AssDialogue *whole, AssDialogue *part, bool prefix) {
+    const auto &text = whole->Text.get();
+    const auto &fragment = part->Text.get();
+    if (prefix ? !boost::starts_with(text, fragment) : !boost::ends_with(text, fragment))
+        return false;
+    whole->Text = trimRecombineText(prefix ? text.substr(fragment.size())
+                                          : text.substr(0, text.size() - fragment.size()));
+    expandRecombinedTime(whole, part);
+    return true;
+}
+}
+
+void SubtitleGridModel::recombineSelectedRows() {
+    if (!file_ || selectionCount() < 2)
+        return;
+    const auto selected = selectedDialogues();
+    auto *active = getActiveDialogue();
+    std::set<AssDialogue *> orderedSet(selected.begin(), selected.end());
+    std::vector<AssDialogue *> lines(orderedSet.begin(), orderedSet.end());
+    std::sort(lines.begin(), lines.end(), [](auto *a, auto *b) { return a->Start < b->Start; });
+
+    std::vector<std::unique_ptr<AssDialogue>> removed;
+    const auto remove = [&](AssDialogue *line) {
+        file_->Events.erase(file_->Events.iterator_to(*line));
+        removed.emplace_back(line);
+    };
+    for (auto *line : lines)
+        line->Text = trimRecombineText(line->Text.get());
+
+    const auto last = lines.end() - 1;
+    for (auto current = lines.begin(); current != last; ++current) {
+        auto *first = *current;
+        auto next = current + 1;
+        if (first->Text == (*next)->Text) {
+            expandRecombinedTime(first, *next);
+            remove(first);
+            continue;
+        }
+        if (first->Text.get().empty()) {
+            remove(first);
+            continue;
+        }
+        if (next == last && (*next)->Text.get().empty()) {
+            remove(*next);
+            continue;
+        }
+        while (next <= last && peelRecombineText(*next, first, true)) ++next;
+        while (next <= last && peelRecombineText(*next, first, false)) ++next;
+        while (next <= last && peelRecombineText(first, *next, false)) ++next;
+        while (next <= last && peelRecombineText(first, *next, true)) ++next;
+    }
+
+    std::set<AssDialogue *> surviving;
+    QSet<AssDialogue *> selection;
+    for (auto &line : file_->Events) {
+        surviving.insert(&line);
+        if (selected.contains(&line))
+            selection.insert(&line);
+    }
+    if (selection.isEmpty() && !surviving.empty())
+        selection.insert(*surviving.begin());
+    if (!selection.contains(active))
+        active = selection.isEmpty() ? nullptr : *std::min_element(selection.begin(), selection.end(), std::less<AssDialogue *>{});
+
+    aegisub_qt::commit(file_, "combining", AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_DIAG_FULL);
+    selectDialogues(selection, active);
 }
 
 void SubtitleGridModel::snapToVideo(bool start) {

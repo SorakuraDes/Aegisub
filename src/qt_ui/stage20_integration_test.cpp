@@ -211,8 +211,11 @@ QStringList expectedGridCommands() {
         QStringLiteral("grid/swap"),
         QStringLiteral("edit/line/join/concatenate"),
         QStringLiteral("edit/line/join/keep_first"),
+        QStringLiteral("edit/line/join/as_karaoke"),
         QStringLiteral("time/continuous/start"),
         QStringLiteral("time/continuous/end"),
+        QStringLiteral("edit/line/recombine"),
+        QStringLiteral("audio/save/clip"),
         QStringLiteral("grid/fold/create"),
         QStringLiteral("grid/fold/toggle"),
         QStringLiteral("grid/fold/clear"),
@@ -298,7 +301,7 @@ int runStage20IntegrationTest(QQmlApplicationEngine &engine) {
 
     // ---- Context menu coverage -------------------------------------------
     const auto gridIds = contextIds(gridMenu);
-    CHECK(gridIds.size() == 20, "unexpected grid context item count" << gridIds.size());
+    CHECK(gridIds.size() == 23, "unexpected grid context item count" << gridIds.size());
     const auto expectedGrid = expectedGridCommands();
     for (int i = 0; i < expectedGrid.size(); ++i) {
         CHECK(gridIds.at(i).toString() == expectedGrid.at(i),

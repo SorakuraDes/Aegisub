@@ -1,59 +1,35 @@
-#include "../av_compile_config.h"
 #include "../../ass_file.h"
 #include "../../ass_dialogue.h"
 #include "../../options.h"
-#include "../../spellchecker_hunspell.h"
 #include "../commit_bridge.h"
 
 #include <libaegisub/ass/dialogue_parser.h>
-#include <libaegisub/charset_conv.h>
-#include <libaegisub/fs.h>
-#include <libaegisub/path.h>
-#include <libaegisub/spellchecker.h>
 
 #include "spell_checker_vm.h"
+#include "../spell_service.h"
 #include "edit_box_vm.h"
 #include "subtitle_grid_model.h"
 
-#include <QLocale>
 
 #include <algorithm>
 
 namespace {
-constexpr auto dictionaryPath = "Path/Dictionary";
-constexpr auto languageOption = "Tool/Spell Checker/Language";
 constexpr auto commentsOption = "Tool/Spell Checker/Skip Comments";
 constexpr auto uppercaseOption = "Tool/Spell Checker/Skip Uppercase";
-
-#ifdef WITH_HUNSPELL
-bool hasDictionary(const agi::fs::path &directory, const std::string &lang) {
-    return agi::fs::FileExists(directory / (lang + ".aff"))
-        && agi::fs::FileExists(directory / (lang + ".dic"));
-}
-#endif
-
-template<class Action, class OnError>
-void withDictionary(Action action, OnError onError) {
-    try {
-        action();
-    }
-    catch (const agi::Exception &e) {
-        onError(QString::fromStdString(e.GetMessage()));
-    }
-    catch (const std::exception &e) {
-        onError(QString::fromUtf8(e.what()));
-    }
-}
 
 int utf16Offset(const std::string &text, size_t bytes) {
     return int(QString::fromUtf8(text.data(), qsizetype(bytes)).size());
 }
 }
 
-SpellCheckerViewModel::SpellCheckerViewModel(AssFile &file, SubtitleGridModel &grid, EditBoxViewModel &editor)
-: file_(file), grid_(grid), editor_(editor) {}
-
-SpellCheckerViewModel::~SpellCheckerViewModel() = default;
+SpellCheckerViewModel::SpellCheckerViewModel(AssFile &file, SubtitleGridModel &grid, EditBoxViewModel &editor, SpellService &service)
+: file_(file), grid_(grid), editor_(editor), service_(service) {
+    connect(&service_, &SpellService::dictionaryChanged, this, [this] {
+        if (!open_) return;
+        refreshLanguages();
+        if (!word_.empty()) showWord(word_);
+    });
+}
 
 QString SpellCheckerViewModel::word() const { return QString::fromStdString(word_); }
 
@@ -64,11 +40,11 @@ void SpellCheckerViewModel::setReplacement(const QString &value) {
 }
 
 bool SpellCheckerViewModel::canAdd() const {
-    return engine_ && !word_.empty() && engine_->CanAddWord(word_);
+    return service_.canAdd(word_);
 }
 
 bool SpellCheckerViewModel::canRemove() const {
-    return engine_ && engine_->CanRemoveWord(replacement_.toStdString());
+    return service_.canRemove(replacement_.toStdString());
 }
 
 bool SpellCheckerViewModel::skipComments() const { return OPT_GET(commentsOption)->GetBool(); }
@@ -84,53 +60,44 @@ void SpellCheckerViewModel::setSkipUppercase(bool enabled) {
     emit filtersChanged();
 }
 
+void SpellCheckerViewModel::refreshLanguages() {
+    languages_ = service_.languages();
+    labels_ = service_.labels();
+    language_index_ = languages_.indexOf(service_.language());
+    if (language_index_ < 0) language_index_ = languages_.indexOf("en");
+    if (language_index_ < 0) language_index_ = languages_.indexOf("en_US");
+    if (language_index_ < 0 && !languages_.isEmpty()) language_index_ = 0;
+    emit languagesChanged();
+}
+
 bool SpellCheckerViewModel::open() {
     close();
-    bool opened = false;
-    withDictionary([&] {
-#ifdef WITH_HUNSPELL
-        engine_ = std::make_unique<HunspellSpellChecker>();
-        const auto custom = config::path->Decode(OPT_GET(dictionaryPath)->GetString() + "/");
-        const auto bundled = config::path->Decode("?dictionary/");
-        for (const auto &code : engine_->GetLanguageList()) {
-            if (!hasDictionary(custom, code) && !hasDictionary(bundled, code))
-                continue;
-            const auto name = QString::fromStdString(code);
-            const QLocale locale(name);
-            languages_.append(name);
-            labels_.append(locale.language() == QLocale::C ? name
-                           : QLocale::languageToString(locale.language()) + " (" + name + ")");
-        }
-        if (languages_.isEmpty()) {
-            engine_.reset();
-            emit notice(tr("No spellchecker dictionaries available."));
-            return;
-        }
-        const auto configured = QString::fromStdString(OPT_GET(languageOption)->GetString());
-        language_index_ = languages_.indexOf(configured);
-        const bool usable = language_index_ >= 0;
-        if (language_index_ < 0) language_index_ = languages_.indexOf("en");
-        if (language_index_ < 0) language_index_ = languages_.indexOf("en_US");
-        if (language_index_ < 0) language_index_ = 0;
-        emit languagesChanged();
-        emit filtersChanged();
-        if (!usable) {
-            opened = true;
-            emit notice(tr("Select an installed dictionary language to start checking spelling."));
-            return;
-        }
-        resetScan();
-        opened = findNext();
-        if (!opened) emit notice(tr("Aegisub has found no spelling mistakes in this script."));
-#else
-        emit notice(tr("No spellchecker available."));
-#endif
-    }, [this](const QString &detail) { reportDictionaryFailure(detail); });
-    return opened;
+    service_.synchronize();
+    if (!service_.error().isEmpty()) {
+        reportDictionaryFailure(service_.error());
+        return false;
+    }
+    open_ = true;
+    refreshLanguages();
+    emit filtersChanged();
+    if (languages_.isEmpty()) {
+        close();
+        emit notice(tr("No spellchecker dictionaries available."));
+        return false;
+    }
+    if (!service_.enabled()) {
+        emit notice(tr("Select an installed dictionary language to start checking spelling."));
+        return true;
+    }
+    resetScan();
+    if (findNext()) return true;
+    close();
+    emit notice(tr("Aegisub has found no spelling mistakes in this script."));
+    return false;
 }
 
 void SpellCheckerViewModel::close() {
-    engine_.reset();
+    open_ = false;
     languages_.clear();
     labels_.clear();
     language_index_ = -1;
@@ -146,13 +113,13 @@ void SpellCheckerViewModel::close() {
 }
 
 void SpellCheckerViewModel::changeLanguage(int index) {
-    if (!engine_ || index < 0 || index >= languages_.size()) return;
-    withDictionary([&] {
-        OPT_SET(languageOption)->SetString(languages_[index].toStdString());
-        language_index_ = index;
-        emit languagesChanged();
-        if (!findNext()) emit finished();
-    }, [this](const QString &detail) { reportDictionaryFailure(detail); });
+    if (!open_ || index < 0 || index >= languages_.size()) return;
+    const auto language = languages_[index];
+    if (!service_.setLanguage(language)) {
+        reportDictionaryFailure(service_.error());
+        return;
+    }
+    if (!findNext()) emit finished();
 }
 
 void SpellCheckerViewModel::resetScan() {
@@ -165,7 +132,7 @@ void SpellCheckerViewModel::resetScan() {
 }
 
 bool SpellCheckerViewModel::findNext() {
-    if (!engine_) return false;
+    if (!open_ || !service_.enabled()) return false;
     auto *active = grid_.getActiveDialogue();
     if (row_ < 0 || anchor_row_ >= grid_.lineCount() || grid_.activeRow() != row_
         || (hit_id_ >= 0 && active && active->Id != hit_id_))
@@ -186,7 +153,7 @@ bool SpellCheckerViewModel::findNext() {
                     continue;
                 const auto candidate = text.substr(start, token.length);
                 const auto display = QString::fromStdString(candidate);
-                if (auto_ignore_.count(candidate) || engine_->CheckWord(candidate)
+                if (auto_ignore_.count(candidate) || service_.check(candidate)
                     || (skipUppercase() && display == display.toUpper()))
                     continue;
                 const auto autoReplacement = auto_replace_.find(candidate);
@@ -222,14 +189,7 @@ bool SpellCheckerViewModel::findNext() {
 
 void SpellCheckerViewModel::showWord(const std::string &value) {
     word_ = value;
-    suggestions_.clear();
-    try {
-        for (const auto &item : engine_->GetSuggestions(word_))
-            suggestions_.append(QString::fromStdString(item));
-    }
-    catch (const agi::charset::ConvError &) {
-        // A word outside the dictionary encoding can still be replaced manually.
-    }
+    suggestions_ = service_.suggestions(word_);
     replacement_ = suggestions_.isEmpty() ? word() : suggestions_.first();
     emit wordChanged();
     emit replacementChanged();
@@ -263,18 +223,16 @@ void SpellCheckerViewModel::ignore(bool all) {
 
 void SpellCheckerViewModel::addWord() {
     if (!canAdd()) return;
-    withDictionary([&] {
-        engine_->AddWord(word_);
-        if (!findNext()) emit finished();
-    }, [this](const QString &detail) { reportDictionaryFailure(detail); });
+    if (!service_.add(word())) {
+        reportDictionaryFailure(service_.error());
+        return;
+    }
+    if (!findNext()) emit finished();
 }
 
 void SpellCheckerViewModel::removeWord() {
-    if (!canRemove()) return;
-    withDictionary([&] {
-        engine_->RemoveWord(replacement_.toStdString());
-        if (!word_.empty()) showWord(word_);
-    }, [this](const QString &detail) { reportDictionaryFailure(detail); });
+    if (canRemove() && !service_.remove(replacement_))
+        reportDictionaryFailure(service_.error());
 }
 
 void SpellCheckerViewModel::reportDictionaryFailure(const QString &detail) {

@@ -98,9 +98,14 @@ Rectangle {
         GridMenuItem { text: i18n.t("Swap Lines"); commandId: "grid/swap"; enabled: gridModel.selectionCount === 2 }
         GridMenuItem { text: i18n.t("Join (concatenate)"); commandId: "edit/line/join/concatenate"; enabled: gridModel.selectionCount >= 2 }
         GridMenuItem { text: i18n.t("Join (keep first)"); commandId: "edit/line/join/keep_first"; enabled: gridModel.selectionCount >= 2 }
+        GridMenuItem { text: i18n.t("Join (as Karaoke)"); commandId: "edit/line/join/as_karaoke"; enabled: gridModel.selectionCount >= 2 }
         MenuSeparator {}
         GridMenuItem { text: i18n.t("Make times continuous (change start)"); commandId: "time/continuous/start"; enabled: gridModel.selectionCount >= 2 }
         GridMenuItem { text: i18n.t("Make times continuous (change end)"); commandId: "time/continuous/end"; enabled: gridModel.selectionCount >= 2 }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Recombine Lines"); commandId: "edit/line/recombine"; enabled: gridModel.selectionCount >= 2 }
+        MenuSeparator {}
+        GridMenuItem { text: i18n.t("Create audio clip"); commandId: "audio/save/clip"; enabled: audioVM.hasAudio && gridModel.selectionCount > 0 }
         MenuSeparator {}
         GridMenuItem { text: i18n.t("Create new Fold"); commandId: "grid/fold/create"; hotkeyContext: "Subtitle Grid"; enabled: gridModel.selectionCount >= 2 }
         GridMenuItem { text: i18n.t("Toggle Folds"); commandId: "grid/fold/toggle"; hotkeyContext: "Subtitle Grid"; enabled: gridModel.selectionHasFolds }
@@ -218,6 +223,12 @@ Rectangle {
         ListView {
             id: listView
             objectName: "subtitleGridList"
+            Keys.onPressed: function(event) {
+                if (event.modifiers === Qt.ShiftModifier && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                    gridModel.extendSelectionByVisibleRow(event.key === Qt.Key_Up ? -1 : 1)
+                    event.accepted = true
+                }
+            }
             property bool restoringScroll: false
             property int savedVisibleRow: 0
 

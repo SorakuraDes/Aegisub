@@ -50,6 +50,10 @@
     command("edit/line/split/after", "Default", [&] { gridModel.splitAtVideoFrame(false); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("edit/line/delete", "Default", [&] { gridModel.deleteSelectedRows(); }, [&] { return gridModel.selectionCount() > 0; });
     command("edit/line/join/concatenate", "Default", [&] { gridModel.joinSelectedRows(true); }, [&] { return gridModel.selectionCount() >= 2; });
+    command("edit/line/join/as_karaoke", "Default", [&] { gridModel.joinSelectedRowsAsKaraoke(); }, [&] { return gridModel.selectionCount() >= 2; });
+    command("edit/line/recombine", "Default", [&] { gridModel.recombineSelectedRows(); }, [&] { return gridModel.selectionCount() >= 2; });
+    command("audio/save/clip", "Default", [main] { showCommandUi(main, "audio/save/clip"); },
+            [&] { return audioVM.hasAudio() && gridModel.selectionCount() > 0; });
     command("edit/line/join/keep_first", "Default", [&] { gridModel.joinSelectedRows(false); }, [&] { return gridModel.selectionCount() >= 2; });
     command("grid/fold/open_all", "Default", [&] { gridModel.openAllFolds(); }, [&] { return gridModel.hasFolds(); });
     command("grid/fold/close_all", "Default", [&] { gridModel.closeAllFolds(); }, [&] { return gridModel.hasFolds(); });
