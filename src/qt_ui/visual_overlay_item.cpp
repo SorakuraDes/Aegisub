@@ -504,6 +504,9 @@ void VisualOverlayItem::paint(QPainter *painter) {
         painter->drawLines({horizontal, vertical});
         painter->setBrush(vm_->hasExplicitPos() ? QBrush(color) : QBrush(Qt::black));
         painter->drawRect(around(center, handle_radius));
+        const auto origin = fromScript({vm_->orgX(), vm_->orgY()}, video, res);
+        if (vm_->hasExplicitOrg() && length(origin - center) > 2 * hit_radius)
+            painter->drawEllipse(around(origin, handle_radius));
     }
     else if (tool == VisualToolsViewModel::Move) {
         const auto ends = moveHandles(*vm_, video, res);
@@ -554,7 +557,8 @@ void VisualOverlayItem::paint(QPainter *painter) {
         if (!finite(origin) || !std::isfinite(angle)
             || !video.intersects(around(origin, rotation_radius + tool_hit_radius)))
             return;
-        const auto color = drag_ == Drag::Rotation || (pointer_ && hitRotation(*pointer_, origin))
+        const auto color = drag_ == Drag::Rotation || drag_ == Drag::Origin
+            || (pointer_ && (hitRotation(*pointer_, origin) || around(origin, hit_radius).contains(*pointer_)))
             ? highlight_color_ : accent_color_;
         const auto ray = rotationRay(angle, video, res);
         painter->setBrush(Qt::NoBrush);
@@ -850,21 +854,32 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
     const bool in_video = video.contains(point);
     Drag drag = Drag::None;
     bool reposition = false;
-    QPointF pos;
+    QPointF position_offset;
     QRectF clip;
     QPointF rotation_origin;
     std::optional<ScaleGeometry> scale_geometry;
     const ClipHandle *handle = nullptr;
     const auto tool = vm_->activeTool();
+    if (tool == VisualToolsViewModel::Standard) {
+        // Accept the first press so Qt can route a double-click to this item.
+        event->setAccepted(in_video);
+        return;
+    }
     if (tool == VisualToolsViewModel::DragPos) {
-        pos = QPointF(vm_->posX(), vm_->posY());
-        const bool on_handle = around(fromScript(pos, video, res), hit_radius).contains(point);
-        if (!in_video && !on_handle)
-            return;
-        drag = Drag::Position;
-        reposition = !on_handle;
-        if (reposition)
-            pos = coord;
+        const QPointF position(vm_->posX(), vm_->posY());
+        const auto center = fromScript(position, video, res);
+        const auto origin = fromScript({vm_->orgX(), vm_->orgY()}, video, res);
+        const bool on_origin = vm_->hasExplicitOrg() && length(origin - center) > 2 * hit_radius
+            && around(origin, hit_radius).contains(point);
+        const bool on_handle = around(center, hit_radius).contains(point);
+        if (on_origin)
+            drag = Drag::Origin;
+        else if (in_video || on_handle) {
+            drag = Drag::Position;
+            reposition = !on_handle;
+            if (reposition)
+                position_offset = coord - position;
+        }
     }
     else if (tool == VisualToolsViewModel::Move) {
         const auto ends = moveHandles(*vm_, video, res);
@@ -872,10 +887,17 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
                                                                        tool_hit_radius, tool_hit_radius));
         if (endpoint >= 0)
             drag = endpoint == 0 ? Drag::MoveStart : Drag::MoveEnd;
+        else {
+            event->setAccepted(in_video);
+            return;
+        }
     }
     else if (tool == VisualToolsViewModel::RotateZ) {
         rotation_origin = QPointF(vm_->orgX(), vm_->orgY());
-        if (in_video && std::isfinite(vm_->rotZ()) && hitRotation(point, fromScript(rotation_origin, video, res)))
+        const auto origin = fromScript(rotation_origin, video, res);
+        if (in_video && around(origin, hit_radius).contains(point))
+            drag = Drag::Origin;
+        else if (in_video && std::isfinite(vm_->rotZ()) && hitRotation(point, origin))
             drag = Drag::Rotation;
     }
     else if (tool == VisualToolsViewModel::Scale) {
@@ -988,8 +1010,7 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
     drag_res_ = res;
     drag_start_ = coord;
     drag_start_screen_ = point;
-    if (drag == Drag::MoveStart || drag == Drag::MoveEnd)
-        move_start_ = moveEndpoints(*vm_);
+    move_endpoint_moved_ = false;
     if (drag == Drag::Rotation) {
         rotation_origin_ = rotation_origin;
         rotation_last_ray_ = scriptAngle(coord - rotation_origin_);
@@ -1002,14 +1023,34 @@ void VisualOverlayItem::mousePressEvent(QMouseEvent *event) {
         scale_start_ = QPointF(vm_->scaleX(), vm_->scaleY());
         scale_pixels_per_doubling_ = scale_geometry->pixels_per_doubling;
     }
-    pos_start_ = pos;
+    position_offset_ = position_offset;
+    position_moved_ = reposition;
     clip_start_ = clip;
     resize_x_ = handle ? handle->x : 0;
     resize_y_ = handle ? handle->y : 0;
     setKeepMouseGrab(true);
     event->accept();
     if (reposition)
-        vm_->updatePos(pos.x(), pos.y());
+        vm_->updatePos(position_offset.x(), position_offset.y(), true);
+}
+
+void VisualOverlayItem::mouseDoubleClickEvent(QMouseEvent *event) {
+    event->ignore();
+    if (!vm_ || !vm_->hasActiveLine() || event->button() != Qt::LeftButton)
+        return;
+    const auto tool = vm_->activeTool();
+    if (tool != VisualToolsViewModel::Standard && tool != VisualToolsViewModel::DragPos
+        && tool != VisualToolsViewModel::Move)
+        return;
+
+    const auto video = videoRect();
+    const auto res = playRes();
+    if (!video.contains(event->position()) || res.isEmpty())
+        return;
+    finishDrag();
+    const auto coord = toScript(event->position(), video, res);
+    vm_->translateSelectionTo(coord.x(), coord.y());
+    event->accept();
 }
 
 void VisualOverlayItem::moveDrag(const QPointF &point, Qt::KeyboardModifiers modifiers) {
@@ -1025,12 +1066,18 @@ void VisualOverlayItem::moveDrag(const QPointF &point, Qt::KeyboardModifiers mod
         return;
 
     if (drag_ == Drag::Position) {
-        // Avoid floating-point residue rewriting an untouched position on release.
-        if (delta.isNull() && pos_start_ == QPointF(vm_->posX(), vm_->posY()))
+        if (delta.isNull() && !position_moved_)
             return;
-        const QPointF pos = pos_start_ + delta;
-        if (finite(pos))
-            vm_->updatePos(pos.x(), pos.y());
+        position_moved_ = true;
+        const QPointF offset = position_offset_ + delta;
+        vm_->updatePos(offset.x(), offset.y(), !position_offset_.isNull());
+        return;
+    }
+    if (drag_ == Drag::Origin) {
+        if (!delta.isNull() || position_moved_) {
+            position_moved_ = true;
+            vm_->updateOrigin(delta.x(), delta.y());
+        }
         return;
     }
 
@@ -1073,10 +1120,10 @@ void VisualOverlayItem::moveDrag(const QPointF &point, Qt::KeyboardModifiers mod
             else
                 offset.setX(0);
         }
-        auto ends = move_start_;
-        ends[drag_ == Drag::MoveStart ? 0 : 1] += offset;
-        if (finite(ends[0]) && finite(ends[1]) && ends != moveEndpoints(*vm_))
-            vm_->updateMove(ends[0].x(), ends[0].y(), ends[1].x(), ends[1].y());
+        if (!offset.isNull() || move_endpoint_moved_) {
+            move_endpoint_moved_ = true;
+            vm_->updateMoveEndpoint(drag_ == Drag::MoveEnd, offset.x(), offset.y());
+        }
         return;
     }
     if (drag_ == Drag::Rotation) {

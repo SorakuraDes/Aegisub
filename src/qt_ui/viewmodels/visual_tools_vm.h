@@ -5,6 +5,8 @@
 #include <QString>
 #include <QVariantList>
 #include <array>
+#include <functional>
+#include <vector>
 #include <string>
 
 #include "../ass_tag_utils.h"
@@ -119,8 +121,10 @@ public:
     QString hoverCoordText() const { return hover_coord_text_; }
 
     bool beginDrag();
-    void updatePos(double sx, double sy);
-    void updateMove(double x1, double y1, double x2, double y2);
+    void translateSelectionTo(double sx, double sy);
+    void updatePos(double dx, double dy, bool translate);
+    void updateMoveEndpoint(bool end, double dx, double dy);
+    void updateOrigin(double dx, double dy);
     void updateRotationZ(double angleDeg);
     void updateRotationXY(double frx, double fry);
     void updateScale(double sx, double sy);
@@ -160,10 +164,23 @@ private:
     const AssStyle *activeStyle() const;
     void syncSelection();
     void refresh();
-    void refreshFromTags();
     void refreshPerspective();
     void onFileCommitted(int type, const AssDialogue *line);
-    void commitText(AssDialogue *line, std::string text, const char *description, bool amend);
+    struct Target {
+        AssDialogue *line;
+        aegisub_qt::Vec2 position;
+        aegisub_qt::Vec2 moveStart;
+        aegisub_qt::Vec2 moveEnd;
+        aegisub_qt::Vec2 origin;
+        bool hasMove;
+        bool hasOrigin;
+    };
+    std::vector<Target> selectedTargets() const;
+    static std::string displacePosition(const Target &target, std::string_view text,
+                                        double dx, double dy, bool translate);
+    const AssStyle *styleFor(const AssDialogue &line) const;
+    using TextUpdate = std::function<std::string(const Target &, std::string_view)>;
+    void commitBatch(const char *description, bool amend, const TextUpdate &update);
     void commitVectorClip(const char *description, bool amend);
     std::pair<aegisub_qt::Vec2, aegisub_qt::Vec2> lineBaseExtents(const AssDialogue &line,
                                                                  const AssStyle *style) const;
@@ -196,6 +213,8 @@ private:
     bool perspective_ready_ = false;
 
     QString hover_coord_text_;
+    std::vector<Target> drag_targets_;
+    aegisub_qt::PerspectiveParams drag_perspective_;
     bool dragging_ = false;
     bool committing_ = false;
     int drag_commit_id_ = -1;

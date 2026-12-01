@@ -134,8 +134,31 @@ const AssStyle *VisualToolsViewModel::activeStyle() const {
     const auto *line = activeLine();
     if (!line)
         return nullptr;
-    const auto *style = file_->GetStyle(line->Style);
+    return styleFor(*line);
+}
+
+const AssStyle *VisualToolsViewModel::styleFor(const AssDialogue &line) const {
+    const auto *style = file_->GetStyle(line.Style);
     return style ? style : file_->GetStyle("Default");
+}
+
+std::vector<VisualToolsViewModel::Target> VisualToolsViewModel::selectedTargets() const {
+    std::vector<Target> targets;
+    for (const int row : grid_model_->sortedSelectedRows()) {
+        auto *line = grid_model_->dialogueAt(row);
+        if (!line)
+            continue;
+        const auto [x, y] = aegisub_qt::defaultAnchorPos(*line, styleFor(*line), play_res_x_, play_res_y_);
+        const double offset = std::min(80.0, play_res_x_ / 2.0);
+        Target target{line, {x, y}, {x, y},
+                      {x + (x + offset <= play_res_x_ ? offset : -offset), y}, {x, y}, false, false};
+        const auto &text = line->Text.get();
+        target.hasMove = aegisub_qt::parseMove(text, &target.moveStart.x, &target.moveStart.y,
+                                              &target.moveEnd.x, &target.moveEnd.y);
+        target.hasOrigin = aegisub_qt::parseOrg(text, &target.origin.x, &target.origin.y);
+        targets.push_back(target);
+    }
+    return targets;
 }
 
 void VisualToolsViewModel::syncSelection() {
@@ -153,7 +176,7 @@ void VisualToolsViewModel::refresh() {
     // re-parsing the rounded tag text would make the handles drift mid-gesture.
     // Everything else (pos, rotation, scale, rect clip) is re-read so the
     // existing tools keep updating live while dragging.
-    const bool liveDrag = dragging_ && committing_;
+    const bool liveDrag = dragging_;
 
     const auto res = video_vm_->scriptResolution();
     play_res_x_ = res.width();
@@ -184,7 +207,8 @@ void VisualToolsViewModel::refresh() {
         rot_y_ = rotation.y;
         aegisub_qt::parseShear(text, &shear_x_, &shear_y_);
         aegisub_qt::parseScale(text, style, &scale_x_, &scale_y_);
-        has_rect_clip_ = aegisub_qt::parseRectClip(text, &clip_x1_, &clip_y1_, &clip_x2_, &clip_y2_);
+        bool inverse;
+        has_rect_clip_ = aegisub_qt::parseRectClip(text, &clip_x1_, &clip_y1_, &clip_x2_, &clip_y2_, &inverse);
         if (!liveDrag)
             aegisub_qt::parseVectorClip(text, &vector_clip_);
     }
@@ -326,9 +350,11 @@ void VisualToolsViewModel::onFileCommitted(int type, const AssDialogue *line) {
         return;
     if (!(type & (AssFile::COMMIT_DIAG_TEXT | AssFile::COMMIT_DIAG_META | AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES)))
         return;
+    if (!committing_)
+        drag_commit_id_ = -1;
     if (line && line != activeLine() && !(type & (AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES)))
         return;
-    if (!committing_)
+    if (!committing_ && (type & (AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES)))
         endDrag();
     if (type & AssFile::COMMIT_SCRIPTINFO)
         clearHoverCoord();
@@ -338,53 +364,97 @@ void VisualToolsViewModel::onFileCommitted(int type, const AssDialogue *line) {
 bool VisualToolsViewModel::beginDrag() {
     if (dragging_ || active_tool_ == Standard || !video_vm_->hasVideo() || !activeLine())
         return false;
+    drag_targets_ = selectedTargets();
+    if (drag_targets_.empty())
+        return false;
+    drag_perspective_ = perspective_;
     drag_commit_id_ = -1;
     dragging_ = true;
     return true;
 }
 
-void VisualToolsViewModel::updatePos(double sx, double sy) {
-    if (dragging_ && active_tool_ == DragPos && std::isfinite(sx) && std::isfinite(sy)) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setPosTag(line->Text.get(), sx, sy), "position subtitle", true);
-    }
+std::string VisualToolsViewModel::displacePosition(const Target &target, std::string_view text,
+                                                   double dx, double dy, bool translate) {
+    auto result = target.hasMove
+        ? aegisub_qt::setMoveTag(text, target.moveStart.x + dx, target.moveStart.y + dy,
+                                target.moveEnd.x + (translate ? dx : 0),
+                                target.moveEnd.y + (translate ? dy : 0))
+        : aegisub_qt::setPosTag(text, target.position.x + dx, target.position.y + dy);
+    if (translate && target.hasOrigin)
+        result = aegisub_qt::setOrgTag(result, target.origin.x + dx, target.origin.y + dy);
+    return result;
 }
 
-void VisualToolsViewModel::updateMove(double x1, double y1, double x2, double y2) {
-    if (dragging_ && active_tool_ == Move && std::isfinite(x1) && std::isfinite(y1)
-        && std::isfinite(x2) && std::isfinite(y2)) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setMoveTag(line->Text.get(), x1, y1, x2, y2), "move subtitle", true);
-    }
+void VisualToolsViewModel::translateSelectionTo(double sx, double sy) {
+    if (!activeLine() || !video_vm_->hasVideo() || !std::isfinite(sx) || !std::isfinite(sy))
+        return;
+    const double dx = sx - pos_x_, dy = sy - pos_y_;
+    if (dx == 0 && dy == 0)
+        return;
+    commitBatch("position subtitle", false, [=](const Target &target, std::string_view text) {
+        return displacePosition(target, text, dx, dy, true);
+    });
+}
+
+void VisualToolsViewModel::updatePos(double dx, double dy, bool translate) {
+    if (!dragging_ || active_tool_ != DragPos || !std::isfinite(dx) || !std::isfinite(dy))
+        return;
+    commitBatch("position subtitle", true, [=](const Target &target, std::string_view text) {
+        return displacePosition(target, text, dx, dy, translate);
+    });
+}
+
+void VisualToolsViewModel::updateMoveEndpoint(bool end, double dx, double dy) {
+    if (!dragging_ || active_tool_ != Move || !std::isfinite(dx) || !std::isfinite(dy))
+        return;
+    commitBatch("move subtitle", true, [=](const Target &target, std::string_view text) {
+        auto start = target.moveStart;
+        auto finish = target.moveEnd;
+        auto &point = end ? finish : start;
+        point.x += dx;
+        point.y += dy;
+        return aegisub_qt::setMoveTag(text, start.x, start.y, finish.x, finish.y);
+    });
+}
+
+void VisualToolsViewModel::updateOrigin(double dx, double dy) {
+    if (!dragging_ || !std::isfinite(dx) || !std::isfinite(dy))
+        return;
+    const bool onlyExistingOrigins = active_tool_ == DragPos;
+    commitBatch("move rotation origin", true, [=](const Target &target, std::string_view text) {
+        if (onlyExistingOrigins && !target.hasOrigin)
+            return std::string(text);
+        return aegisub_qt::setOrgTag(text, target.origin.x + dx, target.origin.y + dy);
+    });
 }
 
 void VisualToolsViewModel::updateRotationZ(double angleDeg) {
-    if (dragging_ && active_tool_ == RotateZ && std::isfinite(angleDeg)) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setRotationZTag(line->Text.get(), angleDeg), "rotate subtitle", true);
-    }
+    if (dragging_ && active_tool_ == RotateZ && std::isfinite(angleDeg))
+        commitBatch("rotate subtitle", true, [=](const Target &, std::string_view text) {
+            return aegisub_qt::setRotationZTag(text, angleDeg);
+        });
 }
 
 void VisualToolsViewModel::updateRotationXY(double frx, double fry) {
-    if (dragging_ && active_tool_ == RotateXY && std::isfinite(frx) && std::isfinite(fry)) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setRotationXYTags(line->Text.get(), frx, fry),
-                       "rotate subtitle on X/Y", true);
-    }
+    if (dragging_ && active_tool_ == RotateXY && std::isfinite(frx) && std::isfinite(fry))
+        commitBatch("rotate subtitle on X/Y", true, [=](const Target &, std::string_view text) {
+            return aegisub_qt::setRotationXYTags(text, frx, fry);
+        });
 }
 
 void VisualToolsViewModel::updateScale(double sx, double sy) {
-    if (dragging_ && active_tool_ == Scale && std::isfinite(sx) && std::isfinite(sy)) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setScaleTags(line->Text.get(), sx, sy), "scale subtitle", true);
-    }
+    if (dragging_ && active_tool_ == Scale && std::isfinite(sx) && std::isfinite(sy))
+        commitBatch("scale subtitle", true, [=](const Target &, std::string_view text) {
+            return aegisub_qt::setScaleTags(text, sx, sy);
+        });
 }
 
 void VisualToolsViewModel::updateRectClip(int x1, int y1, int x2, int y2) {
-    if (dragging_ && active_tool_ == RectClip) {
-        if (auto *line = activeLine())
-            commitText(line, aegisub_qt::setRectClipTag(line->Text.get(), x1, y1, x2, y2), "set rectangular clip", true);
-    }
+    if (dragging_ && active_tool_ == RectClip)
+        commitBatch("set rectangular clip", true, [=](const Target &, std::string_view text) {
+            return aegisub_qt::setRectClipTag(text, x1, y1, x2, y2,
+                                            aegisub_qt::inverseClipPolarity(text, false));
+        });
 }
 
 bool VisualToolsViewModel::moveVectorNode(int curve, int point, double sx, double sy) {
@@ -393,12 +463,8 @@ bool VisualToolsViewModel::moveVectorNode(int curve, int point, double sx, doubl
     if (curve < 0 || size_t(curve) >= vector_clip_.curves.size())
         return false;
     aegisub_qt::moveVectorClipPoint(vector_clip_, size_t(curve), point, {sx, sy});
-    if (auto *line = activeLine()) {
-        commitText(line, aegisub_qt::setVectorClip(line->Text.get(), vector_clip_),
-                   "edit vector clip", true);
-        return true;
-    }
-    return false;
+    commitVectorClip("edit vector clip", true);
+    return true;
 }
 
 bool VisualToolsViewModel::insertVectorNode(double sx, double sy) {
@@ -548,7 +614,15 @@ bool VisualToolsViewModel::updatePerspectiveHandle(int index, double sx, double 
     const auto solution = aegisub_qt::perspectiveQuadToParams(quad.data(), perspective_context_);
     if (!solution.valid)
         return false;
-    perspective_ = solution.params;
+    auto params = solution.params;
+    const double scaleX = drag_perspective_.fscx != 0 ? params.fscx / drag_perspective_.fscx : 1;
+    const double scaleY = drag_perspective_.fscy != 0 ? params.fscy / drag_perspective_.fscy : 1;
+    params.outline = {drag_perspective_.outline.x * scaleX, drag_perspective_.outline.y * scaleY};
+    params.shadow = {drag_perspective_.shadow.x * scaleX, drag_perspective_.shadow.y * scaleY};
+    if (!std::isfinite(params.outline.x) || !std::isfinite(params.outline.y)
+        || !std::isfinite(params.shadow.x) || !std::isfinite(params.shadow.y))
+        return false;
+    perspective_ = params;
     perspective_quad_ = quad;
     // Keep the properties the overlay reads for the guide grid in sync with the
     // solved transform; a later refresh() re-derives them from the tags.
@@ -561,9 +635,16 @@ bool VisualToolsViewModel::updatePerspectiveHandle(int index, double sx, double 
     scale_y_ = perspective_.fscy;
     org_x_ = perspective_.org.x;
     org_y_ = perspective_.org.y;
-    commitText(line, aegisub_qt::setPerspectiveTags(line->Text.get(), perspective_,
-                                                    perspective_context_),
-               "apply perspective", true);
+    commitBatch("apply perspective", true, [this](const Target &target, std::string_view text) {
+        auto context = perspective_context_;
+        const auto *style = styleFor(*target.line);
+        context.styleScalex = style ? style->scalex : 100.0;
+        context.styleScaley = style ? style->scaley : 100.0;
+        context.styleAngle = style ? style->angle : 0.0;
+        context.styleOutline = style ? style->outline_w : 0.0;
+        context.styleShadow = style ? style->shadow_w : 0.0;
+        return aegisub_qt::setPerspectiveTags(text, perspective_, context);
+    });
     emit visualStateChanged();
     return true;
 }
@@ -572,6 +653,7 @@ void VisualToolsViewModel::endDrag() {
     if (!dragging_)
         return;
     dragging_ = false;
+    drag_targets_.clear();
     drag_commit_id_ = -1;
     video_vm_->flushVisualSubtitleRefresh();
     // Re-read the committed (rounded) tags so the overlay matches the document.
@@ -581,14 +663,16 @@ void VisualToolsViewModel::endDrag() {
 
 void VisualToolsViewModel::clearRectClip() {
     endDrag();
-    if (auto *line = activeLine())
-        commitText(line, aegisub_qt::removeRectClipTag(line->Text.get()), "clear rectangular clip", false);
+    commitBatch("clear rectangular clip", false, [](const Target &, std::string_view text) {
+        return aegisub_qt::removeRectClipTag(text, true);
+    });
 }
 
 void VisualToolsViewModel::clearVectorClip() {
     endDrag();
-    if (auto *line = activeLine())
-        commitText(line, aegisub_qt::removeVectorClip(line->Text.get()), "clear vector clip", false);
+    commitBatch("clear vector clip", false, [](const Target &, std::string_view text) {
+        return aegisub_qt::removeVectorClip(text);
+    });
 }
 
 void VisualToolsViewModel::toggleVectorClipInverse() {
@@ -611,9 +695,12 @@ void VisualToolsViewModel::toggleVectorClipInverse() {
             {aegisub_qt::VectorClipType::Line, {x1, y2}, {x1, y1}, {}, {}},
         };
     }
-    vector_clip_.inverse = !vector_clip_.inverse;
-    commitText(line, aegisub_qt::setVectorClip(line->Text.get(), vector_clip_),
-               vector_clip_.inverse ? "invert vector clip" : "un-invert vector clip", false);
+    commitBatch(vector_clip_.inverse ? "un-invert vector clip" : "invert vector clip", false,
+                [this](const Target &, std::string_view text) {
+        auto path = vector_clip_;
+        path.inverse = !aegisub_qt::inverseClipPolarity(text, true);
+        return aegisub_qt::setVectorClip(text, path);
+    });
 }
 
 QVariantList VisualToolsViewModel::vectorClipPath() const {
@@ -653,21 +740,33 @@ QVariantList VisualToolsViewModel::perspectiveQuad() const {
 }
 
 void VisualToolsViewModel::commitVectorClip(const char *description, bool amend) {
-    auto *line = activeLine();
-    if (!line)
-        return;
     vector_clip_.found = true;
-    commitText(line, aegisub_qt::setVectorClip(line->Text.get(), vector_clip_), description, amend);
+    commitBatch(description, amend, [this](const Target &, std::string_view text) {
+        auto path = vector_clip_;
+        path.inverse = aegisub_qt::inverseClipPolarity(text, true);
+        return aegisub_qt::setVectorClip(text, path);
+    });
 }
 
-void VisualToolsViewModel::commitText(AssDialogue *line, std::string text, const char *description, bool amend) {
-    if (line->Text == text)
+void VisualToolsViewModel::commitBatch(const char *description, bool amend, const TextUpdate &update) {
+    const auto immediateTargets = amend ? std::vector<Target>{} : selectedTargets();
+    const auto &targets = amend ? drag_targets_ : immediateTargets;
+    std::vector<std::pair<AssDialogue *, std::string>> changes;
+    for (const auto &target : targets) {
+        const auto &before = target.line->Text.get();
+        auto after = update(target, before);
+        if (before != after)
+            changes.emplace_back(target.line, std::move(after));
+    }
+    if (changes.empty())
         return;
-    line->Text = std::move(text);
+    for (auto &[line, text] : changes)
+        line->Text = std::move(text);
+
     const QScopedValueRollback guard(committing_, true);
-    // The bridge returns the id written back through AssFile's commit bus.
     const int id = aegisub_qt::commit(file_, description, AssFile::COMMIT_DIAG_TEXT,
-                                      amend ? drag_commit_id_ : -1, line);
+                                      amend ? drag_commit_id_ : -1,
+                                      changes.size() == 1 ? changes.front().first : nullptr);
     if (amend && dragging_)
         drag_commit_id_ = id;
     video_vm_->scheduleVisualSubtitleRefresh();

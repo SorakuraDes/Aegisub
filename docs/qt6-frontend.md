@@ -4,6 +4,15 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 27B：视觉工具多选与批量撤销
+
+- Cross 双击及 Drag 双击按活动行到点击位置的位移平移选区，保留 `\move` 时间。位置、移动端点及原点手柄按各行起点应用位移。Rotate Z 的原点手柄对缺少 `\org` 的行使用该行位置。Rotate Z、Rotate XY、Scale、矩形及矢量裁剪将活动行算出的结果写入选区，裁剪保留各行极性。
+- Perspective 从活动行四边形求解同一组位置、原点、旋转、缩放和剪切。描边及阴影按活动行缩放变化计算，每个目标行按自己的样式默认值省略标签。
+- 拖拽开始时捕获选中行及起点。每次更新批量提交一次，松手时结束合并。未被保存点或其他编辑打断的手势可一步撤销和重做。单行合并更新快照中的对应行，多行更新使用完整快照。
+- 本阶段范围为现有视觉工具的批量写回。Rotate XY 原点手柄、Vector Clip 手绘与框选、Perspective 外部平面和 nofax/keep 模式仍属于交互差异。透视引导仍使用 Qt 字体度量。
+- 集成测试 `qt-stage27b-visual-batch` 覆盖八个工具、混合裁剪极性、样式默认值、选区快照、保存及其他编辑打断合并。离屏测试直接向覆盖层投递鼠标事件。验收日志位于 [Stage 27B 日志目录](../.build-tools/stage27b/)。
+- Qt 6.6.3 单目标和全量双轨构建均退出 0，离屏 Qt 回归 **22/22 PASS**。审计覆盖 **146/146** 个 Qt 翻译单元及有效头依赖，wx 头、宏和 PCH 命中均为 0。Qt 应用与四个测试可执行文件的 wx 静态库命中 **0/8**，Qt 应用 PE 无 wx DLL 导入。 [Qt 构建](../.build-tools/stage27b/qt-build.log) · [双轨构建](../.build-tools/stage27b/full-build.log) · [Qt 回归](../.build-tools/stage27b/qt-tests.log) · [零 wx 审计](../.build-tools/stage27b/wx-audit.log)
+
 ## Stage 27A：字幕网格交互与 EditBox 实时拼写
 
 - 字幕网格的 Shift+↑/↓ 沿可见行移动，保留文档行锚点。跨越折叠时，落点之间的隐藏行也进入选区。右键菜单覆盖 23 项，新增按卡拉 OK 合并、重组字幕和导出音频片段。两条字幕结构命令各提交一次撤销。WAV 导出复用当前音频 provider，连续覆盖所选行的最早起点至最晚终点。
@@ -664,7 +673,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Shift Times（Stage 11A）限制**：只平移 Start/End（不动样式/文本/图层），没有原版的 `shift_history.json`（最近 50 条历史）；没有预览/试算；时间输入按厘秒取整（`agi::Time` 的 int 转换），亚厘秒会丢；`Selection onward` 以首个选中行起算（无选中时用活动行），与原版「从第一个命中行往后全部行」一致；帧模式完全依赖已打开视频的帧率/时间戳映射（VFR 用 `FrameAtTime`/`TimeAtFrame` 的 START/END 语义），没有视频时该选项禁用；`Apply` 不关闭窗口（原版 Apply 即关窗），可连续调整多次，每次都是一条独立 Undo。
 - **SRT 读写（Stage 11A）限制**：写出固定 UTF-8（没有编码选择器，读入时仍自动检测）；ASS→SRT 会按原版规则丢样式/注释行、拆分或合并重叠/相同行（样式全部落到 `Default`，SRT 本身没有样式）；`SRTSubtitleFormat::CanSave()` 只在 `GetWriter` 时代替不了——Qt 侧直接实例化写出，不兼容的脚本（附件/非 Default 样式/不支持的覆写标签）不会提前弹警告，只是内容有损；没有 SRT 专属导入/导出选项（帧率、编码、默认样式目录仍走 `agi::Options` 默认值）；SRT 的 `<font color=...>` 等标签按原版 `SrtTagParser` 能力处理，不支持全部 HTML。
 - **bestsource** 在本机构建中被禁用（子模块 `libp2p` 在 bitbucket 需要认证），视频源只有 ffms2。
-- **视频视觉工具（Stage 22）限制**：三个新工具与既有视觉工具一样只改活动行（原版作用于全部选中行），Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与环境平面，不重算 `\xbord/\ybord/\xshad/\yshad`（缩放后描边/阴影粗细与原版略不同），文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见；`video/play/line` 等 10 个默认命令仍未接入。
+- **视频视觉工具（Stage 22）限制**：Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与环境平面，文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见；`video/play/line` 等 10 个默认命令仍未接入。
 
 ## 7. 验证方式
 

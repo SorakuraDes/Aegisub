@@ -288,6 +288,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage26a_integration_test.cpp',
         'stage26b_integration_test.cpp',
         'stage27a_integration_test.cpp',
+        'stage27b_integration_test.cpp',
     ), qt6_resources,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -388,6 +389,12 @@ test('qt-stage26a-subtitle-tools', stage15_integration_test,
     args: ['--stage26a'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
+)
+
+test('qt-stage27b-visual-batch', stage15_integration_test,
+    args: ['--stage27b'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software'],
+    timeout: 90,
 )
 
 test('qt-stage27a-grid-editbox', stage15_integration_test,

@@ -88,7 +88,7 @@ private:
     int undo_levels_ = 100;
     agi::signal::Connection undo_levels_subscription_;
 
-    void onPushState(const std::string &description, int *commit_id);
+    void onPushState(const std::string &description, int *commit_id, const AssDialogue *singleLine);
     std::shared_ptr<AssFile> makeSnapshot() const;
     void restoreTo(int pos);
     void trimHistory();

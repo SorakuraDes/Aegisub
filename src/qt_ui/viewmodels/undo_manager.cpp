@@ -1,6 +1,7 @@
 // Must come before any Qt header: agi::signal (via ass_file.h) has members
 // named `slots`, and Qt defines `signals`/`slots` as macros.
 #include "../../ass_file.h"
+#include "../../ass_dialogue.h"
 #include "../../options.h"
 
 #include "undo_manager.h"
@@ -17,8 +18,8 @@ UndoManager::UndoManager(AssFile *file, QObject *parent)
     if (file_) {
         push_state_connection_ = aegisub_qt::addUndoManager(
             file_,
-            [this](const std::string &description, int *commit_id, AssDialogue *) {
-                onPushState(description, commit_id);
+            [this](const std::string &description, int *commit_id, AssDialogue *singleLine) {
+                onPushState(description, commit_id, singleLine);
             });
     }
     if (config::opt) {
@@ -94,7 +95,7 @@ void UndoManager::markSaved() {
     emit isModifiedChanged();
 }
 
-void UndoManager::onPushState(const std::string &description, int *commit_id) {
+void UndoManager::onPushState(const std::string &description, int *commit_id, const AssDialogue *singleLine) {
     if (!file_)
         return;
 
@@ -106,7 +107,16 @@ void UndoManager::onPushState(const std::string &description, int *commit_id) {
     if (amend_id >= 0 && coalesce_allowed_ && !entries_.empty()
         && pos_ == int(entries_.size()) - 1 && entries_[size_t(pos_)].commit_id == amend_id) {
         Entry &entry = entries_[size_t(pos_)];
-        entry.file = makeSnapshot();
+        // A single-line amend can patch the current snapshot in place.
+        auto &events = entry.file->Events;
+        const auto line = singleLine ? std::find_if(events.begin(), events.end(),
+            [singleLine](const AssDialogue &candidate) { return candidate.Id == singleLine->Id; }) : events.end();
+        if (line == events.end())
+            entry.file = makeSnapshot();
+        else {
+            static_cast<AssDialogueBase &>(*line) = *singleLine;
+            entry.file->Properties = file_->Properties;
+        }
         if (!description.empty())
             entry.description = QString::fromUtf8(description.c_str(), int(description.size()));
         if (commit_id)

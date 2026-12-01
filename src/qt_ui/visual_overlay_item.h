@@ -46,13 +46,14 @@ protected:
     void hoverMoveEvent(QHoverEvent *event) override;
     void hoverLeaveEvent(QHoverEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseUngrabEvent() override;
 
 private:
     enum class Drag { None, Position, TranslateClip, ResizeClip, NewClip,
-                      MoveStart, MoveEnd, Rotation, RotateXY, ScaleX, ScaleY, ScaleCorner,
+                      MoveStart, MoveEnd, Origin, Rotation, RotateXY, ScaleX, ScaleY, ScaleCorner,
                       VectorNode, PerspectiveCorner };
 
     QSize playRes() const;
@@ -72,9 +73,10 @@ private:
     QRectF drag_video_;
     QSize drag_res_;
     QPointF drag_start_;
-    QPointF pos_start_;
+    QPointF position_offset_;
+    bool position_moved_ = false;
     QRectF clip_start_;
-    std::array<QPointF, 2> move_start_;
+    bool move_endpoint_moved_ = false;
     QPointF rotation_origin_;
     std::optional<double> rotation_last_ray_;
     double rotation_delta_ = 0;

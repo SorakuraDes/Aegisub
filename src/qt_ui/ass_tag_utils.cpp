@@ -224,12 +224,12 @@ Tag scalarEditRange(Tag tag) {
     return tag;
 }
 
-std::vector<Edit> rectEdits(std::string_view text, bool* hasVector = nullptr) {
+std::vector<Edit> rectEdits(std::string_view text, bool includeInverse, bool* hasVector = nullptr) {
     std::vector<Edit> edits;
     scanTags(text, [&](const Tag& tag) {
         if (!clipTag(tag)) return;
         std::array<int, 4> rect;
-        if (tag.name == "clip" && parseArgs(tag, rect)) edits.push_back({tag, {}});
+        if ((includeInverse || tag.name == "clip") && parseArgs(tag, rect)) edits.push_back({tag, {}});
         else if (hasVector && (tag.name == "iclip" || vectorClip(tag))) *hasVector = true;
     });
     return edits;
@@ -443,11 +443,12 @@ bool parseScale(std::string_view text, const AssStyle* style, double* x, double*
     return hasX || hasY || style;
 }
 
-bool parseRectClip(std::string_view text, int* x1, int* y1, int* x2, int* y2) {
+bool parseRectClip(std::string_view text, int* x1, int* y1, int* x2, int* y2, bool* inverse) {
     bool found = false;
     scanTags(text, [&](const Tag& tag) {
         std::array<int, 4> rect;
-        if (tag.name != "clip" || !parseArgs(tag, rect)) return;
+        if (!clipTag(tag) || (!inverse && tag.name == "iclip") || !parseArgs(tag, rect)) return;
+        if (inverse) *inverse = tag.name == "iclip";
         if (x1) *x1 = rect[0];
         if (y1) *y1 = rect[1];
         if (x2) *x2 = rect[2];
@@ -455,6 +456,23 @@ bool parseRectClip(std::string_view text, int* x1, int* y1, int* x2, int* y2) {
         found = true;
     });
     return found;
+}
+
+bool inverseClipPolarity(std::string_view text, bool vector) {
+    std::optional<bool> matching;
+    bool fallback = false;
+    scanTags(text, [&](const Tag& tag) {
+        if (!clipTag(tag)) return;
+        const bool inverse = tag.name == "iclip";
+        fallback |= inverse;
+        if (vectorClip(tag) == vector) matching = inverse;
+    });
+    return matching.value_or(fallback);
+}
+
+std::string setOrgTag(std::string_view text, double x, double y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return std::string(text);
+    return writePairTag(text, "org", "\\org(" + formatCoord(x) + ',' + formatCoord(y) + ')');
 }
 
 std::string setPosTag(std::string_view text, double x, double y) {
@@ -534,21 +552,21 @@ std::string setScaleTags(std::string_view text, double x, double y) {
     return insertLeadingTag(std::move(result), (hasX ? std::string{} : xTag) + (hasY ? std::string{} : yTag));
 }
 
-std::string setRectClipTag(std::string_view text, int x1, int y1, int x2, int y2) {
+std::string setRectClipTag(std::string_view text, int x1, int y1, int x2, int y2, std::optional<bool> inverse) {
     bool hasVector = false;
-    auto edits = rectEdits(text, &hasVector);
-    if (edits.empty() && hasVector) return std::string(text);
+    auto edits = rectEdits(text, inverse.has_value(), &hasVector);
+    if (!inverse && edits.empty() && hasVector) return std::string(text);
     if (x1 > x2) std::swap(x1, x2);
     if (y1 > y2) std::swap(y1, y2);
-    const auto tag = "\\clip(" + std::to_string(x1) + ',' + std::to_string(y1) + ',' +
+    const auto tag = std::string(inverse.value_or(false) ? "\\iclip(" : "\\clip(") + std::to_string(x1) + ',' + std::to_string(y1) + ',' +
                      std::to_string(x2) + ',' + std::to_string(y2) + ')';
     if (edits.empty()) return insertLeadingTag(std::string(text), tag);
     edits.back().replacement = tag;
     return applyEdits(text, edits);
 }
 
-std::string removeRectClipTag(std::string_view text) {
-    return applyEdits(text, rectEdits(text));
+std::string removeRectClipTag(std::string_view text, bool includeInverse) {
+    return applyEdits(text, rectEdits(text, includeInverse));
 }
 
 std::string resampleLineTags(std::string_view text, double scaleX, double scaleY) {
@@ -1214,6 +1232,20 @@ PerspectiveParams parsePerspectiveParams(std::string_view text, const AssStyle* 
     parseRotationXY(text, text_style, &params.rotation);
     parseShear(text, &params.fax, &params.fay);
     parseScale(text, style, &params.fscx, &params.fscy);
+    const auto readAxes = [&](std::string_view both, std::string_view xTag,
+                              std::string_view yTag, double fallback) {
+        std::optional<double> combined, xAxis, yAxis;
+        scanTags(text, [&](const Tag& tag) {
+            auto* output = tag.name == both ? &combined : tag.name == xTag ? &xAxis
+                         : tag.name == yTag ? &yAxis : nullptr;
+            double value;
+            if (output && !*output && readScalar(tag, value)) *output = value;
+        });
+        const auto base = combined.value_or(fallback);
+        return Vec2{xAxis.value_or(base), yAxis.value_or(base)};
+    };
+    params.outline = readAxes("bord", "xbord", "ybord", style ? style->outline_w : 0.0);
+    params.shadow = readAxes("shad", "xshad", "yshad", style ? style->shadow_w : 0.0);
     double x = 0, y = 0;
     if (parseOrg(text, &x, &y)) {
         params.org = {x, y};
@@ -1373,7 +1405,8 @@ std::string setPerspectiveTags(std::string_view text, const PerspectiveParams& p
     const double values[] = {
         params.fax, params.fay, params.fscx, params.fscy, params.rotation.x,
         params.rotation.y, params.rotation.z, params.pos.x, params.pos.y,
-        params.org.x, params.org.y,
+        params.org.x, params.org.y, params.outline.x, params.outline.y,
+        params.shadow.x, params.shadow.y,
     };
     for (double value : values)
         if (!std::isfinite(value)) return std::string(text);
@@ -1397,12 +1430,23 @@ std::string setPerspectiveTags(std::string_view text, const PerspectiveParams& p
         wrap("frz", params.rotation.z, 4, context.styleAngle),
         wrap("frx", params.rotation.x, 4, 0),
         wrap("fry", params.rotation.y, 4, 0),
+        {"fr", {}},
+        {"bord", {}},
+        {"shad", {}},
+        wrap("xbord", params.outline.x, 2, context.styleOutline),
+        wrap("ybord", params.outline.y, 2, context.styleOutline),
+        wrap("xshad", params.shadow.x, 2, context.styleShadow),
+        wrap("yshad", params.shadow.y, 2, context.styleShadow),
     };
 
     auto result = writeScalarTags(text, writes);
     result = writePairTag(result, "org",
                           "\\org(" + formatDecimal(params.org.x, 2) + ',' + formatDecimal(params.org.y, 2) + ')');
-    result = writePairTag(result, "pos",
+    std::vector<Edit> moves;
+    scanTags(result, [&](const Tag& tag) {
+        if (tag.name == "move" && tag.parenthesized) moves.push_back({tag, {}});
+    });
+    result = writePairTag(applyEdits(result, moves), "pos",
                           "\\pos(" + formatDecimal(params.pos.x, 2) + ',' + formatDecimal(params.pos.y, 2) + ')');
     if (changed) *changed = result != text;
     return result;

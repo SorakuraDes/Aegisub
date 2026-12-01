@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,7 +41,9 @@ bool parseRotationZ(std::string_view text, const AssStyle* style, double* angleD
 // Use the style or 100% for each missing axis; return whether any override or style was found.
 bool parseScale(std::string_view text, const AssStyle* style, double* x, double* y);
 // Read the last valid top-level rectangular clip, ignoring vectors and iclip.
-bool parseRectClip(std::string_view text, int* x1, int* y1, int* x2, int* y2);
+bool parseRectClip(std::string_view text, int* x1, int* y1, int* x2, int* y2,
+                   bool* inverse = nullptr);
+bool inverseClipPolarity(std::string_view text, bool vector);
 
 // --- Stage 22: 3D rotation (Rotate XY) ---------------------------------------
 // Read the first top-level \frx and \fry; \frz/\fr fall back to the style, and
@@ -112,6 +115,8 @@ struct PerspectiveParams {
     Vec2 pos;                         ///< \pos or the alignment/margin anchor
     Vec2 org;                         ///< \org (equals pos when absent)
     bool hasOrg = false;
+    Vec2 outline;
+    Vec2 shadow;
 };
 
 /// Inputs the projection needs beyond the tags themselves.
@@ -162,6 +167,7 @@ bool quadIsConvex(const Vec2 quad[4]);
 // Set a static position, removing competing top-level pos/move tags.
 // Nonfinite coordinates leave the text unchanged.
 std::string setPosTag(std::string_view text, double x, double y);
+std::string setOrgTag(std::string_view text, double x, double y);
 // Update an existing move or convert the first position in place, removing competitors.
 // The first valid existing move supplies its original optional times.
 std::string setMoveTag(std::string_view text, double x1, double y1, double x2, double y2);
@@ -171,8 +177,11 @@ std::string setRotationZTag(std::string_view text, double angleDeg);
 std::string setScaleTags(std::string_view text, double x, double y);
 // Replace existing ordinary rectangles; never edit vector or inverse clips.
 // Do not add a rectangle when only a vector or inverse clip is present.
-std::string setRectClipTag(std::string_view text, int x1, int y1, int x2, int y2);
-std::string removeRectClipTag(std::string_view text);
+// Supplying the polarity allows editing inverse rectangles and creating a
+// rectangle on a line with a vector clip. The two clip shapes stay independent.
+std::string setRectClipTag(std::string_view text, int x1, int y1, int x2, int y2,
+                           std::optional<bool> inverse = std::nullopt);
+std::string removeRectClipTag(std::string_view text, bool includeInverse = false);
 
 // Scale positions, moves, origins, rectangular clips, and absolute font sizes
 // in place, including tags in transforms. Vector clips and move times are kept.
