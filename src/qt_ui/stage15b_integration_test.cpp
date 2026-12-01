@@ -185,7 +185,7 @@ bool translatedMenus(QQuickWindow *window) {
         return result;
     };
     const QStringList direct{QStringLiteral("样式管理器…"), QStringLiteral("样式助手…"),
-        QStringLiteral("翻译助手…"), QStringLiteral("重设分辨率…"), QStringLiteral("插入行"),
+        QStringLiteral("翻译助手…"), QStringLiteral("重设分辨率…"), QStringLiteral("拼写检查器…"), QStringLiteral("插入行"),
         QStringLiteral("重复行"), QStringLiteral("以当前帧前分割行"), QStringLiteral("以当前帧后分割行"),
         QStringLiteral("删除行"), QStringLiteral("合并行"), QStringLiteral("展开所有折叠"),
         QStringLiteral("收起所有折叠"), QStringLiteral("清除所有折叠"), QStringLiteral("排序所有行"),

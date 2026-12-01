@@ -20,6 +20,8 @@
 #include "viewmodels/preferences_vm.h"
 #include "viewmodels/hotkey_vm.h"
 #include "viewmodels/assistant_vms.h"
+#include "viewmodels/spell_checker_vm.h"
+#include "viewmodels/timing_processor_vm.h"
 #include "viewmodels/mru_vm.h"
 #include "viewmodels/log_vm.h"
 #include "viewmodels/theme_vm.h"
@@ -113,6 +115,7 @@ int runStage21IntegrationTest(QQmlApplicationEngine &engine);
 int runStage22IntegrationTest(QQmlApplicationEngine &engine);
 int runStage23IntegrationTest(QQmlApplicationEngine &engine);
 int runStage25IntegrationTest(QQmlApplicationEngine &engine);
+int runStage26AIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -141,6 +144,8 @@ int main(int argc, char *argv[]) {
     bool stage22Test = false;
     bool stage23Test = false;
     bool stage25Test = false;
+    bool stage26ATest = false;
+    bool stage26ARestart = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -161,8 +166,10 @@ int main(int argc, char *argv[]) {
         stage22Test |= QByteArray(argv[i]) == "--stage22";
         stage23Test |= QByteArray(argv[i]) == "--stage23";
         stage25Test |= QByteArray(argv[i]) == "--stage25";
+        stage26ATest |= QByteArray(argv[i]) == "--stage26a";
+        stage26ARestart |= QByteArray(argv[i]) == "--stage26a-restart";
     }
-    reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
+    reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart || stage26ARestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
     if (!reloadTest) {
         if (!testConfig.isValid()) {
@@ -230,6 +237,8 @@ int main(int argc, char *argv[]) {
     VideoViewModel videoVM(&script, &gridModel, &undoManager);
     StylingAssistantViewModel stylingAssistantVM(script, gridModel, videoVM, undoManager);
     TranslationAssistantViewModel translationAssistantVM(script, gridModel, videoVM, undoManager);
+    SpellCheckerViewModel spellCheckerVM(script, gridModel, editBoxVM);
+    TimingProcessorViewModel timingProcessorVM(script, gridModel, videoVM);
     propertiesVM.setVideoViewModel(&videoVM);
     AudioViewModel audioVM(&script, &gridModel, &undoManager);
     // Stage 19B: karaoke split/timing view model. It shares the wx-free
@@ -330,6 +339,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("hotkeyVM", &hotkeyVM);
     engine.rootContext()->setContextProperty("stylingAssistantVM", &stylingAssistantVM);
     engine.rootContext()->setContextProperty("translationAssistantVM", &translationAssistantVM);
+    engine.rootContext()->setContextProperty("spellCheckerVM", &spellCheckerVM);
+    engine.rootContext()->setContextProperty("timingProcessorVM", &timingProcessorVM);
     engine.rootContext()->setContextProperty("mruVM", &mruVM);
     engine.rootContext()->setContextProperty("logVM", &logVM);
     engine.rootContext()->setContextProperty("automationVM", &automationVM);
@@ -445,6 +456,7 @@ int main(int argc, char *argv[]) {
 #ifdef AEGISUB_STAGE15_TEST
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
+    if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);
     if (stage22Test) return runStage22IntegrationTest(engine);
     if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);

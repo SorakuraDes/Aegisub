@@ -79,9 +79,14 @@ bool captureThemes(QQuickWindow *window, QObject *theme, TranslationService *i18
                 if (!background) return false;
                 const auto fillRegion = pixels(background).adjusted(7, 4, -7, -4);
                 int fillPixels = 0, inkPixels = 0;
-                for (int y = fillRegion.top(); y <= fillRegion.bottom(); ++y)
-                    for (int x = fillRegion.left(); x <= fillRegion.right(); ++x)
-                        fillPixels += image.pixelColor(x, y).rgb() == fill.rgb();
+                for (int y = fillRegion.top(); y <= fillRegion.bottom(); ++y) {
+                    for (int x = fillRegion.left(); x <= fillRegion.right(); ++x) {
+                        const auto pixel = image.pixelColor(x, y);
+                        // Match the one-step software-renderer rounding allowed for the panel.
+                        fillPixels += pixel.alpha() == 255 && std::abs(pixel.red() - fill.red()) <= 1
+                            && std::abs(pixel.green() - fill.green()) <= 1 && std::abs(pixel.blue() - fill.blue()) <= 1;
+                    }
+                }
                 const auto region = pixels(label);
                 for (int y = region.top(); y <= region.bottom(); ++y)
                     for (int x = region.left(); x <= region.right(); ++x) {

@@ -40,6 +40,7 @@
     command("video/play/line", "Styling Assistant", [&] { videoVM.playActiveLine(); }, [&] { return videoVM.hasVideo(); });
     command("video/play/line", "Translation Assistant", [&] { videoVM.playActiveLine(); }, [&] { return videoVM.hasVideo(); });
     command("tool/resampleres", "Default", [main] { showCommandUi(main, "tool/resampleres"); });
+    command("subtitle/spellcheck", "Default", [main] { showCommandUi(main, "subtitle/spellcheck"); });
     command("subtitle/insert/before", "Default", [&] { gridModel.insertBefore(gridModel.activeRow()); });
     command("subtitle/insert/after", "Default", [&] { gridModel.insertAfter(gridModel.activeRow()); });
     command("subtitle/insert/before/videotime", "Default", [&] { gridModel.insertAtVideoTime(false); }, [&] { return videoVM.hasVideo(); });
@@ -61,6 +62,7 @@
     command("tool/line/select", "Default", [main] { showCommandUi(main, "tool/line/select"); });
     command("subtitle/select/all", "Subtitle Grid", [&] { gridModel.selectAll(); });
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
+    command("tool/time/postprocess", "Default", [main] { showCommandUi(main, "tool/time/postprocess"); });
     command("time/snap/start_video", "Default", [&] { gridModel.snapToVideo(true); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/snap/end_video", "Default", [&] { gridModel.snapToVideo(false); }, [&] { return videoVM.hasVideo() && gridModel.selectionCount() > 0; });
     command("time/snap/scene", "Default", [&] { videoVM.snapToScene(); }, [&] { return videoVM.hasVideo() && videoVM.keyframeCount() > 0 && gridModel.selectionCount() > 0; });

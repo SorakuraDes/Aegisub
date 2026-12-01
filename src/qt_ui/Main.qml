@@ -379,7 +379,8 @@ ApplicationWindow {
     readonly property bool canJump: videoVM.hasVideo && gridModel.activeRow >= 0
 
     // In-window dialogs share the main QQuickWindow.
-    readonly property bool hotkeysBlocked: unsavedDialog.visible || linkedMediaDialog.visible || assistantNotice.visible
+    readonly property bool hotkeysBlocked: unsavedDialog.visible || linkedMediaDialog.visible
+                                           || assistantNotice.visible || subtitleToolNotice.visible
         || jumpDialog.visible || detailsDialog.visible || resampleDialog.visible
         || attachmentsDialog.visible || languageDialog.visible || exportSubtitlesDialog.visible
         || automationManagerDialog.visible || automationErrorDialog.visible || automationForm.visible
@@ -470,8 +471,10 @@ ApplicationWindow {
             }
             break
         case "tool/resampleres": resampleDialog.open(); break
+        case "subtitle/spellcheck": spellCheckerDialog.openDialog(); break
         case "tool/line/select": mainWindow.openSelectLines(); break
         case "time/shift": mainWindow.openShiftTimes(); break
+        case "tool/time/postprocess": timingProcessorDialog.openDialog(); break
         case "video/open": videoDialog.open(); break
         case "video/open/dummy": dummyVideoDialog.openDialog(); break
         case "video/details": detailsDialog.refresh(); detailsDialog.open(); break
@@ -594,6 +597,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Styling Assistant..."); commandId: "tool/style/assistant" }
             CommandMenuItem { text: i18n.t("Translation Assistant..."); commandId: "tool/translation_assistant" }
             CommandMenuItem { text: i18n.t("Resample Resolution..."); commandId: "tool/resampleres"}
+            CommandMenuItem { text: i18n.t("Spell Checker..."); commandId: "subtitle/spellcheck" }
             MenuSeparator {}
             Menu {
                 title: i18n.t("Insert Lines")
@@ -670,6 +674,7 @@ ApplicationWindow {
             width: 290
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Shift Times..."); commandId: "time/shift"}
+            CommandMenuItem { text: i18n.t("Timing Post-Processor..."); commandId: "tool/time/postprocess" }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Snap Start to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/start_video"}
             CommandMenuItem { text: i18n.t("Snap End to Video"); enabled: mainWindow.canSplit; commandId: "time/snap/end_video"}
@@ -876,6 +881,40 @@ ApplicationWindow {
     LanguageDialog { id: languageDialog }
     StylingAssistantDialog { id: stylingAssistantDialog; transientParent: mainWindow }
     TranslationAssistantDialog { id: translationAssistantDialog; transientParent: mainWindow }
+    SpellCheckerDialog { id: spellCheckerDialog; transientParent: mainWindow }
+    TimingProcessorDialog { id: timingProcessorDialog; transientParent: mainWindow }
+    Connections {
+        target: documentVM
+        function onDocumentReloaded() { if (spellCheckerDialog.visible) spellCheckerDialog.close() }
+    }
+    Connections {
+        target: spellCheckerVM
+        function onNotice(message) {
+            subtitleToolNotice.title = i18n.t("Spell Checker")
+            subtitleToolNotice.message = i18n.t(message)
+            subtitleToolNotice.open()
+        }
+    }
+    Connections {
+        target: timingProcessorVM
+        function onNotice(message) {
+            subtitleToolNotice.title = i18n.t("Timing Post-Processor")
+            subtitleToolNotice.message = i18n.t(message)
+            subtitleToolNotice.open()
+        }
+    }
+    Dialog {
+        id: subtitleToolNotice
+        objectName: "subtitleToolNotice"
+        property string message: ""
+        anchors.centerIn: parent
+        width: Math.min(480, mainWindow.width - 32)
+        modal: true
+        contentItem: Label { text: subtitleToolNotice.message; wrapMode: Text.WordWrap }
+        footer: DialogButtonBox {
+            ToolDialogButton { text: i18n.t("OK"); primary: true; onClicked: subtitleToolNotice.close() }
+        }
+    }
     Connections {
         target: translationAssistantVM
         function onFinished() {

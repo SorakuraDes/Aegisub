@@ -434,6 +434,10 @@ void EditBoxViewModel::setText(const QString &value) {
     emit textChanged();
 }
 
+int EditBoxViewModel::editorCursorByteOffset() const {
+    return utf16ToByteOffset(text(), editor_cursor_position_);
+}
+
 void EditBoxViewModel::setEditorCursorPosition(int position) {
     position = std::max(0, position);
     if (position == editor_cursor_position_)

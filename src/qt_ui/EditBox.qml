@@ -116,6 +116,11 @@ Rectangle {
         else editBoxVM.marginV = clamped
     }
 
+    Connections {
+        target: spellCheckerVM
+        function onHighlightRequested(start, end) { textArea.select(start, end) }
+    }
+
     // Shift+Enter: insert a literal ASS hard line break ("\N" in the file).
     function insertLineBreak() {
         const start = textArea.selectionStart

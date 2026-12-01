@@ -131,6 +131,7 @@ public:
 
     QStringList availableStyles() const;
     int editorCursorPosition() const { return editor_cursor_position_; }
+    int editorCursorByteOffset() const;
     void setEditorCursorPosition(int position);
     /// Insert or update a colour override tag at the body caret:
     /// 0 = \1c/\c, 1 = \2c, 2 = \3c, 3 = \4c. The colour is the line style's

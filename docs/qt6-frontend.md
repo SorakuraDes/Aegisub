@@ -4,6 +4,18 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 26A：Spell Checker 与 Timing Post-Processor
+
+基线为 `feature@b04357459`。Subtitle 菜单在 Resample Resolution 下方提供 Spell Checker，Timing 菜单在 Shift Times 下方提供 Timing Post-Processor。两个工具的字幕改动均通过 Qt 提交桥进入现有撤销栈。
+
+- **Spell Checker** 以非模态单实例运行。Qt 的 ASS 静态目标直接编译原版 Hunspell 后端，沿用 `deps_no_wx` 和 `libhunspell.a`。词典优先从 `Path/Dictionary` 加载，后备路径为 `?dictionary`，每种语言需在同一目录配对 `.aff` 与 `.dic`。`?user/dictionaries/user_<lang>.dic` 即时保存自定义词。无词典或读写失败时显示提示。配置语言不可用时，下拉按 `en`、`en_US`、首项回退显示，用户选择后才写语言键。
+- `TokenizeDialogueBody` / `SplitWords` 复用 ICU 分词，Qt 启动为共享分词器初始化 UTF-8 C++ locale。从活动行编辑器光标开始按脚本顺序回绕，命中时单选该行并转换 UTF-8 字节区间为编辑器的 UTF-16 选区。Replace 产生独立的文本提交，Replace All 的自动替换按当次查找合并为一条撤销记录。
+- **Timing Post-Processor** 以模态窗口运行，沿用原版 `Tool/Timing Post Processor/*` 键和样式/选区过滤。依次执行 Lead-in、Lead-out、Adjacent 和 Keyframe snapping。吸附使用当前生效的帧时基与关键帧，End 使用最近关键帧的前一帧。每次有效应用生成一条 `COMMIT_DIAG_TIME`，一次撤销回退整批。
+- 集成测试注册为 `qt-stage26a-subtitle-tools`。用临时词典、脚本和 VFR 时间码覆盖两个工具及重启持久化。设置 `AEGISUB_STAGE26A_SCREENSHOTS` 可输出两窗口的 EN/简中、深/浅主题截图，检查不透明背景和主按钮对比度。本地验收日志和截图放在 `.build-tools/stage26a/`。
+- Qt 单目标和双轨构建均退出 0。Ninja 编译数据库和有效头依赖记录覆盖 138/138 个 Qt 翻译单元，wx 头、宏和 PCH 命中均为 0。Qt 应用及测试链接的 wx 静态库命中 0/8，Qt PE 无 wx DLL 导入。8 张截图的背景均为不透明，Replace / OK 对比度在浅色和深色下分别为 6.70:1 和 10.59:1，Cancel 为 12.52:1 和 11.43:1。
+- Stage 15B 的简中菜单用例包含新入口。Stage 17A 的附件按钮填充色检查沿用面板的每通道 1 级舍入容差，仍检查填充面积、Alpha 255 和文字对比度。
+- Qt 6.6.3 离屏软件渲染下，`meson test -C build --no-rebuild -j1 'qt-*'` 为 **19/19 PASS，退出 0**。本机测试显式指定仓库 Qt 的插件和 QML 目录，并为测试及其子进程设置 `QT_QPA_FONTDIR=C:/Windows/Fonts`。
+
 ## Stage 25：Styling Assistant、Translation Assistant 与按行播放
 
 基线为 `feature@6860b634b`。Subtitle 菜单在 Styles Manager 下方提供两个助手。Styling Assistant 是非模态单实例窗口，按 ASS 样式表顺序做大小写不敏感的前缀补全。单击样式或按 F8 在当前行提交，双击或 Enter 提交并切到下一行。每次提交写入活动行的样式并生成独立撤销记录。

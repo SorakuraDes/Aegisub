@@ -15,9 +15,8 @@
 #include <libaegisub/option.h>
 #include <libaegisub/path.h>
 
-#ifdef _WIN32
 #include <boost/locale/generator.hpp>
-#endif
+#include <boost/locale/localization_backend.hpp>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -29,6 +28,7 @@
 #include <cstdio>
 #include <deque>
 #include <exception>
+#include <locale>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -221,10 +221,15 @@ bool InitializeCore(QString *error) {
         return true;
 
     try {
+        // The shared ASS word splitter gets its ICU boundary facet from the
+        // default C++ locale. Keep it independent of the UI language catalog.
+        auto backends = boost::locale::localization_backend_manager::global();
+        backends.select("icu");
+        const auto utf8 = boost::locale::generator(backends).generate("en_US.UTF-8");
+        std::locale::global(utf8);
 #ifdef _WIN32
         // The shared providers pass path::string() to FFMS2, which expects UTF-8.
-        // Match the wx filesystem locale without changing the process locale.
-        agi::fs::path::imbue(boost::locale::generator().generate("en_US.UTF-8"));
+        agi::fs::path::imbue(utf8);
 #endif
         trace(QStringLiteral("step: dispatch/log"));
         // libaegisub's logging is used all over the core; without a sink every

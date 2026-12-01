@@ -5,6 +5,8 @@
     <file>AssistantKeys.qml</file>
     <file>StylingAssistantDialog.qml</file>
     <file>TranslationAssistantDialog.qml</file>
+    <file>SpellCheckerDialog.qml</file>
+    <file>TimingProcessorDialog.qml</file>
     <file>SubtitleGrid.qml</file>
     <file>EditBox.qml</file>
     <file>AboutWindow.qml</file>
