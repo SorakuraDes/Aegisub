@@ -18,6 +18,27 @@
     command("subtitle/find/next", "Default", [main] { showCommandUi(main, "subtitle/find/next"); });
     command("edit/find_replace", "Default", [main] { showCommandUi(main, "edit/find_replace"); });
     command("tool/style/manager", "Default", [main] { showCommandUi(main, "tool/style/manager"); });
+    command("tool/style/assistant", "Default", [main] { showCommandUi(main, "tool/style/assistant"); });
+    command("tool/translation_assistant", "Default", [main] { showCommandUi(main, "tool/translation_assistant"); });
+    command("tool/styling_assistant/commit", "Styling Assistant", [&] { stylingAssistantVM.commit(true); });
+    command("tool/styling_assistant/preview", "Styling Assistant", [&] { stylingAssistantVM.commit(false); });
+    command("grid/line/prev", "Styling Assistant", [&] { stylingAssistantVM.step(-1); });
+    command("grid/line/next", "Styling Assistant", [&] { stylingAssistantVM.step(1); });
+    command("tool/translation_assistant/commit", "Translation Assistant", [&] { translationAssistantVM.commit(true); });
+    command("tool/translation_assistant/preview", "Translation Assistant", [&] { translationAssistantVM.commit(false); });
+    command("tool/translation_assistant/next", "Translation Assistant", [&] { translationAssistantVM.step(1); });
+    command("tool/translation_assistant/prev", "Translation Assistant", [&] { translationAssistantVM.step(-1); });
+    command("tool/translation_assistant/insert_original", "Translation Assistant", [&] { translationAssistantVM.insertOriginal(); });
+    command("video/play/line", "Default", [&] { videoVM.playActiveLine(); }, [&] { return videoVM.hasVideo() && gridModel.getActiveDialogue(); });
+    const auto playAssistantAudio = [&] {
+        videoVM.stopPlayback();
+        audioVM.playSelection();
+    };
+    const auto canPlayAssistantAudio = [&] { return audioVM.hasAudio(); };
+    command("audio/play/selection", "Styling Assistant", playAssistantAudio, canPlayAssistantAudio);
+    command("audio/play/selection", "Translation Assistant", playAssistantAudio, canPlayAssistantAudio);
+    command("video/play/line", "Styling Assistant", [&] { videoVM.playActiveLine(); }, [&] { return videoVM.hasVideo(); });
+    command("video/play/line", "Translation Assistant", [&] { videoVM.playActiveLine(); }, [&] { return videoVM.hasVideo(); });
     command("tool/resampleres", "Default", [main] { showCommandUi(main, "tool/resampleres"); });
     command("subtitle/insert/before", "Default", [&] { gridModel.insertBefore(gridModel.activeRow()); });
     command("subtitle/insert/after", "Default", [&] { gridModel.insertAfter(gridModel.activeRow()); });

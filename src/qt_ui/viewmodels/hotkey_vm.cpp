@@ -31,6 +31,14 @@
 #include <utility>
 
 namespace {
+QString assistantContext(const QQuickWindow *window) {
+    if (!window) return {};
+    const auto context = window->property("assistantHotkeyContext").toString();
+    if (context == QLatin1String("Styling Assistant") || context == QLatin1String("Translation Assistant"))
+        return context;
+    return {};
+}
+
 const auto defaultContext = QStringLiteral("Default");
 const auto alwaysContext = QStringLiteral("Always");
 const auto editContext = QStringLiteral("Subtitle Edit Box");
@@ -611,7 +619,9 @@ bool HotkeyViewModel::restoreDefaults() {
 
 QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &context) const {
     const auto focus = focusInfo(state_->main ? state_->main->activeFocusItem() : nullptr);
-    const auto requested = state_->main || context.isEmpty() ? focus.context : context;
+    const bool assistant = context == QLatin1String("Styling Assistant") ||
+                           context == QLatin1String("Translation Assistant");
+    const auto requested = !assistant && (state_->main || context.isEmpty()) ? focus.context : context;
     if (!state_->handler(commandId, requested)) return {};
     const auto order = {state_->always ? alwaysContext : QString{}, requested, defaultContext};
     QSet<QString> checked;
@@ -623,7 +633,7 @@ QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &c
             if (!supportedKey(key) || state_->menuWinner(requested, key) != commandId) continue;
             const auto chord = qtCombination(key);
             const QKeyEvent event(QEvent::KeyPress, chord.key(), chord.keyboardModifiers());
-            if (!textBlocks(focus, event, commandId)) return displayKey(key);
+            if (assistant || !textBlocks(focus, event, commandId)) return displayKey(key);
         }
     }
     return {};
@@ -631,7 +641,8 @@ QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &c
 
 bool HotkeyViewModel::dispatch(const QString &id) {
     const auto focus = focusInfo(state_->main ? state_->main->activeFocusItem() : nullptr);
-    const auto *handler = state_->handler(id, focus.context);
+    const auto context = assistantContext(qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow()));
+    const auto *handler = state_->handler(id, context.isEmpty() ? focus.context : context);
     if (!handler) return false;
     const auto command = *handler;
     if (command.enabled && !command.enabled()) return false;
@@ -682,7 +693,8 @@ bool HotkeyViewModel::eventFilter(QObject *watched, QEvent *event) {
         }
         return true;
     }
-    if (window != state_->main) return false;
+    const auto assistant = assistantContext(window);
+    if (window != state_->main && assistant.isEmpty()) return false;
     auto *focus = window->activeFocusItem();
     if (type == QEvent::InputMethod) {
         if (focus) {
@@ -697,17 +709,29 @@ bool HotkeyViewModel::eventFilter(QObject *watched, QEvent *event) {
     const auto &key = *static_cast<QKeyEvent *>(event);
     const auto combination = eventKey(key);
     if (combination.isEmpty()) return false;
-    const auto id = state_->scan(info.context, combination);
-    if (textBlocks(info, key, id)) return false;
+    const auto context = assistant.isEmpty() ? info.context : assistant;
+    const auto id = state_->scan(context, combination);
+    if (assistant.isEmpty()) {
+        if (textBlocks(info, key, id)) return false;
+    } else {
+        const auto boundIn = [&](const QString &name) {
+            return bindings(state_->map.value(name).toObject().value(id)).contains(combination);
+        };
+        const bool medusa = state_->always && boundIn(alwaysContext);
+        const bool deleteLine = id == QLatin1String("edit/line/delete") &&
+                                combination == QLatin1String("Ctrl-Delete");
+        if (!medusa && !deleteLine && !boundIn(assistant))
+            return false;
+    }
     std::function<void()> action;
-    if (const auto *handler = state_->bindingHandler(id, info.context, combination)) {
+    if (const auto *handler = state_->bindingHandler(id, context, combination)) {
         const auto command = *handler;
         if (!command.enabled || command.enabled()) action = command.action;
     }
     if (!action && info.body && (combination == QLatin1String("Shift-Enter") || combination == QLatin1String("Shift-KP_Enter")))
         action = state_->softLineBreak;
-    if (!action) return false;
+    if (!action && assistant.isEmpty()) return false;
     event->accept();
-    if (type == QEvent::KeyPress && !key.isAutoRepeat()) action();
+    if (action && type == QEvent::KeyPress && !key.isAutoRepeat()) action();
     return true;
 }

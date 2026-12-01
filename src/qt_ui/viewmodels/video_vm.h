@@ -267,6 +267,8 @@ public:
     Q_INVOKABLE void seekToActiveLine();
     Q_INVOKABLE void seekToActiveLineEnd();
     Q_INVOKABLE void togglePlay();
+    Q_INVOKABLE void playActiveLine();
+    Q_INVOKABLE void stopPlayback();
 
     /// New/Open replaced the document: refresh the libass track.
     Q_INVOKABLE void handleDocumentReload();
@@ -331,7 +333,7 @@ private:
     void setError(const QString &message);
     void resetError();
 
-    void stopPlayback();
+    void startPlayback(int startMs, int endMs = -1);
     void onPlaybackTick();
     void onFileCommitted(int type, const AssDialogue *single_line);
     void onRestored();
@@ -393,6 +395,7 @@ private:
     QTimer playback_timer_;
     QElapsedTimer playback_elapsed_;
     int playback_start_ms_ = 0;
+    int playback_end_ms_ = -1;
 
     /// Debounces the libass reload while the user types (one commit per key).
     QTimer subtitle_reload_timer_;

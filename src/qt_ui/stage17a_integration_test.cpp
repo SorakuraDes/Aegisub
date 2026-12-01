@@ -101,8 +101,18 @@ bool captureThemes(QQuickWindow *window, QObject *theme, TranslationService *i18
                 if (color.alpha() != 255 || r.width() < 300 || r.height() < 300) return false;
                 for (double fraction : {.5, .7, .8}) {
                     const int y = r.top() + int(r.height() * fraction);
-                    for (int x = r.left(); x <= r.right(); ++x)
-                        if (image.pixelColor(x, y).rgb() != color.rgb()) return false;
+                    for (int x = r.left(); x <= r.right(); ++x) {
+                        const auto pixel = image.pixelColor(x, y);
+                        // The software renderer may round a floating-point
+                        // theme channel by one step when storing the pixel.
+                        if (pixel.alpha() != 255 || std::abs(pixel.red() - color.red()) > 1 ||
+                            std::abs(pixel.green() - color.green()) > 1 ||
+                            std::abs(pixel.blue() - color.blue()) > 1) {
+                            qWarning() << "Unexpected attachments pixel" << dark << chinese << QPoint(x, y)
+                                       << r << color << pixel;
+                            return false;
+                        }
+                    }
                 }
             }
             const auto file = name + (chinese ? "-zh" : "-en") + (dark ? "-dark.png" : "-light.png");

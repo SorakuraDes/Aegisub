@@ -46,7 +46,8 @@ Window {
          ["Edit box font face", "Subtitle/Edit Box/Font Face", "text"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
          ["Subtitle grid font face", "Subtitle/Grid/Font Face", "text"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
          ["Maximum characters per line", "Subtitle/Character Limit", 0, 1000], ["CPS warning threshold", "Subtitle/Character Counter/CPS Warning Threshold", 0, 1000],
-         ["CPS error threshold", "Subtitle/Character Counter/CPS Error Threshold", 0, 1000], ["Ignore whitespace", "Subtitle/Character Counter/Ignore Whitespace"], ["Ignore punctuation", "Subtitle/Character Counter/Ignore Punctuation"]],
+         ["CPS error threshold", "Subtitle/Character Counter/CPS Error Threshold", 0, 1000], ["Ignore whitespace", "Subtitle/Character Counter/Ignore Whitespace"], ["Ignore punctuation", "Subtitle/Character Counter/Ignore Punctuation"],
+         ["Skip over whitespace", "Tool/Translation Assistant/Skip Whitespace", "check"]],
         [["Automatic Save", "App/Auto/Save"], ["Interval in seconds", "App/Auto/Save Every Seconds", 1, 2147483],
          ["Autosave path", "Path/Auto/Save", "text"], ["Autosave after every change", "App/Auto/Save on Every Change"],
          ["Automatic Backup", "App/Auto/Backup"], ["Backup path", "Path/Auto/Backup", "text"]],
@@ -204,7 +205,17 @@ Window {
                                 Label { Layout.fillWidth: true; text: row.label; wrapMode: Text.Wrap; color: themeVM.onSurface }
                                 Loader {
                                     sourceComponent: row.modelData.length === 2 ? toggle : row.modelData[2] === "text" ? edit :
+                                                     row.modelData[2] === "check" ? checkbox :
                                                      Array.isArray(row.modelData[2]) ? choice : number
+                                }
+                                Component {
+                                    id: checkbox
+                                    CheckBox {
+                                        objectName: row.key
+                                        Accessible.name: row.label
+                                        checked: !!row.value
+                                        onToggled: preferencesVM.setOption(row.key, checked)
+                                    }
                                 }
                                 Component {
                                     id: toggle

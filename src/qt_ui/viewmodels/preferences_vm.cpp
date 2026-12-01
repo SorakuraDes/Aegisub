@@ -42,6 +42,7 @@ constexpr Setting settings[] = {
     {"Video/Subtitle Sync"}, {"Video/Open Audio"},
     {"Subtitle/Default Resolution/Auto"}, {"Subtitle/Default Resolution/Width", 1, 32768}, {"Subtitle/Default Resolution/Height", 1, 32768},
     {"Subtitle/Highlight/Syntax"}, {"Subtitle/Edit Box/Font Size", 3, 42}, {"Subtitle/Grid/Font Size", 3, 42},
+    {"Tool/Translation Assistant/Skip Whitespace"},
     {"Subtitle/Grid/Hide Overrides Char"}, {"Subtitle/Character Limit", 0, 1000},
     {"App/Auto/Save"}, {"App/Auto/Save Every Seconds", 1, 2147483}, {"App/Auto/Save on Every Change"},
     {"App/Auto/Backup"}, {"Path/Auto/Save"}, {"Path/Auto/Backup"},

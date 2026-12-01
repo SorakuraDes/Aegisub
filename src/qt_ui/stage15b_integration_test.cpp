@@ -184,12 +184,16 @@ bool translatedMenus(QQuickWindow *window) {
         }
         return result;
     };
-    const QStringList direct{QStringLiteral("样式管理器…"), QStringLiteral("重设分辨率…"), QStringLiteral("插入行"),
+    const QStringList direct{QStringLiteral("样式管理器…"), QStringLiteral("样式助手…"),
+        QStringLiteral("翻译助手…"), QStringLiteral("重设分辨率…"), QStringLiteral("插入行"),
         QStringLiteral("重复行"), QStringLiteral("以当前帧前分割行"), QStringLiteral("以当前帧后分割行"),
         QStringLiteral("删除行"), QStringLiteral("合并行"), QStringLiteral("展开所有折叠"),
         QStringLiteral("收起所有折叠"), QStringLiteral("清除所有折叠"), QStringLiteral("排序所有行"),
         QStringLiteral("排序选择行"), QStringLiteral("互换行"), QStringLiteral("选择多行…"), QStringLiteral("全选")};
-    if (labels(subtitle) != direct) return false;
+    if (const auto actualLabels = labels(subtitle); actualLabels != direct) {
+        qWarning() << "Stage 15B Subtitle menu: expected" << direct << "but found" << actualLabels;
+        return false;
+    }
 
     const auto submenu = [subtitle](const QString &title) -> QObject * {
         for (int i = 0; i < subtitle->property("count").toInt(); ++i) {
@@ -205,7 +209,7 @@ bool translatedMenus(QQuickWindow *window) {
     const QStringList sort{QStringLiteral("开始时间"), QStringLiteral("结束时间"), QStringLiteral("样式名称"),
                            QStringLiteral("说话人"), QStringLiteral("特效"), QStringLiteral("文本"),
                            QStringLiteral("去除标签的文本"), QStringLiteral("层级")};
-    return labels(submenu(direct[2])) == insert && labels(submenu(direct[7])) == join &&
+    return labels(submenu(QStringLiteral("插入行"))) == insert && labels(submenu(QStringLiteral("合并行"))) == join &&
            labels(submenu(QStringLiteral("排序所有行"))) == sort && labels(submenu(QStringLiteral("排序选择行"))) == sort;
 }
 

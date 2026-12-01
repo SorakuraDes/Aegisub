@@ -379,7 +379,7 @@ ApplicationWindow {
     readonly property bool canJump: videoVM.hasVideo && gridModel.activeRow >= 0
 
     // In-window dialogs share the main QQuickWindow.
-    readonly property bool hotkeysBlocked: unsavedDialog.visible || linkedMediaDialog.visible
+    readonly property bool hotkeysBlocked: unsavedDialog.visible || linkedMediaDialog.visible || assistantNotice.visible
         || jumpDialog.visible || detailsDialog.visible || resampleDialog.visible
         || attachmentsDialog.visible || languageDialog.visible || exportSubtitlesDialog.visible
         || automationManagerDialog.visible || automationErrorDialog.visible || automationForm.visible
@@ -458,6 +458,17 @@ ApplicationWindow {
         case "subtitle/find/next": mainWindow.findNext(); break
         case "edit/find_replace": mainWindow.openSearch(true); break
         case "tool/style/manager": mainWindow.openStyles(); break
+        case "tool/style/assistant": stylingAssistantDialog.openDialog(); break
+        case "tool/translation_assistant":
+            if (translationAssistantVM.open()) {
+                translationAssistantDialog.visible = true
+                if (nativeWindowRaise) translationAssistantDialog.raise()
+                translationAssistantDialog.requestActivate()
+            } else {
+                assistantNotice.message = i18n.t("There is nothing to translate in the file.")
+                assistantNotice.open()
+            }
+            break
         case "tool/resampleres": resampleDialog.open(); break
         case "tool/line/select": mainWindow.openSelectLines(); break
         case "time/shift": mainWindow.openShiftTimes(); break
@@ -580,6 +591,8 @@ ApplicationWindow {
             width: 365
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("Styles Manager..."); commandId: "tool/style/manager"}
+            CommandMenuItem { text: i18n.t("Styling Assistant..."); commandId: "tool/style/assistant" }
+            CommandMenuItem { text: i18n.t("Translation Assistant..."); commandId: "tool/translation_assistant" }
             CommandMenuItem { text: i18n.t("Resample Resolution..."); commandId: "tool/resampleres"}
             MenuSeparator {}
             Menu {
@@ -861,6 +874,30 @@ ApplicationWindow {
     // ---- Dialogs ---------------------------------------------------------
 
     LanguageDialog { id: languageDialog }
+    StylingAssistantDialog { id: stylingAssistantDialog; transientParent: mainWindow }
+    TranslationAssistantDialog { id: translationAssistantDialog; transientParent: mainWindow }
+    Connections {
+        target: translationAssistantVM
+        function onFinished() {
+            translationAssistantDialog.close()
+            assistantNotice.message = i18n.t("No more lines to translate.")
+            assistantNotice.open()
+        }
+    }
+    Dialog {
+        id: assistantNotice
+        objectName: "translationAssistantNotice"
+        title: i18n.t("Translation Assistant")
+        anchors.centerIn: parent
+        width: Math.min(420, mainWindow.width - 32)
+        modal: true
+        property string message
+        contentItem: Label { text: assistantNotice.message; wrapMode: Text.WordWrap }
+        footer: DialogButtonBox {
+            ToolDialogButton { text: i18n.t("OK"); primary: true; onClicked: assistantNotice.close() }
+        }
+    }
+
     AutomationManagerDialog { id: automationManagerDialog }
     LuaDialog { id: automationForm }
     AutomationProgressDialog {

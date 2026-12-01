@@ -1475,14 +1475,33 @@ void VideoViewModel::togglePlay() {
     if (current_frame_ >= frameCount() - 1)
         seekFrame(0);
 
+    startPlayback(currentTimeMs());
+}
+
+void VideoViewModel::playActiveLine() {
+    const auto *line = grid_model_ ? grid_model_->getActiveDialogue() : nullptr;
+    if (!hasVideo() || !line)
+        return;
+
+    const int startMs = line->Start;
+    const int endMs = line->End;
+    seekToActiveLine();
+    if (endMs > startMs && endMs > currentTimeMs())
+        startPlayback(std::max(startMs, 0), endMs);
+}
+
+void VideoViewModel::startPlayback(int startMs, int endMs) {
     // Prefer the audio clock: when an audio track is open, start it at the
     // current video position and let its playback position drive the frames.
     // Long playbacks then cannot drift apart (wall-clock + decode jitter would
     // accumulate on the video side).
-    audio_sync_ = audio_vm_ && audio_vm_->hasAudio() && audio_vm_->playFrom(currentTimeMs());
+    playback_end_ms_ = endMs;
+    audio_sync_ = audio_vm_ && audio_vm_->hasAudio() && (endMs < 0
+        ? audio_vm_->playFrom(startMs)
+        : (startMs < audio_vm_->durationMs() && audio_vm_->playRangeMs(startMs, endMs)));
 
     playing_ = true;
-    playback_start_ms_ = currentTimeMs();
+    playback_start_ms_ = startMs;
     playback_elapsed_.start();
 
     const double frames_per_second = fps() > 0.0 ? fps() : 24.0;
@@ -1694,6 +1713,7 @@ void VideoViewModel::stopPlayback() {
         return;
 
     playing_ = false;
+    playback_end_ms_ = -1;
     playback_timer_.stop();
     // A synced audio playback belongs to this transport: stop it as well so the
     // sound never keeps going while the picture is paused/stopped.
@@ -1707,32 +1727,44 @@ void VideoViewModel::onPlaybackTick() {
     if (!playing_ || !hasVideo())
         return;
 
+    const int last = frameCount() - 1;
     int target_ms = 0;
 
     if (audio_sync_ && audio_vm_) {
         // The audio player is the master clock. If it stopped on its own (end of
         // the stream, Play Line, Close Audio) the video stops where it is.
-        if (!audio_vm_->isPlaying()) {
-            stopPlayback();
-            return;
-        }
         target_ms = audio_vm_->playbackTimeMs();
+        if (!audio_vm_->isPlaying() && (playback_end_ms_ < 0 || target_ms < playback_end_ms_)) {
+            if (playback_end_ms_ < 0 || target_ms < audio_vm_->durationMs()) {
+                stopPlayback();
+                return;
+            }
+            // A shorter audio track exhausted its samples before the line ended.
+            audio_sync_ = false;
+            playback_start_ms_ = target_ms;
+            playback_elapsed_.restart();
+        }
     } else {
         // Wall-clock driven: a late timer tick skips a frame instead of slowing
         // the video down.
         target_ms = playback_start_ms_ + int(playback_elapsed_.elapsed());
     }
 
-    const int last = frameCount() - 1;
+    if (playback_end_ms_ >= 0 && target_ms >= playback_end_ms_) {
+        setCurrentFrame(std::clamp(bridge_->FrameAtTimeEnd(playback_end_ms_), 0, last), true);
+        stopPlayback();
+        return;
+    }
     const int frame = bridge_->FrameAtTime(target_ms);
 
-    if (frame >= last) {
+    if (frame > last || (frame == last && playback_end_ms_ < 0)) {
         setCurrentFrame(last, true);
         stopPlayback();
         return;
     }
 
-    setCurrentFrame(frame, true);
+    if (playback_end_ms_ < 0 || frame > current_frame_)
+        setCurrentFrame(frame, true);
 }
 
 void VideoViewModel::onAudioAvailabilityChanged() {

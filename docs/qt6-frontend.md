@@ -4,6 +4,18 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 25：Styling Assistant、Translation Assistant 与按行播放
+
+基线为 `feature@6860b634b`。Subtitle 菜单在 Styles Manager 下方提供两个助手。Styling Assistant 是非模态单实例窗口，按 ASS 样式表顺序做大小写不敏感的前缀补全。单击样式或按 F8 在当前行提交，双击或 Enter 提交并切到下一行。每次提交写入活动行的样式并生成独立撤销记录。
+
+Translation Assistant 在模态窗口内复用 `AssDialogue::ParseTags()`，高亮当前纯文本块，跨块和跨行导航时跳过覆写、注释与绘图。Preferences → Interface 的 Skip over whitespace 持久化到原版配置键 `Tool/Translation Assistant/Skip Whitespace`，默认开启。Insert 插入当前原文，Shift+Enter 输入换行，提交时转为 ASS 的 `\N`。覆写块保留原始字节，F8 提交后留在当前块，Enter 提交并前进。找不到可译块或提交最后一块时显示对应提示。
+
+两个助手共用 `video/play/line`。Home 从活动行起始帧播放，到行末停止，有可用音频时跟随音频时钟。End 停止视频并试听当前行。热键沿用原版上下文和 Medusa 优先级，输入法组字期间由文本控件处理。默认绑定命令覆盖 **89/91（97.8%）**，仍缺 `help/contents`、`time/align`。
+
+Stage 25 集成测试注册为 `qt-stage25-assistants`。设置 `AEGISUB_STAGE25_SCREENSHOTS` 可输出两个助手的 EN/简中、深/浅主题截图。截图和本地日志放在 `.build-tools/stage25/`。
+
+本地验收中，`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe` 与 `bash .build-tools/build_ninja.sh` 均退出 0，`meson test -C build --no-rebuild -j1 'qt-*'` 为 **18/18 PASS，退出 0**。Ninja 编译数据库的 132 条 Qt 编译命令未带 wx 头路径、宏或 PCH，Qt 链接中的 8 类 wx 静态库命中 0 项，PE 无 wx DLL 导入。截图共 8 张，背景不透明，Play Audio 按钮实测文字对比度在深色和浅色主题下分别为 11.46:1 与 12.52:1。既有中文菜单测试更新了 Subtitle 菜单顺序，附件弹窗像素断言允许软件渲染的单通道 1 级舍入误差，仍要求 Alpha 255。
+
 ## Stage 24B：ASS 核心摘除 wx PCH，Qt 可执行文件零 wx 链接
 
 基线 `feature@6a6386724`，仅改 `src/qt_ui/` 与本文件。

@@ -19,6 +19,7 @@
 #include "viewmodels/edit_box_vm.h"
 #include "viewmodels/preferences_vm.h"
 #include "viewmodels/hotkey_vm.h"
+#include "viewmodels/assistant_vms.h"
 #include "viewmodels/mru_vm.h"
 #include "viewmodels/log_vm.h"
 #include "viewmodels/theme_vm.h"
@@ -76,6 +77,8 @@ void registerHotkeyCommands(HotkeyViewModel &hotkeyVM, QQuickWindow *main,
                             UndoManager &undoManager, VideoViewModel &videoVM,
                             AudioViewModel &audioVM, KaraokeViewModel &karaokeVM,
                             VisualToolsViewModel &visualToolsVM,
+                            StylingAssistantViewModel &stylingAssistantVM,
+                            TranslationAssistantViewModel &translationAssistantVM,
                             aegisub_qt::automation::AutomationViewModel &automationVM) {
     auto command = [&](const char *id, const char *context, std::function<void()> action,
                        std::function<bool()> enabled = {}) {
@@ -109,6 +112,7 @@ int runStage20IntegrationTest(QQmlApplicationEngine &engine);
 int runStage21IntegrationTest(QQmlApplicationEngine &engine);
 int runStage22IntegrationTest(QQmlApplicationEngine &engine);
 int runStage23IntegrationTest(QQmlApplicationEngine &engine);
+int runStage25IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -136,6 +140,7 @@ int main(int argc, char *argv[]) {
     bool stage21Test = false;
     bool stage22Test = false;
     bool stage23Test = false;
+    bool stage25Test = false;
     for (int i = 1; i < argc; ++i) {
         reloadTest |= QByteArray(argv[i]) == "--stage15b-reload";
         automationTest |= QByteArray(argv[i]) == "--stage16a";
@@ -155,6 +160,7 @@ int main(int argc, char *argv[]) {
         stage21Test |= QByteArray(argv[i]) == "--stage21";
         stage22Test |= QByteArray(argv[i]) == "--stage22";
         stage23Test |= QByteArray(argv[i]) == "--stage23";
+        stage25Test |= QByteArray(argv[i]) == "--stage25";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
@@ -222,6 +228,8 @@ int main(int argc, char *argv[]) {
     FontsCollectorViewModel fontsCollectorVM(&script, &documentVM);
     StylesViewModel stylesVM(&script, &undoManager);
     VideoViewModel videoVM(&script, &gridModel, &undoManager);
+    StylingAssistantViewModel stylingAssistantVM(script, gridModel, videoVM, undoManager);
+    TranslationAssistantViewModel translationAssistantVM(script, gridModel, videoVM, undoManager);
     propertiesVM.setVideoViewModel(&videoVM);
     AudioViewModel audioVM(&script, &gridModel, &undoManager);
     // Stage 19B: karaoke split/timing view model. It shares the wx-free
@@ -320,6 +328,8 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("aboutVM", &aboutVM);
     engine.rootContext()->setContextProperty("preferencesVM", &preferencesVM);
     engine.rootContext()->setContextProperty("hotkeyVM", &hotkeyVM);
+    engine.rootContext()->setContextProperty("stylingAssistantVM", &stylingAssistantVM);
+    engine.rootContext()->setContextProperty("translationAssistantVM", &translationAssistantVM);
     engine.rootContext()->setContextProperty("mruVM", &mruVM);
     engine.rootContext()->setContextProperty("logVM", &logVM);
     engine.rootContext()->setContextProperty("automationVM", &automationVM);
@@ -388,7 +398,7 @@ int main(int argc, char *argv[]) {
         return 1;
     registerHotkeyCommands(hotkeyVM, mainWindow, preferencesVM, themeVM, gridModel,
                            editBoxVM, undoManager, videoVM, audioVM, karaokeVM,
-                           visualToolsVM, automationVM);
+                           visualToolsVM, stylingAssistantVM, translationAssistantVM, automationVM);
     hotkeyVM.attachMainWindow(mainWindow);
 
     // Open the command-line media only after QML is up: VideoPanel would miss
@@ -434,6 +444,7 @@ int main(int argc, char *argv[]) {
 
 #ifdef AEGISUB_STAGE15_TEST
     if (stage23Test) return runStage23IntegrationTest(engine);
+    if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage22Test) return runStage22IntegrationTest(engine);
     if (stage21Test) return runStage21IntegrationTest(engine);
     if (stage20Test) return runStage20IntegrationTest(engine);
