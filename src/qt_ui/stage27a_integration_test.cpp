@@ -2,6 +2,7 @@
 #include "../options.h"
 
 #include "spell_service.h"
+#include "native_file_dialog_test.h"
 #include "viewmodels/audio_vm.h"
 #include "viewmodels/document_vm.h"
 #include "viewmodels/edit_box_vm.h"
@@ -17,6 +18,7 @@
 #include <QQuickItem>
 #include <QQuickTextDocument>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
@@ -78,6 +80,11 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine) {
     auto *gridMenu = window->findChild<QObject *>("subtitleGridRowMenu");
     auto *bodyMenu = window->findChild<QObject *>("editBoxContextMenu");
     CHECK(list && body && gridMenu && bodyMenu);
+    const auto closeBodyMenu = [&] {
+        return QMetaObject::invokeMethod(bodyMenu, "close") &&
+               QTest::qWaitFor([&] { return !bodyMenu->property("visible").toBool(); });
+    };
+    auto closePopups = qScopeGuard([&] { closeBodyMenu(); });
 
     QTemporaryDir temp;
     CHECK(temp.isValid());
@@ -164,7 +171,11 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(clipDialog && hotkeys->dispatch("audio/save/clip"));
     CHECK(clipDialog->property("visible").toBool() && clipDialog->property("title") == "Save audio clip");
     CHECK(clipDialog->property("defaultSuffix") == "wav");
-    CHECK(QMetaObject::invokeMethod(clipDialog, "close"));
+    CHECK(qt_test::rejectFileDialog(clipDialog));
+    if (qt_test::usesNativeFileDialogs()) {
+        window->requestActivate();
+        CHECK(QTest::qWaitForWindowActive(window));
+    }
     const auto wavPath = temp.filePath("clip.wav");
     CHECK(audio->saveSelectionClip(QUrl::fromLocalFile(wavPath)));
     QFile wav(wavPath);
@@ -205,7 +216,7 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine) {
     auto *suggestion = menuItem(bodyMenu, "wrong");
     CHECK(suggestion && QMetaObject::invokeMethod(suggestion, "triggered"));
     CHECK(body->property("selectedText").toString() == "wrong" && undo->canUndo());
-    CHECK(QMetaObject::invokeMethod(bodyMenu, "close"));
+    CHECK(closeBodyMenu());
     undo->undo();
     CHECK(editor->text() == line && !undo->canUndo());
 
@@ -220,7 +231,6 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(preferences->setOption("Subtitle/Highlight/Syntax", true) && dottedAt(body, miss));
     CHECK(!undo->canUndo());
 
-    QTest::qWait(350);
     CHECK(!bodyMenu->property("visible").toBool());
     const int correct = line.lastIndexOf("wrong");
     const auto rectangle = body->property("cursorRectangle").toRectF();
@@ -243,7 +253,7 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine) {
         CHECK(menuItem(bodyMenu, "No spell checker suggestions"));
     else
         CHECK(menuItem(bodyMenu, QStringLiteral("Spell checker suggestions for \"wrong\"")));
-    CHECK(QMetaObject::invokeMethod(bodyMenu, "close"));
+    CHECK(closeBodyMenu());
     qInfo() << "Stage 27A integration test passed";
     return 0;
 }

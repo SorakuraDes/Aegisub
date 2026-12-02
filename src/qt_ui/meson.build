@@ -266,6 +266,8 @@ aegisub_qt = executable('aegisub-qt', 'main.cpp', qt6_resources,
 )
 
 qt_test_dep = dependency('qt6', modules: ['Test'])
+stage28a_moc = qt6.preprocess(moc_sources: files('stage28a_integration_test.cpp'),
+    dependencies: [qt6_dep, qt_test_dep])
 stage15_integration_test = executable('qt-stage15-integration-test',
     files(
         'main.cpp',
@@ -289,7 +291,8 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage26b_integration_test.cpp',
         'stage27a_integration_test.cpp',
         'stage27b_integration_test.cpp',
-    ), qt6_resources,
+        'stage28a_integration_test.cpp',
+    ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
     build_by_default: false,
@@ -401,6 +404,12 @@ test('qt-stage27a-grid-editbox', stage15_integration_test,
     args: ['--stage27a'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software'],
     timeout: 90,
+)
+
+test('qt-stage28a-qa', stage15_integration_test,
+    args: ['--stage28a'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software'],
+    timeout: 120,
 )
 
 test('qt-stage26b-align-video', stage15_integration_test,

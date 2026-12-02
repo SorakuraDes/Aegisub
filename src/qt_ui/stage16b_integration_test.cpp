@@ -1,5 +1,6 @@
 #include "viewmodels/subtitle_grid_model.h" // agi::signal before Qt macros
 #include "automation/automation_vm.h"
+#include "native_file_dialog_test.h"
 #include "viewmodels/document_vm.h"
 #include "viewmodels/translation_service.h"
 #include "viewmodels/undo_manager.h"
@@ -181,6 +182,7 @@ bool writeFile(const QString &path, const QByteArray &bytes) {
 // Exercise the running Qt picker rather than injecting its cached result.
 bool selectAndAccept(QObject *dialog, const QUrl &url, bool multiple = false) {
     if (!flag(dialog, "visible")) return false;
+    if (qt_test::usesNativeFileDialogs()) return qt_test::finishNativeFileDialog(dialog, url, multiple);
     QQuickItem *item = nullptr;
     const auto folder = QUrl::fromLocalFile(QFileInfo(url.toLocalFile()).absolutePath());
     set(dialog, "currentFolder", folder);
@@ -472,7 +474,7 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(run(automation, QStringLiteral("File cancel")) && QTest::qWaitFor([&] { return flag(picker, "visible"); }, timeout) &&
           picks.size() == 1 && text(picker, "title") == QStringLiteral("Stage 16B cancel picker") && automation->busy(),
           "real Automation file dialog was not opened for rejection" << errors);
-    CHECK(QMetaObject::invokeMethod(picker, "reject") && finish(automation, finished, false) && waitClosed(picker) &&
+    CHECK(qt_test::rejectFileDialog(picker) && finish(automation, finished, false) && waitClosed(picker) &&
           clean() && undo->canRedo() && errors.isEmpty(), "file picker reject did not return nil to Lua" << errors);
     picks.clear();
     CHECK(run(automation, QStringLiteral("File")) && QTest::qWaitFor([&] { return flag(picker, "visible"); }, timeout) &&
@@ -483,9 +485,10 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(nameFilters == QStringList{QStringLiteral("Text files (*.txt)")}, "Automation file picker lost the Lua wildcard" << nameFilters);
     const auto inputUrl = QUrl::fromLocalFile(input);
     if (!selectAndAccept(picker, inputUrl, true)) {
+        CHECK(!qt_test::usesNativeFileDialogs(), "native multi-file selection did not finish");
         qInfo() << "Stage 16B programmatic file-result fallback: Qt picker cannot accept an injected selection; using completeFile";
         automation->completeFile({inputUrl});
-        CHECK(QMetaObject::invokeMethod(picker, "reject"), "cannot dismiss the Automation picker after fallback");
+        CHECK(qt_test::rejectFileDialog(picker), "cannot dismiss the Automation picker after fallback");
     }
     CHECK(finish(automation, finished, true) && waitClosed(picker) && row(0) == QStringLiteral("Stage16B-File"),
           "file picker selection did not return the requested local file to Lua" << errors);
@@ -508,9 +511,10 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
           picks.size() == 1 && picks.first().value(0).toMap().value(QStringLiteral("dontPrompt")).toBool(),
           "Unicode save dialog not opened with dont_prompt");
     if (!selectAndAccept(picker, saveUrl)) {
+        CHECK(!qt_test::usesNativeFileDialogs(), "native save selection did not finish");
         qInfo() << "Stage 16B programmatic save-result fallback: offscreen Qt save dialog";
         automation->completeFile({saveUrl});
-        CHECK(QMetaObject::invokeMethod(picker, "reject") && waitClosed(picker), "cannot dismiss save picker");
+        CHECK(qt_test::rejectFileDialog(picker) && waitClosed(picker), "cannot dismiss save picker");
     }
     CHECK(finish(automation, finished, true) && row(0) == QStringLiteral("Save path ok"),
           "save did not return the Unicode Lua path" << errors);
@@ -576,9 +580,19 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(filterList && moveUp && moveDown && configure && encoding && save && target &&
           text(encoding, "currentText") == automation->exportEncoding(), "export controls or encoding default missing");
     auto *clearFilters = exportControl(QStringLiteral("exportSelectNoneButton"));
-    CHECK(click(clearFilters) && click(exportFilter(stockId)) && flag(exportFilter(stockId), "checked") && !flag(configure, "enabled") &&
-          click(exportFilter(configuredId)) && flag(exportFilter(configuredId), "checked") && flag(configure, "enabled"),
-          "could not select the stock and configured filters through their QML checkboxes");
+    CHECK(click(clearFilters), "could not clear export filters");
+    const auto checkFilter = [&](int id, bool configurable) {
+        auto *checkbox = exportFilter(id);
+        auto *item = qobject_cast<QQuickItem *>(checkbox);
+        if (!item || !item->isVisible() || !item->isEnabled()) return false;
+        item->forceActiveFocus();
+        QTest::keyClick(item->window(), Qt::Key_Space);
+        return QTest::qWaitFor([&] {
+            return flag(checkbox, "checked") && flag(configure, "enabled") == configurable;
+        }, timeout);
+    };
+    CHECK(checkFilter(stockId, false), "could not select the stock export filter");
+    CHECK(checkFilter(configuredId, true), "could not select the configured export filter");
     auto orderIs = [&](int first, int second) {
         return evaluateValue(exportDialog, QStringLiteral("JSON.stringify(orderedIds())")).toString() ==
             QStringLiteral("[%1,%2]").arg(first).arg(second);
@@ -620,8 +634,9 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
           text(target, "title") == i18n->t(QStringLiteral("Export subtitles file")), "Export did not open the real target file dialog");
     const auto outputUrl = QUrl::fromLocalFile(output);
     if (!selectAndAccept(target, outputUrl)) {
+        CHECK(!qt_test::usesNativeFileDialogs(), "native export selection did not finish");
         qInfo() << "Stage 16B programmatic export-result fallback: Qt picker cannot accept an injected selection; using exportSubtitles";
-        CHECK(QMetaObject::invokeMethod(target, "reject") && waitClosed(target) &&
+        CHECK(qt_test::rejectFileDialog(target) && waitClosed(target) &&
               QMetaObject::invokeMethod(exportDialog, "close") &&
               automation->exportSubtitles(outputUrl, selectedEncoding, {stockId, configuredId}), "cannot submit export fallback" << errors);
     }

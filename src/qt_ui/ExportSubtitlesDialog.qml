@@ -166,25 +166,25 @@ Dialog {
             spacing: 4
             Button {
                 objectName: "exportMoveUpButton"
-                text: i18n.t("Move &Up")
+                text: i18n.t("Move Up")
                 enabled: filterList.currentIndex > 0
                 onClicked: dialog.moveFilter(-1)
             }
             Button {
                 objectName: "exportMoveDownButton"
-                text: i18n.t("Move &Down")
+                text: i18n.t("Move Down")
                 enabled: filterList.currentIndex >= 0 && filterList.currentIndex + 1 < filterModel.count
                 onClicked: dialog.moveFilter(1)
             }
             Button {
                 objectName: "exportSelectAllButton"
-                text: i18n.t("Select &All")
+                text: i18n.t("Select All")
                 enabled: filterModel.count > 0
                 onClicked: dialog.setAll(true)
             }
             Button {
                 objectName: "exportSelectNoneButton"
-                text: i18n.t("Select &None")
+                text: i18n.t("Select None")
                 enabled: filterModel.count > 0
                 onClicked: dialog.setAll(false)
             }

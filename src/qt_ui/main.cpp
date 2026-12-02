@@ -45,6 +45,7 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickItem>
@@ -63,6 +64,11 @@ QString medusaKey() { return QStringLiteral("Audio/Medusa Timing Hotkeys"); }
 void showCommandUi(QQuickWindow *window, const char *id) {
     if (!QMetaObject::invokeMethod(window, "showCommandUi", Q_ARG(QVariant, QVariant(QString::fromLatin1(id)))))
         qWarning() << "Could not invoke visual action for" << id;
+}
+
+void openHelpLink(const char *url) {
+    if (!QDesktopServices::openUrl(QUrl(QString::fromLatin1(url))))
+        qWarning() << "Could not open help link" << url;
 }
 
 void focusVideoSeek(QQuickWindow *window) {
@@ -121,6 +127,7 @@ int runStage26AIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage26BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage27AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage27BIntegrationTest(QQmlApplicationEngine &engine);
+int runStage28AIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -153,6 +160,7 @@ int main(int argc, char *argv[]) {
     bool stage26ARestart = false;
     bool stage27ATest = false;
     bool stage27BTest = false;
+    bool stage28ATest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -179,6 +187,7 @@ int main(int argc, char *argv[]) {
         stage26ARestart |= QByteArray(argv[i]) == "--stage26a-restart";
         stage27ATest |= QByteArray(argv[i]) == "--stage27a";
         stage27BTest |= QByteArray(argv[i]) == "--stage27b";
+        stage28ATest |= QByteArray(argv[i]) == "--stage28a";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -473,6 +482,7 @@ int main(int argc, char *argv[]) {
     });
 
 #ifdef AEGISUB_STAGE15_TEST
+    if (stage28ATest) return runStage28AIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

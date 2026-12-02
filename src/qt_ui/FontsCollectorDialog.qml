@@ -76,7 +76,7 @@ Window {
             ToolDialogButton {
                 objectName: "fontsCollectorBrowseButton"
                 enabled: destinationField.enabled
-                text: i18n.t("&Browse...")
+                text: i18n.t("Browse...")
                 onClicked: {
                     const picker = fontsCollectorVM.action === 3 ? archivePicker : folderPicker
                     picker.currentFolder = fontsCollectorVM.browseFolder()
@@ -122,7 +122,7 @@ Window {
             ToolDialogButton {
                 objectName: "fontsCollectorStartButton"
                 primary: true
-                text: i18n.t("&Start!")
+                text: i18n.t("Start!")
                 enabled: !fontsCollectorVM.running && (fontsCollectorVM.action !== 2 || fontsCollectorVM.hasScriptPath)
                 onClicked: fontsCollectorVM.start()
             }

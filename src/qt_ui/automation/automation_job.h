@@ -36,12 +36,13 @@ struct AutomationJob {
         answer.reset();
         pending = std::move(request);
         changed.wait(lock, [&] { return answer.has_value() || cancelled.load(); });
-        return answer.value_or(QVariantMap{});
+        return cancelled.load() ? QVariantMap{} : std::move(*answer);
     }
 
     void reply(QVariantMap value) {
         {
             std::lock_guard lock(mutex);
+            if (cancelled.load()) return;
             answer = std::move(value);
         }
         changed.notify_one();

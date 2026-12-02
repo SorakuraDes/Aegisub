@@ -364,6 +364,7 @@ AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid,
 }
 
 AutomationViewModel::~AutomationViewModel() {
+    impl_->pollTimer.stop();
     if (impl_->job) impl_->job->cancel();
     if (impl_->worker.joinable()) impl_->worker.join();
 }
@@ -378,6 +379,7 @@ QString AutomationViewModel::progressLog() const { return impl_->shownLog; }
 
 void AutomationViewModel::cancelOperation() {
     if (!impl_->job) return;
+    impl_->dialogKind.reset();
     impl_->job->cancel();
     emit operationChanged();
 }
@@ -434,6 +436,7 @@ void AutomationViewModel::pollOperation() {
             impl_->dialogKind = request->kind;
             impl_->visible = false;
             emit operationChanged();
+            if (job->cancelled.load()) return;
             if (request->kind == AutomationJob::Kind::Form) emit dialogRequested(request->data);
             else {
                 auto &data = request->data;

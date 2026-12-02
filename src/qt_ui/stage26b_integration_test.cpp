@@ -305,7 +305,7 @@ int runStage26BIntegrationTest(QQmlApplicationEngine &engine, bool restart) {
         const auto row = value.toMap();
         if (row.value("managed").toBool()) missing.remove(row.value("command").toString());
     }
-    CHECK(missing == QSet<QString>{"help/contents"});
+    CHECK(missing.isEmpty());
 
     const auto screenshots = qEnvironmentVariable("AEGISUB_STAGE26B_SCREENSHOTS");
     if (!screenshots.isEmpty()) {
@@ -337,6 +337,6 @@ int runStage26BIntegrationTest(QQmlApplicationEngine &engine, bool restart) {
     child.setProcessChannelMode(QProcess::ForwardedChannels);
     child.start(QCoreApplication::applicationFilePath(), {"--stage26b-restart"});
     CHECK(child.waitForFinished(20000) && child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0);
-    qInfo() << "Stage 26B alignment passed (90/91 default command IDs, 98.9%)";
+    qInfo() << "Stage 26B alignment passed (91/91 default command IDs, 100.0%)";
     return 0;
 }

@@ -65,7 +65,8 @@ Dialogs.FileDialog {
         if (!requestPending)
             return
         requestPending = false
-        automationVM.completeFile(files)
+        // End the platform dialog's accepted/rejected callback before waking Lua.
+        Qt.callLater(automationVM.completeFile, Array.from(files))
     }
 
     onAccepted: {

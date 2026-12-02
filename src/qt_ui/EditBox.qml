@@ -40,6 +40,9 @@ Rectangle {
     readonly property int fieldHeight: themeVM.controlHeight
     readonly property int labelSize: 11
     readonly property int marginWidth: 46
+    readonly property bool compactFields: width < 940
+    readonly property int timeFieldWidth: compactFields ? 88 : 104
+    readonly property int timeFieldPadding: compactFields ? 4 : 8
 
     function marginText(value, mixed) {
         return mixed ? "" : String(value)
@@ -148,7 +151,7 @@ Rectangle {
         // ---- Row 1: metadata ------------------------------------------------
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: editBox.compactFields ? 4 : 6
 
             CheckBox {
                 id: commentCheck
@@ -177,7 +180,7 @@ Rectangle {
                 to: 9999
                 editable: true
                 implicitHeight: editBox.fieldHeight
-                implicitWidth: 84
+                implicitWidth: editBox.compactFields ? 70 : 84
                 font.pixelSize: 12
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
@@ -195,7 +198,7 @@ Rectangle {
                 objectName: "editBoxStyle"
                 model: editBoxVM.availableStyles
                 implicitHeight: editBox.fieldHeight
-                implicitWidth: 118
+                implicitWidth: editBox.compactFields ? 96 : 118
                 font.pixelSize: 12
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
@@ -293,7 +296,7 @@ Rectangle {
         // ---- Row 2: times, frame mode, margins and Show Original ------------
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: editBox.compactFields ? 4 : 6
 
             Label {
                 text: i18n.t("Start")
@@ -304,14 +307,14 @@ Rectangle {
             TextField {
                 id: startField
                 objectName: "editBoxStartField"
-                Layout.preferredWidth: 104
+                Layout.preferredWidth: editBox.timeFieldWidth
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
                 leftInset: 0
                 rightInset: 0
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: editBox.timeFieldPadding
+                rightPadding: editBox.timeFieldPadding
                 font.family: "Consolas"
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
@@ -329,14 +332,14 @@ Rectangle {
             TextField {
                 id: endField
                 objectName: "editBoxEndField"
-                Layout.preferredWidth: 104
+                Layout.preferredWidth: editBox.timeFieldWidth
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
                 leftInset: 0
                 rightInset: 0
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: editBox.timeFieldPadding
+                rightPadding: editBox.timeFieldPadding
                 font.family: "Consolas"
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
@@ -354,14 +357,14 @@ Rectangle {
             TextField {
                 id: durationField
                 objectName: "editBoxDurationField"
-                Layout.preferredWidth: 104
+                Layout.preferredWidth: editBox.timeFieldWidth
                 implicitHeight: editBox.fieldHeight
                 topInset: 0
                 bottomInset: 0
                 leftInset: 0
                 rightInset: 0
-                leftPadding: 8
-                rightPadding: 8
+                leftPadding: editBox.timeFieldPadding
+                rightPadding: editBox.timeFieldPadding
                 font.family: "Consolas"
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0

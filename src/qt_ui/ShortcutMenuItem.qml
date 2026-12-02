@@ -8,8 +8,13 @@ MenuItem {
 
     // Display-only; shortcuts are handled by the menu bar or main.cpp.
     property string shortcutText: ""
+    readonly property real labelWidth: labelMetrics.advanceWidth
+    readonly property real shortcutWidth: shortcutMetrics.advanceWidth
 
     implicitHeight: 30
+    implicitWidth: leftPadding + rightPadding + 16 + 8 + labelWidth
+                   + (shortcutText.length ? 28 + shortcutWidth : 0)
+                   + (subMenu && arrow ? arrow.width + 8 : 0) + 2
     leftPadding: 10
     rightPadding: 10
     topPadding: 0
@@ -23,6 +28,9 @@ MenuItem {
     icon.height: 16
     icon.color: enabled ? themeVM.onSurface : themeVM.outline
     indicator: null
+
+    TextMetrics { id: labelMetrics; text: control.text; font: control.font }
+    TextMetrics { id: shortcutMetrics; text: control.shortcutText; font: control.font }
 
     contentItem: RowLayout {
         spacing: 8
@@ -70,10 +78,12 @@ MenuItem {
         }
 
         Label {
+            objectName: "shortcutMenuLabel"
             Layout.fillWidth: true
             Layout.rightMargin: control.subMenu && control.arrow ? control.arrow.width + 8 : 0
             Layout.alignment: Qt.AlignVCenter
             text: control.text
+            textFormat: Text.PlainText
             font: control.font
             color: control.enabled ? themeVM.onSurface : themeVM.outline
             elide: Text.ElideRight

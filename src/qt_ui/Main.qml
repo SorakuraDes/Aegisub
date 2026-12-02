@@ -8,7 +8,7 @@ ApplicationWindow {
     visible: true
     width: 1000
     height: 700
-    minimumWidth: 720
+    minimumWidth: 880
     minimumHeight: 570
     title: documentVM.displayName + (documentVM.dirty ? " *" : "") + " - Aegisub Qt6"
 
@@ -321,6 +321,7 @@ ApplicationWindow {
     // ---- File actions ----------------------------------------------------
 
     function saveDocument() {
+        pendingAfterSave = ""
         if (documentVM.filePath === "")
             saveAsDialog.open()
         else
@@ -373,8 +374,20 @@ ApplicationWindow {
             saveAsDialog.open()
             return
         }
+        pendingAfterSave = ""
         if (documentVM.saveFile())
             performAction(pendingAction)
+        else
+            pendingAction = ""
+    }
+
+    function finishSaveAs(file) {
+        const action = pendingAfterSave
+        pendingAfterSave = ""
+        if (documentVM.saveFileAs(file) && action !== "")
+            performAction(action)
+        else
+            pendingAction = ""
     }
 
     readonly property bool hasSelection: gridModel.selectionCount > 0
@@ -552,7 +565,7 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Save Subtitles as..."); commandId: "subtitle/save/as"}
             CommandMenuItem {
                 objectName: "exportSubtitlesMenuItem"
-                text: i18n.t("&Export Subtitles...")
+                text: i18n.t("Export Subtitles...")
                 enabled: !automationVM.busy
                 commandId: "tool/export"
             }
@@ -881,6 +894,14 @@ ApplicationWindow {
 
         Menu {
             title: i18n.t("Help")
+            delegate: ShortcutMenuItem {}
+            CommandMenuItem { text: i18n.t("Contents"); commandId: "help/contents" }
+            CommandMenuItem { text: i18n.t("Visual Typesetting"); commandId: "help/video" }
+            MenuSeparator {}
+            CommandMenuItem { text: i18n.t("Website"); commandId: "help/website" }
+            CommandMenuItem { text: i18n.t("Bug Tracker..."); commandId: "help/bugs" }
+            CommandMenuItem { text: i18n.t("IRC Channel"); commandId: "help/irc" }
+            MenuSeparator {}
             CommandMenuItem {
                 text: i18n.t("About")
                 commandId: "app/about"
@@ -1107,46 +1128,45 @@ ApplicationWindow {
 
     FileDialog {
         id: openDialog
-        title: "Open subtitle file"
-        nameFilters: ["Subtitle files (*.ass *.ssa *.srt)",
-                      "ASS subtitles (*.ass *.ssa)",
-                      "SRT subtitles (*.srt)",
-                      "All files (*)"]
+        objectName: "openSubtitleDialog"
+        title: i18n.t("Open subtitle file")
+        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt)",
+                      i18n.t("ASS subtitles") + " (*.ass *.ssa)",
+                      i18n.t("SRT subtitles") + " (*.srt)",
+                      i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: documentVM.openFile(selectedFile)
     }
 
     FileDialog {
         id: saveAsDialog
-        title: "Save subtitle file as"
-        nameFilters: ["Subtitle files (*.ass *.ssa *.srt)",
-                      "ASS subtitles (*.ass *.ssa)",
-                      "SRT subtitles (*.srt)",
-                      "All files (*)"]
+        objectName: "saveSubtitleAsDialog"
+        title: i18n.t("Save subtitle file as")
+        nameFilters: openDialog.nameFilters
         fileMode: FileDialog.SaveFile
         defaultSuffix: "ass"
-        onAccepted: {
-            if (documentVM.saveFileAs(selectedFile) && mainWindow.pendingAfterSave !== "") {
-                var action = mainWindow.pendingAfterSave
-                mainWindow.pendingAfterSave = ""
-                mainWindow.performAction(action)
-            }
+        onAccepted: mainWindow.finishSaveAs(selectedFile)
+        onRejected: {
+            mainWindow.pendingAfterSave = ""
+            mainWindow.pendingAction = ""
         }
     }
 
     FileDialog {
         id: videoDialog
-        title: "Open video file"
-        nameFilters: ["Video files (*.mp4 *.mkv *.avi *.webm *.mov *.ts)", "All files (*)"]
+        objectName: "openVideoDialog"
+        title: i18n.t("Open video file")
+        nameFilters: [i18n.t("Video files") + " (*.mp4 *.mkv *.avi *.webm *.mov *.ts)", i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: videoVM.openVideo(selectedFile)
     }
 
     FileDialog {
         id: audioDialog
-        title: "Open audio file"
-        nameFilters: ["Audio/Video files (*.wav *.flac *.mp3 *.aac *.m4a *.ogg *.opus *.mp4 *.mkv *.avi)",
-                      "All files (*)"]
+        objectName: "openAudioDialog"
+        title: i18n.t("Open audio file")
+        nameFilters: [i18n.t("Audio/Video files") + " (*.wav *.flac *.mp3 *.aac *.m4a *.ogg *.opus *.mp4 *.mkv *.avi)",
+                      i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: audioVM.openAudio(selectedFile)
     }
@@ -1154,8 +1174,8 @@ ApplicationWindow {
     FileDialog {
         id: timecodeOpenDialog
         objectName: "timecodeOpenDialog"
-        title: "Open timecodes file"
-        nameFilters: ["Timecodes files (*.txt)", "All files (*)"]
+        title: i18n.t("Open timecodes file")
+        nameFilters: [i18n.t("Timecodes files") + " (*.txt)", i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: videoVM.loadTimecodesFile(selectedFile)
     }
@@ -1163,8 +1183,8 @@ ApplicationWindow {
     FileDialog {
         id: timecodeSaveDialog
         objectName: "timecodeSaveDialog"
-        title: "Save timecodes file"
-        nameFilters: ["Timecodes files (*.txt)", "All files (*)"]
+        title: i18n.t("Save timecodes file")
+        nameFilters: timecodeOpenDialog.nameFilters
         fileMode: FileDialog.SaveFile
         defaultSuffix: "txt"
         onAccepted: videoVM.saveTimecodesFile(selectedFile)
@@ -1173,8 +1193,8 @@ ApplicationWindow {
     FileDialog {
         id: keyframeOpenDialog
         objectName: "keyframeOpenDialog"
-        title: "Open keyframes file"
-        nameFilters: ["Keyframe files (*.txt *.pass *.stats *.log)", "All files (*)"]
+        title: i18n.t("Open keyframes file")
+        nameFilters: [i18n.t("Keyframe files") + " (*.txt *.pass *.stats *.log)", i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: videoVM.loadKeyframesFile(selectedFile)
     }
@@ -1182,8 +1202,8 @@ ApplicationWindow {
     FileDialog {
         id: keyframeSaveDialog
         objectName: "keyframeSaveDialog"
-        title: "Save keyframes file"
-        nameFilters: ["Keyframe files (*.txt)", "All files (*)"]
+        title: i18n.t("Save keyframes file")
+        nameFilters: [i18n.t("Keyframe files") + " (*.txt)", i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.SaveFile
         defaultSuffix: "txt"
         onAccepted: videoVM.saveKeyframesFile(selectedFile)
@@ -1249,6 +1269,7 @@ ApplicationWindow {
             spacing: 16
 
             Label {
+                objectName: "unsavedMessage"
                 Layout.fillWidth: true
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -1263,6 +1284,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 Button {
+                    objectName: "unsavedSaveButton"
                     text: i18n.t("Save")
                     highlighted: true
                     onClicked: {
@@ -1271,6 +1293,7 @@ ApplicationWindow {
                     }
                 }
                 Button {
+                    objectName: "unsavedDiscardButton"
                     text: i18n.t("Discard")
                     onClicked: {
                         unsavedDialog.close()

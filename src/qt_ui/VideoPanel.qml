@@ -72,7 +72,7 @@ Item {
     }
 
     // The original video_context menu, in default_menu.json order.
-    Menu {
+    ContentWidthMenu {
         id: videoContextMenu
         objectName: "videoContextMenu"
 

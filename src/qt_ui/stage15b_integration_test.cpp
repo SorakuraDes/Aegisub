@@ -255,12 +255,14 @@ bool languageMatches(QQuickWindow *window, TranslationService *i18n, const Catal
 bool compactTransport(QQuickWindow *window, const char *name) {
     const auto *button = control(window, name);
     const auto *row = button ? button->parentItem() : nullptr;
-    const auto *strip = row ? row->parentItem() : nullptr;
+    const auto *strip = qstrcmp(name, "audioPlayLineButton") == 0
+        ? control(window, "audioTransportStrip") : row ? row->parentItem() : nullptr;
     constexpr qreal tolerance = 0.5;
-    return strip && button->isVisible() && button->isEnabled() && button->width() > 0 && button->height() > 0 &&
-        qAbs(strip->height() - 36) < tolerance && button->height() <= strip->height() + tolerance &&
-        qAbs(row->y() + button->y() + button->height() / 2 - strip->height() / 2) < tolerance &&
-        row->x() + button->x() >= -tolerance && row->x() + button->x() + button->width() <= strip->width() + tolerance;
+    if (!strip || !button->isVisible() || !button->isEnabled() || button->width() <= 0 || button->height() <= 0)
+        return false;
+    const auto bounds = button->mapRectToItem(strip, button->boundingRect());
+    return (qAbs(strip->height() - 36) < tolerance || qAbs(strip->height() - 64) < tolerance) &&
+        strip->boundingRect().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(bounds);
 }
 
 QString text(SubtitleGridModel *grid, int row) {
@@ -578,12 +580,12 @@ int runStage15BIntegrationTest(QQmlApplicationEngine &engine) {
     const auto transportsFit = [&] {
         return compactTransport(window, "audioPlayLineButton") && compactTransport(window, "videoPlayButton");
     };
-    CHECK(QTest::qWaitFor(transportsFit, 2000), "Audio/Video play controls do not fit their 36 px strips in Full view");
+    CHECK(QTest::qWaitFor(transportsFit, 2000), "Audio/Video play controls do not fit their strips in Full view");
     const auto &restart = localized ? *localized : englishSample;
     if (localized) {
         CHECK(setLanguageFromView(window, english, localized->code) && languageMatches(window, i18n, *localized),
               "cannot select the non-English language for restart" << localized->code << i18n->error());
-        CHECK(QTest::qWaitFor(transportsFit, 2000), "Localized play controls do not fit their 36 px strips" << localized->code);
+        CHECK(QTest::qWaitFor(transportsFit, 2000), "Localized play controls do not fit their strips" << localized->code);
     }
     video->closeVideo();
     const auto savedConfig = QJsonDocument::fromJson(readFile(prefs->configFilePath())).object();

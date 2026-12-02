@@ -121,6 +121,11 @@
     command("app/options", "Default", [main] { showCommandUi(main, "app/options"); });
     command("qt/app/dark_mode", "Default", [&] { themeVM.setDarkMode(!themeVM.darkMode()); });
     command("app/about", "Default", [main] { showCommandUi(main, "app/about"); });
+    command("help/contents", "Default", [] { openHelpLink("http://docs.aegisub.org/3.2/Main_Page/"); });
+    command("help/video", "Default", [] { openHelpLink("http://docs.aegisub.org/3.2/Visual_Typesetting/"); });
+    command("help/website", "Default", [] { openHelpLink("http://www.aegisub.org/"); });
+    command("help/bugs", "Default", [] { openHelpLink("https://github.com/Aegisub/Aegisub/issues"); });
+    command("help/irc", "Default", [] { openHelpLink("irc://irc.rizon.net/aegisub"); });
     command("app/log", "Default", [main] { showCommandUi(main, "app/log"); });
     command("grid/sort/start", "Default", [&] { gridModel.sortAllLines(0); });
     command("grid/sort/start/selected", "Default", [&] { gridModel.sortSelectedLines(0); }, [&] { return gridModel.selectionCount() >= 2; });

@@ -59,7 +59,7 @@ Rectangle {
         onTriggered: hotkeyVM.dispatch(commandId)
     }
 
-    Menu {
+    ContentWidthMenu {
         id: rowMenu
         objectName: "subtitleGridRowMenu"
         property int contextDocRow: -1

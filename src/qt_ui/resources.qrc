@@ -38,6 +38,7 @@
     <file>ResampleDialog.qml</file>
     <file>TrackPickerDialog.qml</file>
     <file>ShortcutMenuItem.qml</file>
+    <file>ContentWidthMenu.qml</file>
     <file>CompactIconButton.qml</file>
     <file>CompactIconMenuItem.qml</file>
     <file>VideoPanel.qml</file>
