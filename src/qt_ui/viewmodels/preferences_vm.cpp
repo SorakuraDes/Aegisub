@@ -1,4 +1,5 @@
 #include "../../options.h"
+#include "../../ass_style_storage.h"
 #include "preferences_vm.h"
 #include "../aegisub_core.h"
 #include "../ffmpegsource_common_qt.h"
@@ -53,6 +54,14 @@ constexpr Setting settings[] = {
     {"Audio/Lead/IN", 0, 36000}, {"Audio/Lead/OUT", 0, 36000},
     {"Video/Slider/Fast Jump Step", 1, 1000},
     {"Subtitle/Edit Box/Font Face"}, {"Subtitle/Grid/Font Face"},
+    {"Subtitle Format/ASS/Default Style Catalog"}, {"Subtitle Format/SRT/Default Style Catalog"},
+    {"Audio/Karaoke/Font Face"}, {"Audio/Karaoke/Font Size", 3, 42},
+    {"Path/Dictionary"}, {"Path/Screenshot"},
+    {"Video/Disable Scroll Zoom"}, {"Video/Reverse Zoom"},
+    {"Audio/Cache/Type", 0, 2},
+    {"Provider/Audio/FFmpegSource/Decode Error Handling"},
+    {"Provider/FFmpegSource/Index All Tracks"},
+    {"Provider/Audio/FFmpegSource/Downmix"},
     {"Subtitle/Character Counter/CPS Warning Threshold", 0, 1000},
     {"Subtitle/Character Counter/CPS Error Threshold", 0, 1000},
     {"Subtitle/Character Counter/Ignore Whitespace"}, {"Subtitle/Character Counter/Ignore Punctuation"},
@@ -113,6 +122,7 @@ PreferencesViewModel::PreferencesViewModel(QObject *parent) : QObject(parent) {
             emit optionsChanged();
         }));
     }
+    refreshStyleCatalogs();
 }
 
 void PreferencesViewModel::refreshInstalledFontFamilies() {
@@ -122,6 +132,62 @@ void PreferencesViewModel::refreshInstalledFontFamilies() {
     if (families == installed_font_families_) return;
     installed_font_families_ = std::move(families);
     emit installedFontFamiliesChanged();
+}
+
+void PreferencesViewModel::refreshStyleCatalogs() {
+    QStringList catalogs;
+    if (config::opt) {
+        try {
+            for (const auto &name : AssStyleStorage::GetCatalogs())
+                catalogs << QString::fromStdString(name);
+        } catch (...) {
+            // A missing or unreadable catalog directory still leaves "Default".
+        }
+        static const char *formats[] = {"ASS", "MicroDVD", "SRT", "TTXT", "TXT"};
+        for (const auto *format : formats) {
+            try {
+                const auto key = QStringLiteral("Subtitle Format/%1/Default Style Catalog").arg(QLatin1String(format));
+                const auto value = QString::fromStdString(OPT_GET(key.toStdString())->GetString());
+                if (!value.isEmpty()) catalogs << value;
+            } catch (...) {
+                // A malformed/missing key must not blank the combo.
+            }
+        }
+    }
+    catalogs << QStringLiteral("Default");
+    catalogs.removeDuplicates();
+    catalogs.sort(Qt::CaseInsensitive);
+    if (catalogs == style_catalogs_) return;
+    style_catalogs_ = std::move(catalogs);
+    emit styleCatalogsChanged();
+}
+
+bool PreferencesViewModel::setPathOption(const QString &key, const QUrl &url) {
+    if (!url.isLocalFile()) return false;
+    return setOption(key, url.toLocalFile());
+}
+
+bool PreferencesViewModel::restoreDefaults() {
+    if (!config::opt) return false;
+    for (const auto &setting : settings) {
+        if (QLatin1String(setting.key) == QLatin1String("Tool/Preferences/Page")) continue;
+        try {
+            auto *option = OPT_SET(setting.key);
+            if (!option->IsDefault()) option->Reset();
+        } catch (...) {
+            // Keep resetting the remaining options; flushChanges reports write errors.
+        }
+    }
+    bool ok = flushChanges();
+    for (auto it = color_groups_.begin(); it != color_groups_.end(); ++it)
+        it.value() = false;
+    color_groups_dirty_ = true;
+    ok = flushColorGroups() && ok;
+    notifyColorsChanged();
+    ++form_revision_;
+    emit formRevisionChanged();
+    emit defaultsRestored();
+    return ok;
 }
 
 QVariantMap PreferencesViewModel::optionValues() const { return values_; }

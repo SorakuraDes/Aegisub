@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Material
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 
 Window {
@@ -16,6 +17,17 @@ Window {
         id: prefsColorPicker
     }
 
+    Dialogs.FolderDialog {
+        id: folderPicker
+        property string targetKey: ""
+        property var targetField: null
+        title: i18n.t("Please choose the folder:")
+        onAccepted: {
+            if (targetField && preferencesVM.setPathOption(targetKey, selectedFolder))
+                targetField.text = preferencesVM.optionValues[targetKey] || ""
+        }
+    }
+
     function pickPreferenceColor(key, value) {
         const initial = String(value)
         prefsColorPicker.openForColor(initial, 0, 255, function(hex) {
@@ -30,20 +42,30 @@ Window {
 
     readonly property int page: preferencesVM.preferencePage
     readonly property int hotkeysPageIndex: 9
-    readonly property var pageNames: ["General", "Appearance", "Audio", "Video", "Interface", "Backup", "Advanced (FFMS2)", "Automation", "Colors", "Hotkeys"]
+    readonly property var pageNames: ["General", "Appearance", "Audio", "Video", "Interface", "Backup", "Advanced", "Automation", "Colors", "Hotkeys"]
     readonly property var fields: [
         [["Save UI state in subtitles files", "App/Save UI State"], ["Undo Levels", "Limits/Undo Levels", 2, 10000],
-         ["Recently used files", "Limits/MRU", 0, 16], ["Automatically load linked files", "App/Auto/Load Linked Files", ["Never", "Always", "Ask"], [0, 1, 2]]],
+         ["Recently used files", "Limits/MRU", 0, 16], ["Automatically load linked files", "App/Auto/Load Linked Files", ["Never", "Always", "Ask"], [0, 1, 2]],
+         ["Default styles", "", "section"],
+         ["New files", "Subtitle Format/ASS/Default Style Catalog", "catalog"],
+         ["SRT import", "Subtitle Format/SRT/Default Style Catalog", "catalog"]],
         [["Dark mode", "App/Dark Mode"]],
         [["Default timing length (ms)", "Timing/Default Duration", 0, 36000], ["Default lead-in length (ms)", "Audio/Lead/IN", 0, 36000], ["Default lead-out length (ms)", "Audio/Lead/OUT", 0, 36000], ["Lock scroll on cursor", "Audio/Lock Scroll on Cursor"],
          ["Snap markers by default", "Audio/Snap/Enable"], ["Maximum snap distance (px)", "Audio/Snap/Distance", 0, 25],
-         ["Default mouse wheel to zoom", "Audio/Wheel Default to Zoom"]],
+         ["Default mouse wheel to zoom", "Audio/Wheel Default to Zoom"],
+         ["Audio labels", "", "section"],
+         ["Font Face", "Audio/Karaoke/Font Face", "font"],
+         ["Font Size", "Audio/Karaoke/Font Size", 3, 42]],
         [["Seek video to line start on selection change", "Video/Subtitle Sync"], ["Fast jump step in frames", "Video/Slider/Fast Jump Step", 1, 1000], ["Automatically open audio when opening video", "Video/Open Audio"],
          ["Show keyframes in slider", "Video/Slider/Show Keyframes"],
          ["Automatic subtitle resolution", "Subtitle/Default Resolution/Auto"],
-         ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768]],
+         ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768],
+         ["Screenshot save path", "Path/Screenshot", ["?video", "?script", "."], ["?video", "?script", "."]],
+         ["Disable zooming with scroll bar", "Video/Disable Scroll Zoom"],
+         ["Reverse zoom direction", "Video/Reverse Zoom"]],
         [["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],
          ["Edit box font face", "Subtitle/Edit Box/Font Face", "font"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
+         ["Dictionaries path", "Path/Dictionary", "dir"],
          ["Subtitle grid font face", "Subtitle/Grid/Font Face", "font"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
          ["Maximum characters per line", "Subtitle/Character Limit", 0, 1000], ["CPS warning threshold", "Subtitle/Character Counter/CPS Warning Threshold", 0, 1000],
          ["CPS error threshold", "Subtitle/Character Counter/CPS Error Threshold", 0, 1000], ["Ignore whitespace", "Subtitle/Character Counter/Ignore Whitespace"], ["Ignore punctuation", "Subtitle/Character Counter/Ignore Punctuation"],
@@ -51,7 +73,13 @@ Window {
         [["Automatic Save", "App/Auto/Save"], ["Interval in seconds", "App/Auto/Save Every Seconds", 1, 2147483],
          ["Autosave path", "Path/Auto/Save", "text"], ["Autosave after every change", "App/Auto/Save on Every Change"],
          ["Automatic Backup", "App/Auto/Backup"], ["Backup path", "Path/Auto/Backup", "text"]],
-        [["Debug log verbosity", "Provider/FFmpegSource/Log Level", ["Quiet", "Panic", "Fatal", "Error", "Warning", "Info", "Verbose", "Debug", "Trace"],
+        [["Audio (FFmpegSource)", "", "section"],
+         ["Cache type", "Audio/Cache/Type", ["No cache", "RAM cache", "Hard Disk (not available)"], [0, 1, 2]],
+         ["Audio indexing error handling mode", "Provider/Audio/FFmpegSource/Decode Error Handling", ["Ignore", "Clear", "Stop", "Abort"], ["ignore", "clear", "stop", "abort"]],
+         ["Always index all audio tracks", "Provider/FFmpegSource/Index All Tracks"],
+         ["Downmix to stereo", "Provider/Audio/FFmpegSource/Downmix"],
+         ["Video (FFmpegSource)", "", "section"],
+         ["Debug log verbosity", "Provider/FFmpegSource/Log Level", ["Quiet", "Panic", "Fatal", "Error", "Warning", "Info", "Verbose", "Debug", "Trace"],
           ["quiet", "panic", "fatal", "error", "warning", "info", "verbose", "debug", "trace"]],
          ["Decoding threads", "Provider/Video/FFmpegSource/Decoding Threads", -1, 256], ["Enable unsafe seeking", "Provider/Video/FFmpegSource/Unsafe Seeking"]],
         [["Include path", "Path/Automation/Include", "text"], ["Auto-load path", "Path/Automation/Autoload", "text"],
@@ -63,11 +91,12 @@ Window {
     Shortcut {
         sequence: StandardKey.Cancel
         context: Qt.WindowShortcut
-        enabled: !restoreDialog.visible && (!hotkeysItem || !hotkeysItem.recording)
+        enabled: !restoreDialog.visible && !restoreDefaultsDialog.visible && (!hotkeysItem || !hotkeysItem.recording)
         onActivated: prefs.close()
     }
     onClosing: {
         restoreDialog.close()
+        restoreDefaultsDialog.close()
         if (hotkeysItem) hotkeysItem.cancelRecording()
     }
     onActiveChanged: if (!active && hotkeysItem) hotkeysItem.cancelRecording()
@@ -98,6 +127,39 @@ Window {
             }
         }
         onAccepted: if (prefs.hotkeysItem) prefs.hotkeysItem.restoreDefaults()
+    }
+
+    Dialog {
+        id: restoreDefaultsDialog
+        objectName: "restoreDefaultsDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(440, prefs.width - 32)
+        modal: true
+        title: i18n.t("Restore defaults?")
+        contentItem: Label {
+            text: i18n.t("Are you sure that you want to restore the defaults? All your settings will be overridden.")
+            color: themeVM.onSurface
+            wrapMode: Text.Wrap
+        }
+        footer: DialogButtonBox {
+            ToolDialogButton {
+                objectName: "preferencesRestoreDefaultsCancel"
+                text: i18n.t("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            ToolDialogButton {
+                objectName: "preferencesRestoreDefaultsConfirm"
+                text: i18n.t("Restore Defaults")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: {
+            if (prefs.hotkeysItem) prefs.hotkeysItem.cancelRecording()
+            preferencesVM.restoreDefaults()
+            if (!hotkeyVM.restoreDefaults())
+                console.warn("Could not restore default shortcuts:", hotkeyVM.error)
+        }
     }
 
     ColumnLayout {
@@ -194,20 +256,38 @@ Window {
                             color: themeVM.onSurfaceVariant
                         }
                         Repeater {
-                            model: prefs.fields[prefs.page]
+                            model: {
+                                preferencesVM.formRevision
+                                return prefs.fields[prefs.page].slice()
+                            }
                             delegate: RowLayout {
                                 id: row
                                 required property var modelData
-                                readonly property string key: modelData[1]
-                                readonly property var value: preferencesVM.optionValues[key]
+                                readonly property bool isSection: modelData.length >= 3 && modelData[2] === "section"
+                                readonly property string key: isSection ? "" : modelData[1]
+                                readonly property var value: isSection ? undefined : preferencesVM.optionValues[key]
                                 readonly property string label: i18n.t(modelData[0])
                                 Layout.fillWidth: true
+                                Layout.topMargin: isSection ? 8 : 0
                                 spacing: 12
-                                Label { Layout.fillWidth: true; text: row.label; wrapMode: Text.Wrap; color: themeVM.onSurface }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: row.label
+                                    wrapMode: Text.Wrap
+                                    color: themeVM.onSurface
+                                    font.bold: row.isSection
+                                    font.pixelSize: row.isSection ? 15 : 13
+                                }
                                 Loader {
-                                    sourceComponent: row.modelData.length === 2 ? toggle : row.modelData[2] === "text" ? edit :
+                                    visible: !row.isSection
+                                    active: !row.isSection
+                                    sourceComponent: row.isSection ? null :
+                                                     row.modelData.length === 2 ? toggle :
+                                                     row.modelData[2] === "text" ? edit :
                                                      row.modelData[2] === "font" ? fontPicker :
                                                      row.modelData[2] === "check" ? checkbox :
+                                                     row.modelData[2] === "dir" ? dirEdit :
+                                                     row.modelData[2] === "catalog" ? catalogChoice :
                                                      Array.isArray(row.modelData[2]) ? choice : number
                                 }
                                 Component {
@@ -272,6 +352,41 @@ Window {
                                         onEditingFinished: preferencesVM.setOption(row.key, text)
                                     }
                                 }
+                                Component {
+                                    id: dirEdit
+                                    RowLayout {
+                                        spacing: 4
+                                        TextField {
+                                            id: dirField
+                                            objectName: row.key
+                                            Accessible.name: row.label
+                                            width: 165
+                                            text: row.value || ""
+                                            selectByMouse: true
+                                            onEditingFinished: preferencesVM.setOption(row.key, text)
+                                        }
+                                        ToolDialogButton {
+                                            objectName: row.key + "/browse"
+                                            text: i18n.t("Browse...")
+                                            onClicked: {
+                                                folderPicker.targetKey = row.key
+                                                folderPicker.targetField = dirField
+                                                folderPicker.open()
+                                            }
+                                        }
+                                    }
+                                }
+                                Component {
+                                    id: catalogChoice
+                                    ComboBox {
+                                        objectName: row.key
+                                        Accessible.name: row.label
+                                        width: 200
+                                        model: preferencesVM.styleCatalogs
+                                        currentIndex: Math.max(0, model.indexOf(row.value))
+                                        onActivated: preferencesVM.setOption(row.key, currentText)
+                                    }
+                                }
                             }
                         }
                         Loader {
@@ -325,6 +440,11 @@ Window {
                 font.pixelSize: 11
                 color: themeVM.onSurfaceVariant
                 elide: Text.ElideMiddle
+            }
+            ToolDialogButton {
+                objectName: "preferencesRestoreDefaults"
+                text: i18n.t("Restore Defaults")
+                onClicked: restoreDefaultsDialog.open()
             }
             ToolDialogButton { text: i18n.t("Close"); onClicked: prefs.close() }
         }
@@ -649,7 +769,7 @@ Window {
         ColumnLayout {
             Repeater {
                 model: [
-                    ["audio", "Audio Display", "Colour/Audio Display/", ["Play Cursor", "Line boundary Start", "Line boundary End", "Keyframe"]],
+                    ["audio", "Audio Display", "Colour/Audio Display/", ["Play Cursor", "Line boundary Start", "Line boundary End", "Keyframe", "Syllable Boundaries"]],
                     ["syntax", "Syntax Highlighting", "Colour/Subtitle/Syntax/", ["Normal", "Brackets", "Tags", "Parameters", "Error", "Line Break"]],
                     ["grid", "Subtitle Grid", "Colour/Subtitle Grid/", ["Standard", "Selection", "Active Border", "CPS Error", "Background/Background", "Background/Selection", "Background/Comment", "Background/Open Fold", "Background/Closed Fold"]],
                     ["visual", "Visual Tools", "Colour/Visual Tools/", ["Lines Primary", "Highlight Primary", "Shaded Area Alpha"]]

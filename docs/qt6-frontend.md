@@ -4,6 +4,19 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+> 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
+
+## Stage 31A：设置页补控件与全局恢复默认
+
+基线：2026-12-03 工作区。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **补 13 个已生效但缺控件的键**：General → Default styles 的 ASS/SRT 默认样式库；Audio labels 字体族/字号；Dictionaries path（文件夹浏览）；Screenshot save path（沿用原版 `?video/?script/.` 标签）；分离视频滚轮缩放开关/方向；Colors 的 `Syllable Boundaries`；Advanced 的 `Audio/Cache/Type`、FFmpegSource 音频错误处理、`Index All Tracks`、`Downmix`。新增 `dir`、`catalog`、`section` 字段类型；Advanced 页用 Audio/Video 分组承载原版子页内容。
+- **Restore Defaults**：底部按钮 + 确认弹窗；重置 `settings[]`（保留 `Tool/Preferences/Page` 与当前页）、关闭 4 个颜色覆盖组，并调用 `hotkeyVM.restoreDefaults()`。`formRevision` 递增触发字段 Repeater 重建，避免一次性绑定在重置后失效。
+- **样式库列表**：`AssStyleStorage::GetCatalogs()` + `Default` + 五个格式已引用值，去重排序；打开设置时刷新。
+- **测试**：新增 [stage31a_integration_test.cpp](../src/qt_ui/stage31a_integration_test.cpp) 与 [preferences_manifest.h](../src/qt_ui/preferences_manifest.h)（157 键状态清单，由审计文档生成），注册为 `qt-stage31a-preferences-parity`。覆盖 78 个 HAVE/UI 控件存在、79 个 P1/P2/NA 键无控件、13 个新键写盘/回读、样式库 fixture、字典路径编辑、颜色 override，以及 Restore Defaults（选项/颜色/热键/当前页/表单重建）。
+- **验收**：`bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 与全量双轨 `bash .build-tools/build_ninja.sh` 均退出 0；Stage 18A/18B/30B/31A 通过；完整 `qt-*` **28/28** 通过。本机需把 `TEMP/TMP/TMPDIR` 指到可写目录，否则依赖 `QTemporaryDir` 的既有用例会失败，与本次改动无关。
+- **已知差异**：`Audio/Cache/Type` 第三项显示 “Hard Disk (not available)”，实际仍走 Lock（无 RAM 缓存），不伪装成可用硬盘缓存；Qt 保持即时保存，不引入 OK/Cancel/Apply；颜色覆盖仍需组开关。
+
 ## Stage 30B：热键名称、搜索与列对齐
 
 - Preferences → 热键页显示本地化命令名称，副标题显示「作用域 · commandId」。192 个注册命令涵盖全部 91 个默认热键命令。名称以原版命令及简繁目录为依据，优先读取 MO，并为缺译、Qt 专用命令和未安装目录的简中环境提供回退文案。
@@ -493,7 +506,7 @@ src/qt_ui/
 ├── SubtitleGrid.qml          # 表格视图（ListView + RowLayout delegate、选中高亮）
 ├── EditBox.qml               # 底部编辑框：开始/结束时间 + 大字幕文本框
 ├── AboutWindow.qml           # 关于窗口（版本/版权/译员，来自 po/*.mo）
-├── PreferencesWindow.qml     # 首选项（Backup 页，App/Auto/Save）
+├── PreferencesWindow.qml     # 多页首选项（含 31A 的 Default styles/Audio labels/Advanced 分组）
 ├── PropertiesWindow.qml      # 脚本配置（Title / PlayResX / PlayResY + 打印 ASS）
 ├── SearchDialog.qml          # 非模态查找/替换窗口（Find/Replace 复用同一实例）
 ├── StylesWindow.qml          # 非模态样式管理器（列表 + 表单 + 实时预览）
@@ -531,6 +544,10 @@ Stage 21 增加 `stage21_integration_test.cpp`（`--stage21`，注册为
 Stage 22 增加 `stage22_integration_test.cpp`（`--stage22`，注册为
 `qt-stage22-visual-tools`）与 `icons/{3d_rotation,polyline,transform}.svg`，并把
 `ass_tag_utils` 扩展成包含 3D 旋转、矢量裁剪路径与透视正逆求解的纯 C++ 模块。
+
+Stage 31A 增加 `stage31a_integration_test.cpp`（`--stage31a`，注册为
+`qt-stage31a-preferences-parity`）与 `preferences_manifest.h`（157 键状态清单）；
+`PreferencesWindow.qml` / `PreferencesViewModel` 增加 31A 控件、Restore Defaults 与样式库列表。
 
 Stage 23 增加 `stage23_integration_test.cpp`（`--stage23`，注册为
 `qt-stage23-dialogs`）、`ColorPickerDialog.qml`、`DummyVideoDialog.qml`、
@@ -731,6 +748,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 ## 6. 已知限制（下一步工作）
 
+- **设置页对齐**：原版 157 项中，31A 已补 13 项控件（当前 HAVE 78、UI 0）；剩余 13 项需行为接线、30 项缺功能、36 项对当前单 provider/Qt 架构不适用。逐项清单、证据与 Stage 31B/31C 执行步骤见 [preferences-parity.md](preferences-parity.md)。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **Edit 菜单不显示快捷键文本**：Qt Quick Controls 的 `MenuItem` 不渲染 `Action.shortcut` 的文本（Qt Widgets 的 QMenu 才会），所以菜单里只有 `Undo` / `Redo <desc>`，看不到 `Ctrl+Z`/`Ctrl+Y` 提示；快捷键本身由 `main.cpp` 的事件过滤器实现并已验证（要提示得给两个菜单项写自定义 `contentItem`）。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。

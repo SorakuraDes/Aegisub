@@ -238,6 +238,8 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Aspect ratio", QStringLiteral("宽高比"));
         addQtLabel("ASS transparency", QStringLiteral("ASS 透明度"));
         addQtLabel("Audio", QStringLiteral("音频"));
+        addQtLabel("Audio (FFmpegSource)", QStringLiteral("音频（FFmpegSource）"));
+        addQtLabel("Audio labels", QStringLiteral("音频标签"));
         addQtLabel("Audio waveform", QStringLiteral("音频波形"));
         addQtLabel("Automatic subtitle resolution", QStringLiteral("自动设置字幕分辨率"));
         addQtLabel("Autosave path", QStringLiteral("自动保存路径"));
@@ -311,6 +313,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Frames", QStringLiteral("帧"));
         addQtLabel("From Video", QStringLiteral("从视频读取"));
         addQtLabel("Graphic Files", QStringLiteral("图像文件"));
+        addQtLabel("Hard Disk (not available)", QStringLiteral("硬盘缓存（本版不可用）"));
         addQtLabel("Hex", QStringLiteral("十六进制"));
         addQtLabel("Import", QStringLiteral("导入"));
         addQtLabel("In selection", QStringLiteral("在选区内"));
@@ -334,6 +337,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Move subtitles", QStringLiteral("移动字幕"));
         addQtLabel("New style", QStringLiteral("新建样式"));
         addQtLabel("Next frame", QStringLiteral("下一帧"));
+        addQtLabel("No cache", QStringLiteral("不使用缓存"));
         addQtLabel("No line selected", QStringLiteral("未选中字幕行"));
         addQtLabel("No matching shortcuts", QStringLiteral("没有匹配的快捷键"));
         addQtLabel("No word wrapping, both \\n and \\N break", QStringLiteral("禁用自动换行，\\n 和 \\N 均可强制换行"));
@@ -350,6 +354,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Provider", QStringLiteral("提供程序"));
         addQtLabel("Quiet", QStringLiteral("静默"));
         addQtLabel("R", QStringLiteral("右"));
+        addQtLabel("RAM cache", QStringLiteral("内存缓存"));
         addQtLabel("Real color space", QStringLiteral("实际色彩空间"));
         addQtLabel("Recent colors", QStringLiteral("最近使用的颜色"));
         addQtLabel("Recently used files", QStringLiteral("最近使用的文件"));
@@ -407,6 +412,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("V", QStringLiteral("垂直"));
         addQtLabel("Verbose", QStringLiteral("详细"));
         addQtLabel("Video", QStringLiteral("视频"));
+        addQtLabel("Video (FFmpegSource)", QStringLiteral("视频（FFmpegSource）"));
         addQtLabel("Video display size", QStringLiteral("视频显示尺寸"));
         addQtLabel("Video preview", QStringLiteral("视频预览"));
         addQtLabel("Video resolution", QStringLiteral("视频分辨率"));

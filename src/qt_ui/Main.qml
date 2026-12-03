@@ -157,7 +157,10 @@ ApplicationWindow {
     }
 
     function openWindow(kind) {
-        if (kind === "preferences") preferencesVM.refreshInstalledFontFamilies()
+        if (kind === "preferences") {
+            preferencesVM.refreshInstalledFontFamilies()
+            preferencesVM.refreshStyleCatalogs()
+        }
         var existing = windowFor(kind)
         if (existing !== null) {
             existing.show()
