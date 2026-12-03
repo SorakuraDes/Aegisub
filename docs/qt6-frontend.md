@@ -6,6 +6,18 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 31B：设置页行为接线（P1）
+
+基线：2026-12-03 31A 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **音频波形**：`Audio/Drag Timing`（空白处左拖默认改 End）、`Audio/Start Drag Sensitivity`（1–15 px 抓取阈值）、`Audio/Line Boundaries Thickness`（1–5 px 红/蓝/音节线宽）、对话/卡拉 OK 模式的关键帧显示开关、游标时间、视频位置标记、秒线。`AudioViewModel` 订阅这些选项并暴露属性，`AudioWaveformItem` 实时重绘；视频位置由 `main.cpp` 的 `currentFrameChanged`/`hasVideoChanged` 推给音频 VM。
+- **视频默认缩放**：打开真实或 Dummy 视频时应用 `Video/Default Zoom`（0–23 → 12.5%–300%；Qt 整百分比属性按最近 1% 取整）。
+- **网格与视觉工具**：`Subtitle/Grid/Focus Allow` 控制网格点击是否抢键盘焦点；`Tool/Visual/Shape Handle Size` 驱动覆盖层手柄半径；新增 `secondaryColor`/`secondaryHighlightColor` 属性，接入 `Lines Secondary`/`Highlight Secondary`（旋转网格次级线与拖拽高亮）。
+- **设置控件**：上述 13 个键全部进入 Preferences（Audio 的 Display 分组、Video 的 Default Zoom、Interface 的 Focus/Handle、Colors 的 Visual Tools 次级颜色），因此 31A 的 157 键 manifest 升为 **HAVE 91 / P2 30 / NA 36**。
+- **测试**：新增 [stage31b_integration_test.cpp](../src/qt_ui/stage31b_integration_test.cpp)，注册为 `qt-stage31b-preferences-behavior`。覆盖 8 个音频渲染选项实时生效、默认缩放 100%/300%、手柄大小、次级颜色、网格 Focus Allow 焦点行为。
+- **验收**：Qt 目标与测试目标构建退出 0；全量双轨构建退出 0；`qt-stage31a-preferences-parity` 与 `qt-stage31b-preferences-behavior` 均通过；完整 `qt-*` **29/29** 通过（本机需可写 `TEMP/TMP/TMPDIR`）。
+- **已知差异**：`Video/Default Zoom` 的 12.5% 奇数档在 Qt 整百分比属性上按最近 1% 取整；音频游标时间使用播放头（停止时用活动行起点）而非鼠标位置；视频位置标记使用 Play Cursor 颜色，Seconds 线暂用主题刻度色（原版 Seconds Line 颜色属 31C 颜色补齐）。
+
 ## Stage 31A：设置页补控件与全局恢复默认
 
 基线：2026-12-03 工作区。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
@@ -545,8 +557,9 @@ Stage 22 增加 `stage22_integration_test.cpp`（`--stage22`，注册为
 `qt-stage22-visual-tools`）与 `icons/{3d_rotation,polyline,transform}.svg`，并把
 `ass_tag_utils` 扩展成包含 3D 旋转、矢量裁剪路径与透视正逆求解的纯 C++ 模块。
 
-Stage 31A 增加 `stage31a_integration_test.cpp`（`--stage31a`，注册为
-`qt-stage31a-preferences-parity`）与 `preferences_manifest.h`（157 键状态清单）；
+Stage 31A/31B 增加 `stage31a_integration_test.cpp`（`--stage31a`，注册为
+`qt-stage31a-preferences-parity`）、`stage31b_integration_test.cpp`（`--stage31b`，注册为
+`qt-stage31b-preferences-behavior`）与 `preferences_manifest.h`（157 键状态清单）；
 `PreferencesWindow.qml` / `PreferencesViewModel` 增加 31A 控件、Restore Defaults 与样式库列表。
 
 Stage 23 增加 `stage23_integration_test.cpp`（`--stage23`，注册为
@@ -748,7 +761,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 ## 6. 已知限制（下一步工作）
 
-- **设置页对齐**：原版 157 项中，31A 已补 13 项控件（当前 HAVE 78、UI 0）；剩余 13 项需行为接线、30 项缺功能、36 项对当前单 provider/Qt 架构不适用。逐项清单、证据与 Stage 31B/31C 执行步骤见 [preferences-parity.md](preferences-parity.md)。
+- **设置页对齐**：原版 157 项中，31A/31B 已补 13 项控件并接线 13 项行为（当前 HAVE 91、UI/P1 0）；剩余 30 项缺功能、36 项对当前单 provider/Qt 架构不适用。逐项清单与 Stage 31C 执行步骤见 [preferences-parity.md](preferences-parity.md)。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **Edit 菜单不显示快捷键文本**：Qt Quick Controls 的 `MenuItem` 不渲染 `Action.shortcut` 的文本（Qt Widgets 的 QMenu 才会），所以菜单里只有 `Undo` / `Redo <desc>`，看不到 `Ctrl+Z`/`Ctrl+Y` 提示；快捷键本身由 `main.cpp` 的事件过滤器实现并已验证（要提示得给两个菜单项写自定义 `contentItem`）。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。

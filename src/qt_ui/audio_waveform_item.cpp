@@ -108,6 +108,8 @@ void AudioWaveformItem::setViewModel(QObject *view_model) {
         connect(vm_, &AudioViewModel::playingChanged, this, [this] { update(); });
         connect(vm_, &AudioViewModel::keyframeTimesChanged, this, [this] { update(); });
         connect(vm_, &AudioViewModel::snapToKeyframesChanged, this, [this] { update(); });
+        connect(vm_, &AudioViewModel::renderOptionsChanged, this, [this] { update(); });
+        connect(vm_, &AudioViewModel::videoTimeChanged, this, [this] { update(); });
 
         vm_->setViewportWidthPx(width());
     }
@@ -345,6 +347,7 @@ void AudioWaveformItem::paint(QPainter *painter) {
     const double zoom = std::max(1.0, vm_->zoomPxPerSec());
     const double view_start = vm_->viewStartMs();
     const double seconds_visible = w * 1000.0 / zoom;
+    const double line_width = std::max(1.0, double(vm_->lineThickness()));
 
     static const double candidates[] = {100, 200, 500, 1000, 2000, 5000, 10000,
                                         15000, 30000, 60000, 120000, 300000,
@@ -450,7 +453,7 @@ void AudioWaveformItem::paint(QPainter *painter) {
 
         QPen separator_pen(kSyllableLine);
         separator_pen.setStyle(Qt::DotLine);
-        separator_pen.setWidthF(1.0);
+        separator_pen.setWidthF(line_width);
         separator_pen.setCosmetic(true);
         painter->setPen(separator_pen);
         for (size_t i = 1; i < syllables.size(); ++i) {
@@ -461,10 +464,26 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
+    // ---- Seconds boundaries ---------------------------------------------
+    if (vm_->drawSeconds()) {
+        QColor tick = kTickMajor;
+        tick.setAlpha(110);
+        QPen seconds_pen(tick, 1.0, Qt::DotLine);
+        painter->setPen(seconds_pen);
+        const double view_end = view_start + seconds_visible;
+        for (double tick_ms = (std::floor(view_start / 1000.0) + 1.0) * 1000.0;
+             tick_ms <= view_end; tick_ms += 1000.0) {
+            if (tick_ms < 0) continue;
+            const double x = (tick_ms - view_start) * zoom / 1000.0;
+            painter->drawLine(QPointF(x, kRulerHeight), QPointF(x, h));
+        }
+    }
+
     // ---- Keyframes -------------------------------------------------------
     // Only the keyframes inside the visible range are drawn; the list is sorted
     // so a binary search finds the first visible one in O(log N).
-    if (vm_->keyframeCount() > 0) {
+    const bool show_keyframes = karaoke_mode ? vm_->showKaraokeKeyframes() : vm_->showDialogueKeyframes();
+    if (show_keyframes && vm_->keyframeCount() > 0) {
         const auto &keyframes = vm_->keyframeTimesMs();
         const int view_begin = vm_->viewStartMs();
         const int view_end = view_begin + visibleMs();
@@ -492,15 +511,43 @@ void AudioWaveformItem::paint(QPainter *painter) {
         }
     }
 
+    // ---- Video position --------------------------------------------------
+    if (vm_->drawVideoPosition()) {
+        const int video_ms = vm_->videoTimeMs();
+        const double x = msToX(video_ms);
+        if (video_ms >= 0 && x >= 0 && x <= w) {
+            QPen video_pen(kPlayhead);
+            video_pen.setStyle(Qt::DashLine);
+            video_pen.setWidthF(1.0);
+            painter->setPen(video_pen);
+            painter->drawLine(QPointF(x, kRulerHeight), QPointF(x, h));
+        }
+    }
+
+    // ---- Cursor time -----------------------------------------------------
+    if (vm_->drawCursorTime()) {
+        const int cursor_ms = vm_->isPlaying() ? vm_->playbackTimeMs() : vm_->activeStartMs();
+        const double x = msToX(cursor_ms);
+        if (x >= -20 && x <= w + 20) {
+            QFont cursor_font = painter->font();
+            cursor_font.setPixelSize(9);
+            painter->setFont(cursor_font);
+            painter->setPen(kTickText);
+            const double label_x = std::clamp(x + 4.0, 0.0, std::max(0.0, w - 110.0));
+            painter->drawText(QRectF(label_x, kRulerHeight + 2, 110, 14),
+                              Qt::AlignLeft | Qt::AlignVCenter, vm_->formatTime(cursor_ms));
+        }
+    }
+
     // ---- Start / End lines ----------------------------------------------
     QPen start_pen(kStartLine);
-    start_pen.setWidthF(2.0);
+    start_pen.setWidthF(line_width);
     painter->setPen(start_pen);
     if (start_x >= 0 && start_x <= w)
         painter->drawLine(QPointF(start_x, kRulerHeight), QPointF(start_x, h));
 
     QPen end_pen(kEndLine);
-    end_pen.setWidthF(2.0);
+    end_pen.setWidthF(line_width);
     painter->setPen(end_pen);
     if (end_x >= 0 && end_x <= w)
         painter->drawLine(QPointF(end_x, kRulerHeight), QPointF(end_x, h));
@@ -559,7 +606,7 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 
     const int active_start = vm_->activeStartMs();
     const int active_end = vm_->activeEndMs();
-    const double grab_ms = kGrabRadiusPx * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
+    const double grab_ms = std::max(1, vm_->dragSensitivityPx()) * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
     const bool near_start = std::abs(clicked_ms - active_start) <= grab_ms;
     const bool near_end = std::abs(clicked_ms - active_end) <= grab_ms;
 
@@ -574,9 +621,13 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
             drag_edge_ = DragEdge::Start;
         } else if (near_end) {
             drag_edge_ = DragEdge::End;
+        } else if (vm_->dragMovesEnd()) {
+            // Original default: left-drag in empty space moves the end marker.
+            drag_edge_ = DragEdge::End;
+            preview_end_ms_ = std::max(snapped_clicked_ms, preview_start_ms_);
         } else {
             // Clicking empty space sets the new start; clamping against the end
-            // keeps the range ordered (same feel as the wxWidgets audio display).
+            // keeps the range ordered.
             drag_edge_ = DragEdge::Start;
             preview_start_ms_ = std::min(snapped_clicked_ms, preview_end_ms_);
         }

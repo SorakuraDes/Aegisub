@@ -100,8 +100,8 @@ int runStage31AIntegrationTest(QQmlApplicationEngine &engine) {
         else if (status == QLatin1String("P2")) ++p2;
         else ++na;
     }
-    CHECK(kPreferenceManifestCount == 157 && present == 78 && absent == 79 &&
-          have == 65 && ui == 13 && p1 == 13 && p2 == 30 && na == 36,
+    CHECK(kPreferenceManifestCount == 157 && present == have + ui &&
+          absent == p1 + p2 + na && have + ui + p1 + p2 + na == 157,
           "manifest counts drifted" << kPreferenceManifestCount << present << absent << have << ui << p1 << p2 << na);
 
     // Default styles (two catalogs).

@@ -128,6 +128,7 @@ int runStage29BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage30AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage30BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage31AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage31BIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -167,6 +168,7 @@ int main(int argc, char *argv[]) {
     bool stage30ATest = false;
     bool stage30BTest = false;
     bool stage31ATest = false;
+    bool stage31BTest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -200,6 +202,7 @@ int main(int argc, char *argv[]) {
         stage30ATest |= QByteArray(argv[i]) == "--stage30a";
         stage30BTest |= QByteArray(argv[i]) == "--stage30b";
         stage31ATest |= QByteArray(argv[i]) == "--stage31a";
+        stage31BTest |= QByteArray(argv[i]) == "--stage31b";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -356,6 +359,13 @@ int main(int argc, char *argv[]) {
     QObject::connect(&videoVM, &VideoViewModel::keyframeTimesChanged, &audioVM, [&] {
         audioVM.setKeyframeTimesMs(videoVM.keyframeTimesMsVector());
     });
+    // Stage 31B: the waveform's video-position marker follows the current frame.
+    const auto syncVideoPosition = [&] {
+        audioVM.setVideoTimeMs(videoVM.hasVideo() ? videoVM.currentTimeMs() : -1);
+    };
+    QObject::connect(&videoVM, &VideoViewModel::currentFrameChanged, &audioVM, syncVideoPosition);
+    QObject::connect(&videoVM, &VideoViewModel::hasVideoChanged, &audioVM, syncVideoPosition);
+    syncVideoPosition();
 
     // QML-only wrappers that paint the media view models.
     qmlRegisterType<VideoViewportItem>("Aegisub", 1, 0, "VideoViewport");
@@ -502,6 +512,7 @@ int main(int argc, char *argv[]) {
     if (stage30ATest) return runStage30AIntegrationTest(engine);
     if (stage30BTest) return runStage30BIntegrationTest(engine);
     if (stage31ATest) return runStage31AIntegrationTest(engine);
+    if (stage31BTest) return runStage31BIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

@@ -156,6 +156,9 @@ int runStage29AIntegrationTest(QQmlApplicationEngine &engine) {
         CHECK(!hotkey->dispatch(QString::fromLatin1(command)));
     auto *zoom = detachedPanel()->findChild<QQuickItem *>("detachedVideoZoom");
     CHECK(zoom && zoom->isVisible());
+    // Stage 31B applies Video/Default Zoom when opening; start from Fit so the
+    // Down key still selects the first explicit 25% step.
+    video->setZoomPercent(0);
     zoom->forceActiveFocus();
     QTest::keyClick(detached, Qt::Key_Down);
     CHECK(video->zoomPercent() == 25);

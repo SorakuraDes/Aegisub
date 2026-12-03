@@ -61,6 +61,16 @@ class AudioViewModel final : public QObject {
                    NOTIFY snapToKeyframesChanged)
     /// Number of keyframe times received from the video view model.
     Q_PROPERTY(int keyframeCount READ keyframeCount NOTIFY keyframeTimesChanged)
+    /// Waveform rendering options (Stage 31B).
+    Q_PROPERTY(int lineThickness READ lineThickness NOTIFY renderOptionsChanged)
+    Q_PROPERTY(int dragSensitivityPx READ dragSensitivityPx NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool dragMovesEnd READ dragMovesEnd NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool showDialogueKeyframes READ showDialogueKeyframes NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool showKaraokeKeyframes READ showKaraokeKeyframes NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool drawCursorTime READ drawCursorTime NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool drawVideoPosition READ drawVideoPosition NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool drawSeconds READ drawSeconds NOTIFY renderOptionsChanged)
+    Q_PROPERTY(int videoTimeMs READ videoTimeMs WRITE setVideoTimeMs NOTIFY videoTimeChanged)
 
 public:
     AudioViewModel(AssFile *file, SubtitleGridModel *gridModel, UndoManager *undoManager,
@@ -97,6 +107,16 @@ public:
     int snapDistancePx() const;
     bool wheelDefaultsToZoom() const;
     int keyframeCount() const;
+    int lineThickness() const { return line_thickness_; }
+    int dragSensitivityPx() const { return drag_sensitivity_px_; }
+    bool dragMovesEnd() const { return drag_moves_end_; }
+    bool showDialogueKeyframes() const { return show_dialogue_keyframes_; }
+    bool showKaraokeKeyframes() const { return show_karaoke_keyframes_; }
+    bool drawCursorTime() const { return draw_cursor_time_; }
+    bool drawVideoPosition() const { return draw_video_position_; }
+    bool drawSeconds() const { return draw_seconds_; }
+    int videoTimeMs() const { return video_time_ms_; }
+    void setVideoTimeMs(int ms);
 
     /// Keyframe start times (ms, ascending) from the open video.
     void setKeyframeTimesMs(const std::vector<int> &times);
@@ -189,6 +209,8 @@ signals:
     void playerStatusChanged();
     void snapToKeyframesChanged();
     void keyframeTimesChanged();
+    void renderOptionsChanged();
+    void videoTimeChanged();
     /// Multi-track file: ask QML to show the track picker. `tracks` is a list of
     /// {id:int, description:string, label:string} maps (label is display-ready).
     void trackSelectionRequired(const QString &path, const QString &mediaKind,
@@ -199,6 +221,7 @@ private:
                            bool fromVideo = false);
     void refreshActiveTimes();
     void applyLead(bool lead_in);
+    void refreshRenderOptions();
     void setError(const QString &message);
     void resetError();
     void stopPlayback();
@@ -238,6 +261,16 @@ private:
     /// True while playSelection() runs (Play Line), false for playFrom().
     bool playing_selection_ = false;
     double volume_ = 1.0;
+    int line_thickness_ = 2;
+    int drag_sensitivity_px_ = 8;
+    bool drag_moves_end_ = true;
+    bool show_dialogue_keyframes_ = true;
+    bool show_karaoke_keyframes_ = true;
+    bool draw_cursor_time_ = true;
+    bool draw_video_position_ = true;
+    bool draw_seconds_ = true;
+    int video_time_ms_ = -1;
+    std::vector<agi::signal::Connection> render_option_connections_;
 
     QTimer playback_timer_;
     agi::signal::Connection commit_connection_;

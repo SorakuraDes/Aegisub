@@ -422,6 +422,8 @@ Item {
                     viewModel: visualToolsVM
                     accentColor: preferencesVM.visualColors["Lines Primary"] || themeVM.primary
                     highlightColor: preferencesVM.visualColors["Highlight Primary"] || themeVM.secondary
+                    secondaryColor: preferencesVM.visualColors["Lines Secondary"] || themeVM.onSurfaceVariant
+                    secondaryHighlightColor: preferencesVM.visualColors["Highlight Secondary"] || themeVM.primary
                     shadedAreaAlpha: {
                         const alpha = preferencesVM.visualColors["Shaded Area Alpha"]
                         return alpha === undefined ? 115 / 255 : alpha

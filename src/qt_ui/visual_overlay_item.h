@@ -17,7 +17,10 @@ class VisualOverlayItem : public QQuickPaintedItem {
     Q_PROPERTY(VisualToolsViewModel *viewModel READ viewModel WRITE setViewModel NOTIFY viewModelChanged)
     Q_PROPERTY(QColor accentColor READ accentColor WRITE setAccentColor NOTIFY colorsChanged)
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY colorsChanged)
+    Q_PROPERTY(QColor secondaryColor READ secondaryColor WRITE setSecondaryColor NOTIFY colorsChanged)
+    Q_PROPERTY(QColor secondaryHighlightColor READ secondaryHighlightColor WRITE setSecondaryHighlightColor NOTIFY colorsChanged)
     Q_PROPERTY(qreal shadedAreaAlpha READ shadedAreaAlpha WRITE setShadedAreaAlpha NOTIFY colorsChanged)
+    Q_PROPERTY(qreal handleRadius READ handleRadius NOTIFY handleRadiusChanged)
 
 public:
     Q_INVOKABLE void finishInteraction();
@@ -32,6 +35,11 @@ public:
     void setAccentColor(const QColor &color);
     QColor highlightColor() const { return highlight_color_; }
     void setHighlightColor(const QColor &color);
+    QColor secondaryColor() const { return secondary_color_; }
+    void setSecondaryColor(const QColor &color);
+    QColor secondaryHighlightColor() const { return secondary_highlight_color_; }
+    void setSecondaryHighlightColor(const QColor &color);
+    qreal handleRadius() const { return handle_radius_; }
     qreal shadedAreaAlpha() const { return shaded_area_alpha_; }
     void setShadedAreaAlpha(qreal alpha);
     void paint(QPainter *painter) override;
@@ -40,6 +48,7 @@ signals:
     void viewportChanged();
     void viewModelChanged();
     void colorsChanged();
+    void handleRadiusChanged();
 
 protected:
     void geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) override;
@@ -91,6 +100,10 @@ private:
     int perspective_index_ = -1;
     QColor accent_color_{"#4fc3f7"};
     QColor highlight_color_{"#b4ecff"};
+    QColor secondary_color_{"#4fc3f7"};
+    QColor secondary_highlight_color_{"#b4ecff"};
+    qreal handle_radius_ = 3.5;
+    agi::signal::Connection handle_size_connection_;
     qreal shaded_area_alpha_ = 115.0 / 255;
     int resize_x_ = 0;
     int resize_y_ = 0;

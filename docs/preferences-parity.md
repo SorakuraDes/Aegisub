@@ -39,8 +39,8 @@
   - `P1`：Qt 有对应渲染/行为，但选项未接线或行为语义不同。
   - `P2`：Qt 尚无对应功能，补控件前要先补功能。
   - `NA`：当前单 provider/Qt 架构不适用，或原版也是死项。
-- 计数：**HAVE 65 + UI 13 + P1 13 + P2 30 + NA 36 = 157**。UI 类即 31A 的 P0。
-- **31A 完成后当前实现**：HAVE **78**、UI **0**（原 13 项已补控件）、P1 13、P2 30、NA 36；§3/§4 保留 31A 开工前基线，缺口跟踪见 §7。
+- 基线计数（31A/31B 前）：**HAVE 65 + UI 13 + P1 13 + P2 30 + NA 36 = 157**。UI 类即 31A 的 P0。
+- **当前实现（31A/31B 完成）**：HAVE **91**、UI **0**、P1 **0**、P2 30、NA 36；§3/§4 为当前状态，剩余跟踪见 §7。
 - Qt 专属项（不计入 157）：`App/Language`、主题强调色、`Audio/Medusa Timing Hotkeys`、`Colour/Audio Display/Keyframe`、4 个颜色组覆盖开关、窗口/分离视频几何。
 
 ## 3. 原版设置清单（157）
@@ -64,9 +64,9 @@
 
 | 键 | 原版标签 | 默认 / 类型 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| `Subtitle Format/ASS/Default Style Catalog` | New files | `Default` / string | UI | General 新增 Default styles 分组 |
+| `Subtitle Format/ASS/Default Style Catalog` | New files | `Default` / string | HAVE | General 新增 Default styles 分组 |
 | `Subtitle Format/MicroDVD/Default Style Catalog` | MicroDVD import | `Default` / string | NA | Qt 无 MicroDVD 导入 |
-| `Subtitle Format/SRT/Default Style Catalog` | SRT import | `Default` / string | UI | SRT 导入器已读取该键 |
+| `Subtitle Format/SRT/Default Style Catalog` | SRT import | `Default` / string | HAVE | SRT 导入器已读取该键 |
 | `Subtitle Format/TTXT/Default Style Catalog` | TTXT import | `Default` / string | NA | Qt 无 TTXT 导入 |
 | `Subtitle Format/TXT/Default Style Catalog` | Plain text import | `Default` / string | NA | Qt 无纯文本导入 |
 
@@ -79,23 +79,23 @@
 | `Audio/Snap/Enable` | Snap markers by default | `true` / bool | HAVE | 已有开关 |
 | `Audio/Auto/Focus` | Auto-focus on mouse over | `false` / bool | P2 | 悬停聚焦音频面板（热键上下文） |
 | `Audio/Plays When Stepping Video` | Play audio when stepping in video | `false` / bool | P2 | 视频单帧步进时试听该帧 |
-| `Audio/Drag Timing` | Left-click-drag moves end marker | `true` / bool | P1 | 空白处左拖改 End（当前固定改 Start） |
+| `Audio/Drag Timing` | Left-click-drag moves end marker | `true` / bool | HAVE | 空白处左拖改 End（当前固定改 Start） |
 | `Timing/Default Duration` | Default timing length (ms) | `3000` / int | HAVE | 已有数值 |
 | `Audio/Lead/IN` | Default lead-in length (ms) | `100` / int | HAVE | 已有数值 |
 | `Audio/Lead/OUT` | Default lead-out length (ms) | `350` / int | HAVE | 已有数值 |
-| `Audio/Start Drag Sensitivity` | Marker drag-start sensitivity (px) | `8` / int | P1 | 替换固定 6px 抓取半径 |
-| `Audio/Line Boundaries Thickness` | Line boundary thickness (px) | `2` / int | P1 | 波形红/蓝/音节线笔宽 |
+| `Audio/Start Drag Sensitivity` | Marker drag-start sensitivity (px) | `8` / int | HAVE | 替换固定 6px 抓取半径 |
+| `Audio/Line Boundaries Thickness` | Line boundary thickness (px) | `2` / int | HAVE | 波形红/蓝/音节线笔宽 |
 | `Audio/Snap/Distance` | Maximum snap distance (px) | `8` / int | HAVE | 已有数值 |
 | `Audio/Inactive Lines Display Mode` | Show inactive lines | `3` / int | P2 | 波形绘制非活动行 |
 | `Audio/Display/Draw/Inactive Comments` | Include commented inactive lines | `false` / bool | P2 | 非活动行包含注释 |
-| `Audio/Display/Draw/Keyframes in Dialogue Mode` | Keyframes in dialogue mode | `true` / bool | P1 | 按模式控制紫线 |
-| `Audio/Display/Draw/Keyframes in Karaoke Mode` | Keyframes in karaoke mode | `true` / bool | P1 | 按模式控制紫线 |
-| `Audio/Display/Draw/Cursor Time` | Cursor time | `true` / bool | P1 | 波形上绘制游标时间 |
-| `Audio/Display/Draw/Video Position` | Video position | `true` / bool | P1 | 波形上绘制视频位置 |
-| `Audio/Display/Draw/Seconds` | Seconds boundaries | `true` / bool | P1 | 绘制秒线 |
+| `Audio/Display/Draw/Keyframes in Dialogue Mode` | Keyframes in dialogue mode | `true` / bool | HAVE | 按模式控制紫线 |
+| `Audio/Display/Draw/Keyframes in Karaoke Mode` | Keyframes in karaoke mode | `true` / bool | HAVE | 按模式控制紫线 |
+| `Audio/Display/Draw/Cursor Time` | Cursor time | `true` / bool | HAVE | 波形上绘制游标时间 |
+| `Audio/Display/Draw/Video Position` | Video position | `true` / bool | HAVE | 波形上绘制视频位置 |
+| `Audio/Display/Draw/Seconds` | Seconds boundaries | `true` / bool | HAVE | 绘制秒线 |
 | `Audio/Display/Waveform Style` | Waveform Style | `0` / int | P2 | Maximum / Maximum + Average |
-| `Audio/Karaoke/Font Face` | Font Face（Audio labels） | `Verdana` / string | UI | Audio labels 字体族 |
-| `Audio/Karaoke/Font Size` | Font Size（Audio labels） | `9` / int | UI | Audio labels 字号 |
+| `Audio/Karaoke/Font Face` | Font Face（Audio labels） | `Verdana` / string | HAVE | Audio labels 字体族 |
+| `Audio/Karaoke/Font Size` | Font Size（Audio labels） | `9` / int | HAVE | Audio labels 字号 |
 
 ### Video（14）
 
@@ -106,11 +106,11 @@
 | `Video/Subtitle Sync` | Seek video to line start on selection change | `true` / bool | HAVE | 已有开关 |
 | `Video/Open Audio` | Automatically open audio when opening video | `true` / bool | HAVE | 已有开关 |
 | `Video/Default to Video Zoom` | Default to Video Zoom | `false` / bool | P2 | Ctrl+滚轮语义反转 |
-| `Video/Disable Scroll Zoom` | Disable zooming with scroll bar | `false` / bool | UI | 控件（当前仅分离窗生效） |
-| `Video/Reverse Zoom` | Reverse zoom direction | `false` / bool | UI | 控件（当前仅分离窗生效） |
-| `Video/Default Zoom` | Default Zoom | `7` / int | P1 | 打开视频时应用索引缩放 |
+| `Video/Disable Scroll Zoom` | Disable zooming with scroll bar | `false` / bool | HAVE | 控件（当前仅分离窗生效） |
+| `Video/Reverse Zoom` | Reverse zoom direction | `false` / bool | HAVE | 控件（当前仅分离窗生效） |
+| `Video/Default Zoom` | Default Zoom | `7` / int | HAVE | 打开视频时应用索引缩放 |
 | `Video/Slider/Fast Jump Step` | Fast jump step in frames | `10` / int | HAVE | 已有数值 |
-| `Path/Screenshot` | Screenshot save path | `?video` / path | UI | 截图保存路径 |
+| `Path/Screenshot` | Screenshot save path | `?video` / path | HAVE | 截图保存路径 |
 | `Subtitle/Default Resolution/Auto` | Use resolution of first video opened | `true` / bool | HAVE | 已有开关 |
 | `Subtitle/Default Resolution/Width` | Default width | `1280` / int | HAVE | 已有数值 |
 | `Subtitle/Default Resolution/Height` | Default height | `720` / int | HAVE | 已有数值 |
@@ -124,7 +124,7 @@
 | `Subtitle/Time Edit/Insert Mode` | Overwrite in time boxes | `true` / bool | P2 | 时间框覆盖输入 |
 | `Subtitle/Edit Box/Soft Line Break` | Shift+Enter adds \n | `false` / bool | HAVE | 已有开关 |
 | `Subtitle/Highlight/Syntax` | Enable syntax highlighting | `true` / bool | HAVE | 已有开关 |
-| `Path/Dictionary` | Dictionaries path | `?user/dictionaries` / path | UI | 目录浏览 |
+| `Path/Dictionary` | Dictionaries path | `?user/dictionaries` / path | HAVE | 目录浏览 |
 | `Subtitle/Edit Box/Font Face` | Font Face（Edit Box） | `(空)` / string | HAVE | 已有字体下拉 |
 | `Subtitle/Edit Box/Font Size` | Font Size（Edit Box） | `10` / int | HAVE | 已有数值 |
 | `Subtitle/Character Limit` | Maximum characters per line | `40` / int | HAVE | 已有数值 |
@@ -132,13 +132,13 @@
 | `Subtitle/Character Counter/CPS Error Threshold` | Characters Per Second Error Threshold | `30` / int | HAVE | 已有数值 |
 | `Subtitle/Character Counter/Ignore Whitespace` | Ignore whitespace | `true` / bool | HAVE | 已有开关 |
 | `Subtitle/Character Counter/Ignore Punctuation` | Ignore punctuation | `true` / bool | HAVE | 已有开关 |
-| `Subtitle/Grid/Focus Allow` | Focus grid on click | `true` / bool | P1 | 点击是否抢焦点 |
+| `Subtitle/Grid/Focus Allow` | Focus grid on click | `true` / bool | HAVE | 点击是否抢焦点 |
 | `Subtitle/Grid/Highlight Subtitles in Frame` | Highlight visible subtitles | `true` / bool | P2 | 当前帧可见行高亮 |
 | `Subtitle/Grid/Hide Overrides Char` | Hide overrides symbol | `☀` / string | HAVE | 已有文本框 |
 | `Subtitle/Grid/Font Face` | Font Face（Grid） | `Tahoma` / string | HAVE | 已有字体下拉 |
 | `Subtitle/Grid/Font Size` | Font Size（Grid） | `8` / int | HAVE | 已有数值 |
 | `Tool/Translation Assistant/Skip Whitespace` | Skip over whitespace | `true` / bool | HAVE | 已有开关 |
-| `Tool/Visual/Shape Handle Size` | Shape handle size | `3` / int | P1 | 替换 3.5 常量 |
+| `Tool/Visual/Shape Handle Size` | Shape handle size | `3` / int | HAVE | 替换 3.5 常量 |
 | `Tool/Colour Picker/Restrict to Window` | Restrict Screen Picker to Window | `false` / bool | NA | Qt 无屏幕取色 |
 | `App/Dark Mode` | Enable experimental dark mode (restart required) | `false` / bool | HAVE | Appearance 页 |
 
@@ -150,7 +150,7 @@
 | `Colour/Audio Display/Line boundary Start` | Line boundary start | `rgb(216, 0, 0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line boundary End` | Line boundary end | `rgb(0, 0, 216)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line Boundary Inactive Line` | Line boundary inactive line | `rgb(190,190,190)` / color | P2 | 随非活动行绘制 |
-| `Colour/Audio Display/Syllable Boundaries` | Syllable boundaries | `rgb(255,255,0)` / color | UI | Colors 页漏列 |
+| `Colour/Audio Display/Syllable Boundaries` | Syllable boundaries | `rgb(255,255,0)` / color | HAVE | Colors 页漏列 |
 | `Colour/Audio Display/Seconds Line` | Seconds boundaries | `rgb(0,100,255)` / color | P2 | 随秒线绘制 |
 | `Colour/Subtitle/Background` | Background（Edit Box） | `rgb(255, 255, 255)` / color | P2 | 编辑框背景覆盖 |
 | `Colour/Subtitle/Syntax/Normal` | Normal | `rgb(0,0,0)` / color | HAVE | 高亮器已映射 |
@@ -186,9 +186,9 @@
 | `Colour/Subtitle Grid/Lines` | Lines | `rgb(190,190,190)` / color | P2 | 行分隔线 |
 | `Colour/Subtitle Grid/CPS Error` | CPS Error | `rgb(255,0,0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Visual Tools/Lines Primary` | Primary Lines | `rgb(187, 0, 0)` / color | HAVE | 视觉覆盖层 accent |
-| `Colour/Visual Tools/Lines Secondary` | Secondary Lines | `rgb(106, 32, 19)` / color | P1 | 新增 secondaryColor 属性 |
+| `Colour/Visual Tools/Lines Secondary` | Secondary Lines | `rgb(106, 32, 19)` / color | HAVE | 新增 secondaryColor 属性 |
 | `Colour/Visual Tools/Highlight Primary` | Primary Highlight | `rgb(255, 169, 40)` / color | HAVE | 视觉覆盖层 highlight |
-| `Colour/Visual Tools/Highlight Secondary` | Secondary Highlight | `rgb(255, 253, 185)` / color | P1 | 新增 secondaryColor 属性 |
+| `Colour/Visual Tools/Highlight Secondary` | Secondary Highlight | `rgb(255, 253, 185)` / color | HAVE | 新增 secondaryColor 属性 |
 | `Colour/Visual Tools/Shaded Area Alpha` | Shaded Area | `0.5` / color | HAVE | 视觉覆盖层 alpha |
 
 ### Backup（6）
@@ -218,16 +218,16 @@
 | --- | --- | --- | --- | --- |
 | `Audio/Provider` | Audio provider | `FFmpegSource` / string | NA | Qt 固定 FFmpegSource |
 | `Audio/Player` | Audio player | `(空)` / string | NA | Qt 固定 XAudio2 |
-| `Audio/Cache/Type` | Cache type | `1` / int | UI | RAM/无缓存如实标注 |
+| `Audio/Cache/Type` | Cache type | `1` / int | HAVE | RAM/无缓存如实标注 |
 | `Audio/Cache/HD/Location` | Path（Audio cache） | `default` / path | NA | 无 HD 缓存 provider |
 | `Audio/Renderer/Spectrum/Quality` | Quality | `1` / int | NA | Qt 自研 FFT 固定参数 |
 | `Audio/Renderer/Spectrum/FreqCurve` | Frequency mapping | `0` / int | NA | Qt 自研 FFT 固定参数 |
 | `Audio/Renderer/Spectrum/Memory Max` | Cache memory max (MB) | `128` / int | NA | Qt 自研 FFT 固定参数 |
 | `Audio/Downmixer` | Avisynth down-mixer | `ConvertToMono` / string | NA | 无 AviSynth |
 | `Provider/Audio/AVS/Sample Rate` | Force sample rate | `0` / int | NA | 无 AviSynth |
-| `Provider/Audio/FFmpegSource/Decode Error Handling` | Audio indexing error handling mode | `ignore` / string | UI | Advanced Audio 分组 |
-| `Provider/FFmpegSource/Index All Tracks` | Always index all audio tracks | `true` / bool | UI | Advanced Audio 分组 |
-| `Provider/Audio/FFmpegSource/Downmix` | Downmix to stereo | `false` / bool | UI | Advanced Audio 分组 |
+| `Provider/Audio/FFmpegSource/Decode Error Handling` | Audio indexing error handling mode | `ignore` / string | HAVE | Advanced Audio 分组 |
+| `Provider/FFmpegSource/Index All Tracks` | Always index all audio tracks | `true` / bool | HAVE | Advanced Audio 分组 |
+| `Provider/Audio/FFmpegSource/Downmix` | Downmix to stereo | `false` / bool | HAVE | Advanced Audio 分组 |
 | `Provider/Audio/BestSource/Max Cache Size` | Max BS cache size (MB) | `100` / int | NA | 未链接 BestSource |
 | `Provider/Audio/BestSource/Aegisub Cache` | Use Aegisub's Cache | `true` / bool | NA | 未链接 BestSource |
 | `Player/Audio/PortAudio/Device Name` | Portaudio device | `Default` / string | NA | Qt 用 XAudio2 |
@@ -264,23 +264,23 @@
 | 页面 | 原版 | HAVE | UI | P1 | P2 | NA |
 |---|---:|---:|---:|---:|---:|---:|
 | General | 8 | 4 | 0 | 0 | 0 | 4 |
-| Default styles | 5 | 0 | 2 | 0 | 0 | 3 |
-| Audio | 22 | 7 | 2 | 8 | 5 | 0 |
-| Video | 14 | 7 | 3 | 1 | 3 | 0 |
-| Interface | 21 | 14 | 1 | 2 | 3 | 1 |
-| Colors | 44 | 21 | 1 | 2 | 18 | 2 |
+| Default styles | 5 | 2 | 0 | 0 | 0 | 3 |
+| Audio | 22 | 17 | 0 | 0 | 5 | 0 |
+| Video | 14 | 11 | 0 | 0 | 3 | 0 |
+| Interface | 21 | 17 | 0 | 0 | 3 | 1 |
+| Colors | 44 | 24 | 0 | 0 | 18 | 2 |
 | Backup | 6 | 6 | 0 | 0 | 0 | 0 |
 | Automation | 5 | 3 | 0 | 0 | 1 | 1 |
-| Advanced Audio | 18 | 0 | 4 | 0 | 0 | 14 |
+| Advanced Audio | 18 | 4 | 0 | 0 | 0 | 14 |
 | Advanced Video | 10 | 3 | 0 | 0 | 0 | 7 |
 | VapourSynth | 4 | 0 | 0 | 0 | 0 | 4 |
-| **合计** | **157** | **65** | **13** | **13** | **30** | **36** |
+| **合计** | **157** | **91** | **0** | **0** | **30** | **36** |
 
 ## 5. 缺口清单
 
-### 5.1 只缺控件（13，31A 已完成）
+### 5.1 只缺控件（13，31A/31B 已完成）
 
-这些键在 Qt 已有消费者；只补 UI，不需要新渲染逻辑。31A 已补齐下表全部控件，保留原表作为审计记录。
+这些键在 Qt 已有消费者；只补 UI，不需要新渲染逻辑。31A 已补齐下表全部控件；31B 已接线。保留原表作为审计记录。
 
 | 键 | 原版标签 | 已生效证据 | 计划 |
 | --- | --- | --- | --- |
@@ -298,7 +298,7 @@
 | `Provider/FFmpegSource/Index All Tracks` | Always index all audio tracks | [audio_provider_ffmpegsource.cpp:135](../src/audio_provider_ffmpegsource.cpp#L135) / [video_provider_ffmpegsource.cpp:174](../src/video_provider_ffmpegsource.cpp#L174) | Advanced Audio 分组 |
 | `Provider/Audio/FFmpegSource/Downmix` | Downmix to stereo | [audio_provider_ffmpegsource.cpp:168](../src/audio_provider_ffmpegsource.cpp#L168) | Advanced Audio 分组 |
 
-### 5.2 需行为接线（13）
+### 5.2 需行为接线（13，31B 已完成）
 
 | 键 | 原版标签 | 现状 | 计划 |
 | --- | --- | --- | --- |
@@ -409,7 +409,7 @@
 | 阶段 | 状态 | 完成日期 | 证据（构建/测试/截图） |
 |---|---|---|---|
 | 31A 补控件 + Restore Defaults | 已完成 | 2026-12-03 | Qt 目标/测试目标构建 EXIT 0；Stage 18A/18B/30B/31A 通过；全量 Qt 28/28（可写 TEMP）；全量双轨构建 EXIT 0 |
-| 31B 行为接线 | 未开工 | — | — |
+| 31B 行为接线 | 已完成 | 2026-12-03 | Qt 目标/测试目标构建 EXIT 0；Stage 31A/31B 与偏好回归通过；完整 qt-* 29/29（可写 TEMP） |
 | 31C-1 音频显示 | 未开工 | — | — |
 | 31C-2 网格/视频 | 未开工 | — | — |
 | 31C-3 编辑框高亮/调用提示 | 未开工 | — | — |
@@ -494,7 +494,7 @@ meson test -C build --no-rebuild -j1 'qt-*'
 **31A 验证记录（2026-12-03）**
 
 - `bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 退出 0；全量双轨 `bash .build-tools/build_ninja.sh` 退出 0。
-- `qt-stage31a-preferences-parity` 通过；Stage 18A/18B/30B 回归通过；完整 `qt-*` 28/28 通过（本机需把 `TEMP/TMP/TMPDIR` 指到可写目录，否则依赖 `QTemporaryDir` 的既有用例会失败）。
+- `qt-stage31a-preferences-parity` 通过；Stage 18A/18B/30B 回归通过；当时完整 `qt-*` 28/28 通过（31B 后为 29/29；本机需把 `TEMP/TMP/TMPDIR` 指到可写目录，否则依赖 `QTemporaryDir` 的既有用例会失败）。
 - 测试覆盖：157 键 manifest（78 个 HAVE/UI 控件存在、79 个 P1/P2/NA 键无控件）、13 个新键写盘/回读、样式库 fixture、`Path/Dictionary` 编辑、颜色 override、Restore Defaults（选项/颜色/热键/当前页/表单重建）。
 
 ### 7.3 Stage 31B：行为接线（P1，13 项）
@@ -505,25 +505,31 @@ meson test -C build --no-rebuild -j1 'qt-*'
 
 **逐项清单**
 
-- [ ] `Audio/Drag Timing` — Left-click-drag moves end marker（空白处左拖改 End（当前固定改 Start））
-- [ ] `Audio/Start Drag Sensitivity` — Marker drag-start sensitivity (px)（替换固定 6px 抓取半径）
-- [ ] `Audio/Line Boundaries Thickness` — Line boundary thickness (px)（波形红/蓝/音节线笔宽）
-- [ ] `Audio/Display/Draw/Keyframes in Dialogue Mode` — Keyframes in dialogue mode（按模式控制紫线）
-- [ ] `Audio/Display/Draw/Keyframes in Karaoke Mode` — Keyframes in karaoke mode（按模式控制紫线）
-- [ ] `Audio/Display/Draw/Cursor Time` — Cursor time（波形上绘制游标时间）
-- [ ] `Audio/Display/Draw/Video Position` — Video position（波形上绘制视频位置）
-- [ ] `Audio/Display/Draw/Seconds` — Seconds boundaries（绘制秒线）
-- [ ] `Video/Default Zoom` — Default Zoom（打开视频时应用索引缩放）
-- [ ] `Subtitle/Grid/Focus Allow` — Focus grid on click（点击是否抢焦点）
-- [ ] `Tool/Visual/Shape Handle Size` — Shape handle size（替换 3.5 常量）
-- [ ] `Colour/Visual Tools/Lines Secondary` — Secondary Lines（新增 secondaryColor 属性）
-- [ ] `Colour/Visual Tools/Highlight Secondary` — Secondary Highlight（新增 secondaryColor 属性）
-- [ ] 扩展 `AudioViewModel`：暴露 line thickness、drag sensitivity、drag target、关键帧显示开关、cursor/video/seconds 绘制开关、视频时间；`AudioWaveformItem` 订阅并应用。
-- [ ] 扩展 `VideoViewModel`：打开视频时按 `Video/Default Zoom`（0–23 → 12.5%–300%）设置初始缩放；内嵌滚轮缩放统一走 Disable/Reverse。
-- [ ] 新增 `VisualOverlayItem::secondaryColor` 并接 `Lines Secondary`/`Highlight Secondary`；`Shape Handle Size` 替换常量。
-- [ ] 新增测试 `qt-stage31b-preferences-behavior`，覆盖缩放初值、笔宽/命中阈值、关键帧开关、聚焦策略、次级颜色。
+- [x] `Audio/Drag Timing` — Left-click-drag moves end marker（空白处左拖按选项改 End/Start）
+- [x] `Audio/Start Drag Sensitivity` — Marker drag-start sensitivity (px)（1–15 px 抓取阈值）
+- [x] `Audio/Line Boundaries Thickness` — Line boundary thickness (px)（波形红/蓝/音节线笔宽）
+- [x] `Audio/Display/Draw/Keyframes in Dialogue Mode` — Keyframes in dialogue mode（按模式控制紫线）
+- [x] `Audio/Display/Draw/Keyframes in Karaoke Mode` — Keyframes in karaoke mode（按模式控制紫线）
+- [x] `Audio/Display/Draw/Cursor Time` — Cursor time（波形上绘制游标时间）
+- [x] `Audio/Display/Draw/Video Position` — Video position（波形上绘制视频位置）
+- [x] `Audio/Display/Draw/Seconds` — Seconds boundaries（绘制秒线）
+- [x] `Video/Default Zoom` — Default Zoom（打开视频时应用索引缩放）
+- [x] `Subtitle/Grid/Focus Allow` — Focus grid on click（点击是否抢焦点）
+- [x] `Tool/Visual/Shape Handle Size` — Shape handle size（1–15 px 手柄半径）
+- [x] `Colour/Visual Tools/Lines Secondary` — Secondary Lines（新增 secondaryColor 属性）
+- [x] `Colour/Visual Tools/Highlight Secondary` — Secondary Highlight（新增 secondaryHighlightColor 属性）
+- [x] 扩展 `AudioViewModel`：暴露 line thickness、drag sensitivity、drag target、关键帧显示开关、cursor/video/seconds 绘制开关、视频时间；`AudioWaveformItem` 订阅并应用。
+- [x] 扩展 `VideoViewModel`：打开视频时按 `Video/Default Zoom`（0–23 → 12.5%–300%）设置初始缩放；内嵌滚轮缩放统一走 Disable/Reverse。
+- [x] 新增 `VisualOverlayItem::secondaryColor` 并接 `Lines Secondary`/`Highlight Secondary`；`Shape Handle Size` 替换常量。
+- [x] 新增测试 `qt-stage31b-preferences-behavior`，覆盖缩放初值、笔宽/命中阈值、关键帧开关、聚焦策略、次级颜色。
 
 **验收**：同 7.1；额外跑 `qt-stage31b*` 与全量 `qt-*`；附截图开关 `AEGISUB_STAGE31B_SCREENSHOTS`。
+
+**31B 验证记录（2026-12-03）**
+
+- `bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 退出 0；全量双轨构建退出 0。
+- `qt-stage31a-preferences-parity` 重新通过（91 个 HAVE 控件存在、66 个 P2/NA 键无控件）；新增 `qt-stage31b-preferences-behavior` 通过；完整 `qt-*` 29/29。
+- 31B 测试覆盖：8 个音频渲染选项实时生效、默认视频缩放 100%/300%、视觉工具手柄大小、Lines/Highlight Secondary 颜色、网格 Focus Allow 的焦点行为。
 
 ### 7.4 Stage 31C-1：音频显示（7 项）
 
@@ -607,3 +613,4 @@ meson test -C build --no-rebuild -j1 'qt-*'
 |---|---|---|---|
 | 2026-12-03 | 初稿 | 记录 157 项审计、56 项缺口与 31A/31B/31C 执行清单 | 本文件 |
 | 2026-12-03 | 31A | 补齐 13 个控件、Restore Defaults、样式库列表与 157 键 manifest 测试 | 本文件 §7.2；`src/qt_ui/preferences_manifest.h` |
+| 2026-12-03 | 31B | 接线 13 项行为并补控件：音频拖拽/阈值/线宽/关键帧/游标/视频位置/秒线、默认视频缩放、网格聚焦、手柄大小、次级颜色 | 本文件 §7.3 |

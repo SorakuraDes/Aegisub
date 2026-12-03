@@ -1630,6 +1630,13 @@ void VideoViewModel::onVideoOpened(const QString &name) {
     resetError();
     resetPan();
 
+    // Video/Default Zoom is a 12.5% step index in the original dialog. The Qt
+    // zoom property is integral, so odd steps are rounded to the nearest 1%.
+    if (config::opt) {
+        const int default_zoom = std::clamp<int>(int(OPT_GET("Video/Default Zoom")->GetInt()), 0, 23);
+        setZoomPercent(int(std::lround((default_zoom + 1) * 12.5)));
+    }
+
     stopPlayback();
     current_frame_ = -1;
     pending_track_path_.clear();

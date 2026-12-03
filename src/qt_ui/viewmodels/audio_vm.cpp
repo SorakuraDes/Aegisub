@@ -79,6 +79,16 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
         snap_option_ = OPT_SUB("Audio/Snap/Enable", [this] {
             setSnapToKeyframes(OPT_GET("Audio/Snap/Enable")->GetBool());
         });
+        refreshRenderOptions();
+        static const char *render_options[] = {
+            "Audio/Drag Timing", "Audio/Start Drag Sensitivity", "Audio/Line Boundaries Thickness",
+            "Audio/Display/Draw/Keyframes in Dialogue Mode",
+            "Audio/Display/Draw/Keyframes in Karaoke Mode",
+            "Audio/Display/Draw/Cursor Time", "Audio/Display/Draw/Video Position",
+            "Audio/Display/Draw/Seconds",
+        };
+        for (const auto *key : render_options)
+            render_option_connections_.push_back(OPT_SUB(key, [this] { refreshRenderOptions(); }));
     }
     playback_timer_.setTimerType(Qt::PreciseTimer);
     playback_timer_.setInterval(16);
@@ -101,6 +111,25 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
 AudioViewModel::~AudioViewModel() {
     playback_timer_.stop();
     bridge_.Stop();
+}
+
+void AudioViewModel::refreshRenderOptions() {
+    if (!config::opt) return;
+    line_thickness_ = std::clamp<int>(int(OPT_GET("Audio/Line Boundaries Thickness")->GetInt()), 1, 5);
+    drag_sensitivity_px_ = std::clamp<int>(int(OPT_GET("Audio/Start Drag Sensitivity")->GetInt()), 1, 15);
+    drag_moves_end_ = OPT_GET("Audio/Drag Timing")->GetBool();
+    show_dialogue_keyframes_ = OPT_GET("Audio/Display/Draw/Keyframes in Dialogue Mode")->GetBool();
+    show_karaoke_keyframes_ = OPT_GET("Audio/Display/Draw/Keyframes in Karaoke Mode")->GetBool();
+    draw_cursor_time_ = OPT_GET("Audio/Display/Draw/Cursor Time")->GetBool();
+    draw_video_position_ = OPT_GET("Audio/Display/Draw/Video Position")->GetBool();
+    draw_seconds_ = OPT_GET("Audio/Display/Draw/Seconds")->GetBool();
+    emit renderOptionsChanged();
+}
+
+void AudioViewModel::setVideoTimeMs(int ms) {
+    if (video_time_ms_ == ms) return;
+    video_time_ms_ = ms;
+    emit videoTimeChanged();
 }
 
 bool AudioViewModel::saveSelectionClip(const QUrl &url) {

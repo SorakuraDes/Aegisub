@@ -21,6 +21,8 @@
 #include <QWheelEvent>
 #include <QtTest/QTest>
 
+#include <algorithm>
+
 namespace {
 #define CHECK(condition) do { if (!(condition)) { \
     qCritical() << "Stage 30A:" << __LINE__ << #condition; return 1; \
@@ -62,6 +64,20 @@ bool openList(QObject *combo) {
     auto *indicator = itemProperty(combo, "indicator");
     auto *popup = combo->property("popup").value<QObject *>();
     if (!indicator || !popup) return false;
+    // The Preferences form is a ScrollView; scroll the control into view before
+    // clicking its indicator (Stage 31B added rows above the font pickers).
+    auto *comboItem = qobject_cast<QQuickItem *>(combo);
+    QQuickItem *flick = comboItem;
+    while (flick && !flick->property("contentY").isValid())
+        flick = flick->parentItem();
+    if (flick && comboItem) {
+        const auto y = comboItem->mapToItem(flick, QPointF(0, 0)).y();
+        if (y < 0 || y + comboItem->height() > flick->height()) {
+            const auto contentY = flick->property("contentY").toReal();
+            flick->setProperty("contentY", std::max(0.0, contentY + y - 30.0));
+            QTest::qWait(50);
+        }
+    }
     click(indicator);
     if (QTest::qWaitFor([&] { return popup->property("opened").toBool(); })) return true;
     qWarning() << "Could not open" << combo->objectName() << "indicator"

@@ -1,4 +1,5 @@
 #include "viewmodels/visual_tools_vm.h"
+#include "../options.h"
 #include "visual_overlay_item.h"
 #include "video_viewport_item.h"
 
@@ -15,7 +16,6 @@
 
 namespace {
 constexpr double hit_radius = 7;
-constexpr double handle_radius = 3.5;
 constexpr double tool_hit_radius = 8;
 constexpr double rotation_radius = 56;
 constexpr double rotation_dead_zone = 5;
@@ -374,6 +374,16 @@ VisualOverlayItem::VisualOverlayItem(QQuickItem *parent)
             setPointerPosition(std::nullopt);
         }
     });
+    if (config::opt) {
+        handle_radius_ = std::clamp(double(OPT_GET("Tool/Visual/Shape Handle Size")->GetInt()), 1.0, 15.0);
+        handle_size_connection_ = OPT_SUB("Tool/Visual/Shape Handle Size", [this] {
+            const qreal next = std::clamp(double(OPT_GET("Tool/Visual/Shape Handle Size")->GetInt()), 1.0, 15.0);
+            if (next == handle_radius_) return;
+            handle_radius_ = next;
+            update();
+            emit handleRadiusChanged();
+        });
+    }
 }
 
 VisualOverlayItem::~VisualOverlayItem() {
@@ -454,6 +464,22 @@ void VisualOverlayItem::setHighlightColor(const QColor &color) {
     emit colorsChanged();
 }
 
+void VisualOverlayItem::setSecondaryColor(const QColor &color) {
+    if (!color.isValid() || secondary_color_ == color)
+        return;
+    secondary_color_ = color;
+    update();
+    emit colorsChanged();
+}
+
+void VisualOverlayItem::setSecondaryHighlightColor(const QColor &color) {
+    if (!color.isValid() || secondary_highlight_color_ == color)
+        return;
+    secondary_highlight_color_ = color;
+    update();
+    emit colorsChanged();
+}
+
 void VisualOverlayItem::setShadedAreaAlpha(qreal alpha) {
     if (!std::isfinite(alpha)) return;
     alpha = std::clamp(alpha, qreal(0), qreal(1));
@@ -503,10 +529,10 @@ void VisualOverlayItem::paint(QPainter *painter) {
         painter->setPen(QPen(color, 1.5));
         painter->drawLines({horizontal, vertical});
         painter->setBrush(vm_->hasExplicitPos() ? QBrush(color) : QBrush(Qt::black));
-        painter->drawRect(around(center, handle_radius));
+        painter->drawRect(around(center, handle_radius_));
         const auto origin = fromScript({vm_->orgX(), vm_->orgY()}, video, res);
         if (vm_->hasExplicitOrg() && length(origin - center) > 2 * hit_radius)
-            painter->drawEllipse(around(origin, handle_radius));
+            painter->drawEllipse(around(origin, handle_radius_));
     }
     else if (tool == VisualToolsViewModel::Move) {
         const auto ends = moveHandles(*vm_, video, res);
@@ -536,8 +562,9 @@ void VisualOverlayItem::paint(QPainter *painter) {
         for (int i = 0; i < 2; ++i) {
             if (!allowed.contains(ends[i]))
                 continue;
-            const auto color = hovered == i || drag_ == (i == 0 ? Drag::MoveStart : Drag::MoveEnd)
-                ? highlight_color_ : accent_color_;
+            const auto color = drag_ == (i == 0 ? Drag::MoveStart : Drag::MoveEnd)
+                ? secondary_highlight_color_
+                : hovered == i ? highlight_color_ : accent_color_;
             painter->setPen(QPen(Qt::black, 3.5));
             painter->setBrush(vm_->hasExplicitMove() ? QBrush(color) : QBrush(Qt::black));
             const auto draw = [&] {
@@ -558,8 +585,9 @@ void VisualOverlayItem::paint(QPainter *painter) {
             || !video.intersects(around(origin, rotation_radius + tool_hit_radius)))
             return;
         const auto color = drag_ == Drag::Rotation || drag_ == Drag::Origin
-            || (pointer_ && (hitRotation(*pointer_, origin) || around(origin, hit_radius).contains(*pointer_)))
-            ? highlight_color_ : accent_color_;
+            ? secondary_highlight_color_
+            : (pointer_ && (hitRotation(*pointer_, origin) || around(origin, hit_radius).contains(*pointer_)))
+                ? highlight_color_ : accent_color_;
         const auto ray = rotationRay(angle, video, res);
         painter->setBrush(Qt::NoBrush);
         for (bool underlay : {true, false}) {
@@ -573,7 +601,7 @@ void VisualOverlayItem::paint(QPainter *painter) {
         if (!vm_->hasExplicitOrg())
             painter->setBrush(Qt::black);
         painter->setPen(QPen(color, 1.5));
-        painter->drawEllipse(around(origin, handle_radius));
+        painter->drawEllipse(around(origin, handle_radius_));
         drawLabel(painter, video, origin + QPointF(8, 8),
                   QString::number(angle, 'g', 5) + QChar(0x00b0), Qt::white);
     }
@@ -597,7 +625,8 @@ void VisualOverlayItem::paint(QPainter *painter) {
         for (int i = 0; i < 3; ++i) {
             const auto &center = centers[i];
             painter->setPen(QPen(Qt::black, 1.5));
-            painter->setBrush(hovered == i || drag_ == parts[i] ? highlight_color_ : accent_color_);
+            painter->setBrush(drag_ == parts[i] ? secondary_highlight_color_
+                                                : hovered == i ? highlight_color_ : accent_color_);
             if (i == 2)
                 painter->drawPolygon(QPolygonF(QList<QPointF>{center + QPointF(0, -5), center + QPointF(5, 0),
                                                               center + QPointF(0, 5), center + QPointF(-5, 0)}));
@@ -623,7 +652,7 @@ void VisualOverlayItem::paint(QPainter *painter) {
                 continue;
             painter->setPen(QPen(Qt::black, 1.25));
             painter->setBrush(&handle == hovered ? selected : outline);
-            painter->drawRect(around(center, handle_radius));
+            painter->drawRect(around(center, handle_radius_));
         }
     }
     else if (tool == VisualToolsViewModel::RotateXY) {
@@ -645,14 +674,14 @@ void VisualOverlayItem::paint(QPainter *painter) {
         // clipped to the frame instead of bleeding into the letterbox.
         painter->save();
         painter->setClipRect(video);
-        drawRotationGrid(painter, grid, accent_color_, outline);
+        drawRotationGrid(painter, grid, accent_color_, secondary_color_);
         painter->restore();
         painter->setPen(QPen(Qt::black, 3.5));
         painter->setBrush(highlight_color_);
-        painter->drawEllipse(around(origin, handle_radius + 1));
+        painter->drawEllipse(around(origin, handle_radius_ + 1));
         painter->setPen(QPen(accent_color_, 1.5));
         painter->setBrush(vm_->hasExplicitOrg() ? accent_color_ : QBrush(Qt::black));
-        painter->drawEllipse(around(origin, handle_radius));
+        painter->drawEllipse(around(origin, handle_radius_));
         drawLabel(painter, video, origin + QPointF(8, 8),
                   QStringLiteral("X %1°  Y %2°").arg(vm_->rotX(), 0, 'f', 1).arg(vm_->rotY(), 0, 'f', 1),
                   Qt::white);
@@ -723,9 +752,9 @@ void VisualOverlayItem::paint(QPainter *painter) {
             painter->setPen(QPen(Qt::black, 1.5));
             painter->setBrush(color);
             if (square)
-                painter->drawRect(around(center, handle_radius));
+                painter->drawRect(around(center, handle_radius_));
             else
-                painter->drawEllipse(around(center, handle_radius));
+                painter->drawEllipse(around(center, handle_radius_));
         }
     }
     else if (tool == VisualToolsViewModel::Perspective) {
@@ -757,7 +786,7 @@ void VisualOverlayItem::paint(QPainter *painter) {
         painter->setBrush(Qt::NoBrush);
         painter->save();
         painter->setClipRect(video);
-        drawRotationGrid(painter, grid, accent_color_, outline);
+        drawRotationGrid(painter, grid, accent_color_, secondary_color_);
         painter->restore();
 
         // Quad outline (dashed like the wx tool's surrounding plane).
@@ -775,10 +804,10 @@ void VisualOverlayItem::paint(QPainter *painter) {
         // Centre handle: moving it translates the whole quad.
         painter->setPen(QPen(Qt::black, 3.5));
         painter->setBrush(Qt::black);
-        painter->drawEllipse(around(center, handle_radius + 1));
+        painter->drawEllipse(around(center, handle_radius_ + 1));
         painter->setPen(QPen(highlight_color_, 1.5));
         painter->setBrush(accent_color_);
-        painter->drawEllipse(around(center, handle_radius));
+        painter->drawEllipse(around(center, handle_radius_));
         painter->drawLine(center - QPointF(6, 0), center + QPointF(6, 0));
         painter->drawLine(center - QPointF(0, 6), center + QPointF(0, 6));
 
@@ -788,7 +817,7 @@ void VisualOverlayItem::paint(QPainter *painter) {
                 ? highlight_color_ : accent_color_;
             painter->setPen(QPen(Qt::black, 1.5));
             painter->setBrush(color);
-            painter->drawEllipse(around(quad[i], handle_radius + 1));
+            painter->drawEllipse(around(quad[i], handle_radius_ + 1));
         }
     }
 }

@@ -43,6 +43,8 @@ Window {
     readonly property int page: preferencesVM.preferencePage
     readonly property int hotkeysPageIndex: 9
     readonly property var pageNames: ["General", "Appearance", "Audio", "Video", "Interface", "Backup", "Advanced", "Automation", "Colors", "Hotkeys"]
+    readonly property var zoomStepLabels: Array.from({ length: 24 }, (_, i) => ((i + 1) * 12.5) + "%")
+    readonly property var zoomStepValues: Array.from({ length: 24 }, (_, i) => i)
     readonly property var fields: [
         [["Save UI state in subtitles files", "App/Save UI State"], ["Undo Levels", "Limits/Undo Levels", 2, 10000],
          ["Recently used files", "Limits/MRU", 0, 16], ["Automatically load linked files", "App/Auto/Load Linked Files", ["Never", "Always", "Ask"], [0, 1, 2]],
@@ -53,11 +55,21 @@ Window {
         [["Default timing length (ms)", "Timing/Default Duration", 0, 36000], ["Default lead-in length (ms)", "Audio/Lead/IN", 0, 36000], ["Default lead-out length (ms)", "Audio/Lead/OUT", 0, 36000], ["Lock scroll on cursor", "Audio/Lock Scroll on Cursor"],
          ["Snap markers by default", "Audio/Snap/Enable"], ["Maximum snap distance (px)", "Audio/Snap/Distance", 0, 25],
          ["Default mouse wheel to zoom", "Audio/Wheel Default to Zoom"],
+         ["Left-click-drag moves end marker", "Audio/Drag Timing"],
+         ["Marker drag-start sensitivity (px)", "Audio/Start Drag Sensitivity", 1, 15],
+         ["Line boundary thickness (px)", "Audio/Line Boundaries Thickness", 1, 5],
+         ["Display", "", "section"],
+         ["Keyframes in dialogue mode", "Audio/Display/Draw/Keyframes in Dialogue Mode"],
+         ["Keyframes in karaoke mode", "Audio/Display/Draw/Keyframes in Karaoke Mode"],
+         ["Cursor time", "Audio/Display/Draw/Cursor Time"],
+         ["Video position", "Audio/Display/Draw/Video Position"],
+         ["Seconds boundaries", "Audio/Display/Draw/Seconds"],
          ["Audio labels", "", "section"],
          ["Font Face", "Audio/Karaoke/Font Face", "font"],
          ["Font Size", "Audio/Karaoke/Font Size", 3, 42]],
         [["Seek video to line start on selection change", "Video/Subtitle Sync"], ["Fast jump step in frames", "Video/Slider/Fast Jump Step", 1, 1000], ["Automatically open audio when opening video", "Video/Open Audio"],
          ["Show keyframes in slider", "Video/Slider/Show Keyframes"],
+         ["Default Zoom", "Video/Default Zoom", zoomStepLabels, zoomStepValues],
          ["Automatic subtitle resolution", "Subtitle/Default Resolution/Auto"],
          ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768],
          ["Screenshot save path", "Path/Screenshot", ["?video", "?script", "."], ["?video", "?script", "."]],
@@ -66,6 +78,8 @@ Window {
         [["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],
          ["Edit box font face", "Subtitle/Edit Box/Font Face", "font"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
          ["Dictionaries path", "Path/Dictionary", "dir"],
+         ["Focus grid on click", "Subtitle/Grid/Focus Allow"],
+         ["Shape handle size", "Tool/Visual/Shape Handle Size", 1, 15],
          ["Subtitle grid font face", "Subtitle/Grid/Font Face", "font"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
          ["Maximum characters per line", "Subtitle/Character Limit", 0, 1000], ["CPS warning threshold", "Subtitle/Character Counter/CPS Warning Threshold", 0, 1000],
          ["CPS error threshold", "Subtitle/Character Counter/CPS Error Threshold", 0, 1000], ["Ignore whitespace", "Subtitle/Character Counter/Ignore Whitespace"], ["Ignore punctuation", "Subtitle/Character Counter/Ignore Punctuation"],
@@ -772,7 +786,7 @@ Window {
                     ["audio", "Audio Display", "Colour/Audio Display/", ["Play Cursor", "Line boundary Start", "Line boundary End", "Keyframe", "Syllable Boundaries"]],
                     ["syntax", "Syntax Highlighting", "Colour/Subtitle/Syntax/", ["Normal", "Brackets", "Tags", "Parameters", "Error", "Line Break"]],
                     ["grid", "Subtitle Grid", "Colour/Subtitle Grid/", ["Standard", "Selection", "Active Border", "CPS Error", "Background/Background", "Background/Selection", "Background/Comment", "Background/Open Fold", "Background/Closed Fold"]],
-                    ["visual", "Visual Tools", "Colour/Visual Tools/", ["Lines Primary", "Highlight Primary", "Shaded Area Alpha"]]
+                    ["visual", "Visual Tools", "Colour/Visual Tools/", ["Lines Primary", "Lines Secondary", "Highlight Primary", "Highlight Secondary", "Shaded Area Alpha"]]
                 ]
                 delegate: ColumnLayout {
                     id: group

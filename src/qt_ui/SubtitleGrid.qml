@@ -124,6 +124,13 @@ Rectangle {
         rowMenu.popup(x, y)
     }
 
+    // Subtitle/Grid/Focus Allow: the original grid only grabs keyboard focus
+    // when this option is enabled (default true).
+    function takeGridFocus() {
+        if (preferencesVM.optionValues["Subtitle/Grid/Focus Allow"] !== false)
+            listView.forceActiveFocus()
+    }
+
     // The search dialog reports a document row, not a ListView index.
     Connections {
         target: searchVM
@@ -316,7 +323,7 @@ Rectangle {
                         // Clicking the grid takes keyboard focus away from the
                         // EditBox fields so that Delete/Insert/Ctrl+D act on
                         // rows, and Ctrl+A selects rows instead of text.
-                        listView.forceActiveFocus()
+                        grid.takeGridFocus()
 
                         if (mouse.button === Qt.RightButton) {
                             // Right-clicking a row that is already part of the
@@ -426,7 +433,7 @@ Rectangle {
                                 verticalAlignment: Text.AlignVCenter
                             }
                             onClicked: {
-                                listView.forceActiveFocus()
+                                grid.takeGridFocus()
                                 gridModel.toggleFoldAtDocRow(rowDelegate.docRow)
                             }
                         }
