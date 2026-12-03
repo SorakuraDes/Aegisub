@@ -40,6 +40,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QScreen>
+#include <QWindow>
 #include <QClipboard>
 #include <QSaveFile>
 #include <QVariantMap>
@@ -1334,6 +1336,80 @@ bool VideoViewModel::copyVideoDetails() {
     return true;
 }
 
+bool VideoViewModel::preferDetached() const {
+    return config::opt && OPT_GET("Video/Detached/Enabled")->GetBool();
+}
+
+void VideoViewModel::setDetached(bool detached, bool remember) {
+    if (detached && !hasVideo()) return;
+    if (remember && config::opt)
+        OPT_SET("Video/Detached/Enabled")->SetBool(detached);
+    if (detached_ == detached) return;
+    detached_ = detached;
+    emit detachedChanged();
+}
+
+bool VideoViewModel::restoreDetachedGeometry(QObject *object, QObject *parent, int panelWidth, int panelHeight) {
+    auto *window = qobject_cast<QWindow *>(object);
+    auto *owner = qobject_cast<QWindow *>(parent);
+    if (!window || !owner) return false;
+
+    const auto x = OPT_GET("Video/Detached/Last/X")->GetInt();
+    const auto y = OPT_GET("Video/Detached/Last/Y")->GetInt();
+    const auto coordinate = [](int64_t value) {
+        return int(std::clamp<int64_t>(value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()));
+    };
+    const QPoint saved(coordinate(x), coordinate(y));
+    auto *screen = saved == QPoint(-1, -1) ? nullptr : QGuiApplication::screenAt(saved);
+    const bool restorePosition = screen != nullptr;
+    if (!screen) screen = owner->screen();
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    if (!screen) return false;
+
+    const auto workArea = screen->availableGeometry();
+    QSize size(panelWidth, panelHeight);
+    if (size.isEmpty() && videoWidth() > 0 && videoHeight() > 0)
+        size = QSize(videoWidth() + 36, videoHeight() + 72);
+    if (size.isEmpty()) size = QSize(400, 300);
+
+    window->setScreen(screen);
+    window->create();
+    const auto frame = window->frameMargins();
+    const auto clientArea = workArea.marginsRemoved(frame);
+    if (clientArea.isEmpty()) return false;
+    size = size.expandedTo(window->minimumSize()).boundedTo(clientArea.size());
+    const QPoint origin = restorePosition ? saved : owner->geometry().center() - QPoint(size.width() / 2, size.height() / 2);
+    const QPoint position(
+        std::clamp(origin.x(), clientArea.left(), clientArea.right() - size.width() + 1),
+        std::clamp(origin.y(), clientArea.top(), clientArea.bottom() - size.height() + 1));
+
+    window->setWindowStates(Qt::WindowNoState);
+    window->setGeometry(QRect(position, size));
+    OPT_SET("Video/Detached/Last/X")->SetInt(position.x());
+    OPT_SET("Video/Detached/Last/Y")->SetInt(position.y());
+    return OPT_GET("Video/Detached/Maximized")->GetBool();
+}
+
+void VideoViewModel::rememberDetachedGeometry(QObject *object) {
+    auto *window = qobject_cast<QWindow *>(object);
+    if (!config::opt || !window || !window->isVisible() ||
+        window->windowStates().testFlag(Qt::WindowMinimized)) return;
+
+    const bool maximized = window->windowStates().testFlag(Qt::WindowMaximized);
+    OPT_SET("Video/Detached/Maximized")->SetBool(maximized);
+    if (!maximized) {
+        OPT_SET("Video/Detached/Last/X")->SetInt(window->x());
+        OPT_SET("Video/Detached/Last/Y")->SetInt(window->y());
+    }
+}
+
+bool VideoViewModel::detachedWheelZoom(int delta) {
+    if (!detached_ || !delta || OPT_GET("Video/Disable Scroll Zoom")->GetBool()) return false;
+    const int direction = delta > 0 ? 1 : -1;
+    zoomStep(OPT_GET("Video/Reverse Zoom")->GetBool() ? -direction : direction);
+    return true;
+}
+
 void VideoViewModel::closeVideo() {
     // Also stops a synced audio playback (see stopPlayback()).
     stopPlayback();
@@ -1369,7 +1445,8 @@ void VideoViewModel::closeVideo() {
     emit videoInfoChanged();
     emit currentFrameChanged();
     emit videoDetailsChanged();
-    emit frameReady(QImage());
+    current_image_ = {};
+    emit frameReady(current_image_);
 }
 
 void VideoViewModel::seekFrame(int frame) {
@@ -1694,7 +1771,8 @@ void VideoViewModel::renderCurrentFrame() {
         return;
     }
 
-    emit frameReady(image);
+    current_image_ = std::move(image);
+    emit frameReady(current_image_);
 }
 
 void VideoViewModel::setError(const QString &message) {

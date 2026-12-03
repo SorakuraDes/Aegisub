@@ -78,6 +78,7 @@
     command("time/lead/in", "Audio", [&] { audioVM.addLeadIn(); }, [&] { return gridModel.selectionCount() > 0; });
     command("time/lead/out", "Audio", [&] { audioVM.addLeadOut(); }, [&] { return gridModel.selectionCount() > 0; });
     command("video/open", "Default", [main] { showCommandUi(main, "video/open"); });
+    command("video/detach", "Default", [main] { showCommandUi(main, "video/detach"); }, [&] { return videoVM.hasVideo(); });
     command("video/close", "Default", [&] { videoVM.closeVideo(); }, [&] { return videoVM.hasVideo(); });
     command("video/open/dummy", "Default", [main] { showCommandUi(main, "video/open/dummy"); });
     command("video/details", "Default", [main] { showCommandUi(main, "video/details"); }, [&] { return videoVM.hasVideo(); });
@@ -151,9 +152,9 @@
     command("grid/tags/simplify", "Default", [&] { gridModel.setTagDisplayMode(1); });
     command("grid/tags/hide", "Default", [&] { gridModel.setTagDisplayMode(2); });
     command("qt/video/zoom/fit", "Video", [&] { videoVM.setZoomPercent(0); }, [&] { return videoVM.hasVideo(); });
-    command("video/zoom/50", "Video", [&] { videoVM.setZoomPercent(50); }, [&] { return videoVM.hasVideo(); });
-    command("video/zoom/100", "Video", [&] { videoVM.setZoomPercent(100); }, [&] { return videoVM.hasVideo(); });
-    command("video/zoom/200", "Video", [&] { videoVM.setZoomPercent(200); }, [&] { return videoVM.hasVideo(); });
+    command("video/zoom/50", "Video", [&] { videoVM.setZoomPercent(50); }, [&] { return videoVM.hasVideo() && !videoVM.detached(); });
+    command("video/zoom/100", "Video", [&] { videoVM.setZoomPercent(100); }, [&] { return videoVM.hasVideo() && !videoVM.detached(); });
+    command("video/zoom/200", "Video", [&] { videoVM.setZoomPercent(200); }, [&] { return videoVM.hasVideo() && !videoVM.detached(); });
     command("grid/fold/toggle", "Subtitle Grid", [&] { gridModel.toggleFoldsForSelection(); }, [&] { return gridModel.selectionHasFolds(); });
     command("grid/line/next/create", "Subtitle Edit Box", [&] { editBoxVM.handleEnterKey(false); }, [&] { return hasBodyFocus(); });
     command("grid/line/next", "Default", [&] { gridModel.selectSingle(gridModel.activeRow() + 1); }, [&] { return gridModel.activeRow() + 1 < gridModel.lineCount(); });
@@ -170,8 +171,8 @@
             [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
     command("video/frame/prev/boundary", "Video", [&] { videoVM.stepToBoundary(-1); },
             [&] { return videoVM.hasVideo() && gridModel.activeRow() >= 0; });
-    command("video/zoom/in", "Video", [&] { videoVM.zoomStep(1); }, [&] { return videoVM.hasVideo(); });
-    command("video/zoom/out", "Video", [&] { videoVM.zoomStep(-1); }, [&] { return videoVM.hasVideo(); });
+    command("video/zoom/in", "Video", [&] { videoVM.zoomStep(1); }, [&] { return videoVM.hasVideo() && !videoVM.detached(); });
+    command("video/zoom/out", "Video", [&] { videoVM.zoomStep(-1); }, [&] { return videoVM.hasVideo() && !videoVM.detached(); });
     command("video/frame/save", "Video", [&] { videoVM.saveFrameSnapshot(QStringLiteral("composite")); },
             [&] { return videoVM.hasVideo(); });
     command("video/frame/copy", "Video", [&] { videoVM.copyFrameSnapshot(QStringLiteral("composite")); },
@@ -188,7 +189,7 @@
             [&] { return videoVM.hasVideo(); });
     command("video/pan_reset", "Video", [&] { videoVM.resetPan(); }, [&] { return videoVM.hasVideo(); });
     command("video/play", "Default", [&] { videoVM.togglePlay(); }, [&] { return videoVM.hasVideo(); });
-    command("video/focus_seek", "Default", [main] { focusVideoSeek(main); }, [&] { return videoVM.hasVideo(); });
+    command("video/focus_seek", "Default", [main] { showCommandUi(main, "video/focus_seek"); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/cross", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::Standard); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/drag", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::DragPos); }, [&] { return videoVM.hasVideo(); });
     command("video/tool/rotate/z", "Video", [&] { visualToolsVM.setActiveTool(VisualToolsViewModel::RotateZ); }, [&] { return videoVM.hasVideo(); });

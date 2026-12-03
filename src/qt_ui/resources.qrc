@@ -42,6 +42,7 @@
     <file>CompactIconButton.qml</file>
     <file>CompactIconMenuItem.qml</file>
     <file>VideoPanel.qml</file>
+    <file>DetachedVideoWindow.qml</file>
     <file>AudioPanel.qml</file>
     <file>icons/add.svg</file>
     <file>icons/aspect_ratio.svg</file>

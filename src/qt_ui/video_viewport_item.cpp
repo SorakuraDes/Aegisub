@@ -3,6 +3,7 @@
 #include <QHoverEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QQuickWindow>
 #include <QtMath>
 
 VideoViewportItem::VideoViewportItem(QQuickItem *parent)
@@ -77,6 +78,13 @@ void VideoViewportItem::setPan(qreal x, qreal y) {
 }
 
 void VideoViewportItem::resetPan() { setPan(0, 0); }
+
+void VideoViewportItem::finishInteraction() {
+    if (window() && window()->mouseGrabberItem() == this)
+        ungrabMouse();
+    panning_ = false;
+    clearHoverPosition();
+}
 
 void VideoViewportItem::geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) {
     QQuickPaintedItem::geometryChange(new_geometry, old_geometry);

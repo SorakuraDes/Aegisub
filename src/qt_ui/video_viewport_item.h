@@ -56,6 +56,7 @@ public:
 
     /// Reset the pan offset (video/pan_reset).
     Q_INVOKABLE void resetPan();
+    Q_INVOKABLE void finishInteraction();
 
     /// Map a viewport point to script coordinates with the same contentRect
     /// used by the visual tools. `playRes` comes from the current document.

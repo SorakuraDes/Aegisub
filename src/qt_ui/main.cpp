@@ -71,11 +71,6 @@ void openHelpLink(const char *url) {
         qWarning() << "Could not open help link" << url;
 }
 
-void focusVideoSeek(QQuickWindow *window) {
-    if (auto *seek = window->findChild<QQuickItem *>(QStringLiteral("videoSeekSlider")))
-        seek->forceActiveFocus(Qt::ShortcutFocusReason);
-}
-
 bool hasBodyFocus() {
     const auto *focus = QGuiApplication::focusObject();
     return focus && focus->objectName() == QStringLiteral("editBoxTextArea");
@@ -128,6 +123,7 @@ int runStage26BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage27AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage27BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage28AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage29AIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -161,6 +157,7 @@ int main(int argc, char *argv[]) {
     bool stage27ATest = false;
     bool stage27BTest = false;
     bool stage28ATest = false;
+    bool stage29ATest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -188,6 +185,7 @@ int main(int argc, char *argv[]) {
         stage27ATest |= QByteArray(argv[i]) == "--stage27a";
         stage27BTest |= QByteArray(argv[i]) == "--stage27b";
         stage28ATest |= QByteArray(argv[i]) == "--stage28a";
+        stage29ATest |= QByteArray(argv[i]) == "--stage29a";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -440,10 +438,9 @@ int main(int argc, char *argv[]) {
                            visualToolsVM, stylingAssistantVM, translationAssistantVM, automationVM);
     hotkeyVM.attachMainWindow(mainWindow);
 
-    // Open the command-line media only after QML is up: VideoPanel would miss
-    // the frameReady() signal emitted during a pre-engine open and show a black
-    // viewport until the next frame change. Exceptions must not escape these
-    // calls: they run before the event loop and an uncaught C++ exception would
+    // Open command-line media after QML is up so startup can present the
+    // video in the saved window and handle any track selection. These calls run
+    // before the event loop, where an uncaught C++ exception would
     // call std::terminate -> abort (see docs/qt6-frontend.md pitfall 56).
     if (!startup_video.isEmpty() && QFileInfo(startup_video).isFile()) {
         try {
@@ -483,6 +480,7 @@ int main(int argc, char *argv[]) {
 
 #ifdef AEGISUB_STAGE15_TEST
     if (stage28ATest) return runStage28AIntegrationTest(engine);
+    if (stage29ATest) return runStage29AIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

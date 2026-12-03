@@ -39,6 +39,11 @@ QString assistantContext(const QQuickWindow *window) {
     return {};
 }
 
+bool isDetachedVideoWindow(const QQuickWindow *window) {
+    return window && window->property("detachedVideoHotkeys").toBool();
+}
+
+const auto videoContext = QStringLiteral("Video");
 const auto defaultContext = QStringLiteral("Default");
 const auto alwaysContext = QStringLiteral("Always");
 const auto editContext = QStringLiteral("Subtitle Edit Box");
@@ -628,7 +633,11 @@ bool HotkeyViewModel::restoreDefaults() {
 }
 
 QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &context) const {
-    const auto focus = focusInfo(state_->main ? state_->main->activeFocusItem() : nullptr);
+    auto *window = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());
+    const bool detached = isDetachedVideoWindow(window);
+    if (!detached) window = state_->main.data();
+    auto focus = focusInfo(window ? window->activeFocusItem() : nullptr);
+    if (detached) focus.context = videoContext;
     const bool assistant = context == QLatin1String("Styling Assistant") ||
                            context == QLatin1String("Translation Assistant");
     const auto requested = !assistant && (state_->main || context.isEmpty()) ? focus.context : context;
@@ -651,7 +660,9 @@ QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &c
 
 bool HotkeyViewModel::dispatch(const QString &id) {
     const auto focus = focusInfo(state_->main ? state_->main->activeFocusItem() : nullptr);
-    const auto context = assistantContext(qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow()));
+    auto *window = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());
+    auto context = assistantContext(window);
+    if (isDetachedVideoWindow(window)) context = videoContext;
     const auto *handler = state_->handler(id, context.isEmpty() ? focus.context : context);
     if (!handler) return false;
     const auto command = *handler;
@@ -704,7 +715,8 @@ bool HotkeyViewModel::eventFilter(QObject *watched, QEvent *event) {
         return true;
     }
     const auto assistant = assistantContext(window);
-    if (window != state_->main && assistant.isEmpty()) return false;
+    const bool detached = isDetachedVideoWindow(window);
+    if (window != state_->main && assistant.isEmpty() && !detached) return false;
     auto *focus = window->activeFocusItem();
     if (type == QEvent::InputMethod) {
         if (focus) {
@@ -719,7 +731,7 @@ bool HotkeyViewModel::eventFilter(QObject *watched, QEvent *event) {
     const auto &key = *static_cast<QKeyEvent *>(event);
     const auto combination = eventKey(key);
     if (combination.isEmpty()) return false;
-    const auto context = assistant.isEmpty() ? info.context : assistant;
+    const auto context = detached ? videoContext : (assistant.isEmpty() ? info.context : assistant);
     const auto id = state_->scan(context, combination);
     if (assistant.isEmpty()) {
         if (textBlocks(info, key, id)) return false;

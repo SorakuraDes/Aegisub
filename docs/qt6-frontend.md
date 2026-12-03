@@ -4,6 +4,14 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 29A：Detached Video 独立视频窗口
+
+- Video → **Detach Video** 在视频已加载时可用，勾选状态随分离窗口同步。切换前关闭视频右键菜单、结束拖拽和鼠标抓取，并暂停播放。两个窗口使用各自的 VideoPanel 和场景图资源，共享视频与视觉工具 ViewModel。切换后立即显示最后解码的帧。
+- 手动关窗或再次执行命令会恢复主窗视频区并清除 `Video/Detached/Enabled`。关闭视频或退出应用时关闭独立窗，保留分离偏好。窗口标题随视频更新，按 `Video/Detached/Last/X`、`Last/Y` 和 `Maximized` 恢复位置与最大化状态。初始大小依据视频面板，几何范围限制在选定屏幕的可用工作区内。
+- 独立窗走 `Video` 热键上下文和默认绑定回退。定位进度滑块和复制坐标都发往当前面板。分离时通过窗内下拉框或滚轮调整视口缩放，原版的五个缩放命令仅在回嵌后启用。
+- `qt-stage29a-detached-video` 覆盖命令状态、即时出帧、位置与最大化、换源、关闭视频后自动重新分离、热键、拖拽及中断清理、下拉和滚轮缩放、右键复制坐标及反复切换后退出。
+- Qt 6.6.3 单目标与全量双轨构建均退出 0，离屏 Qt 回归 **24/24 PASS**。`-platform windows` 下的软件与默认渲染后端均通过 Stage 29A，切换和退出无 `0xc0000005`。零 wx 审计覆盖 **148/148** 个 Qt 编译单元及有效头依赖，wx 头、宏、PCH 命中均为 0，wx 静态库命中 **0/8**，五个 Qt PE 无 wx DLL 导入。 [构建、测试和审计日志](../.build-tools/stage29a/)
+
 ## Stage 28B：Windows x64 绿色便携包
 
 在已配置 Meson 构建的 MSVC x64 环境中，从仓库根目录运行以下命令。打包机需要 64 位 Python 3.12+、与构建匹配的 Qt 6 MSVC x64 SDK、Visual Studio C++ 工具及 x64 VC Redistributable 文件。脚本通过 `vswhere` 查找 `dumpbin` 和 CRT，也可传入 `--dumpbin`、`--crt-dir`。额外的第三方 DLL 目录可通过 `--dll-dir` 指定。 [打包脚本](../src/qt_ui/packaging/package_windows.py)

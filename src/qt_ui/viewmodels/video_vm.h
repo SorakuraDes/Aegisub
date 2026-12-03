@@ -39,6 +39,8 @@ class VideoViewModel final : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(bool hasVideo READ hasVideo NOTIFY hasVideoChanged)
+    Q_PROPERTY(bool detached READ detached NOTIFY detachedChanged)
+    Q_PROPERTY(QImage currentImage READ currentImage NOTIFY frameReady)
     Q_PROPERTY(QString videoName READ videoName NOTIFY videoNameChanged)
     /// Absolute path of the real video file (empty for the dummy video).
     Q_PROPERTY(QString filePath READ filePath NOTIFY videoNameChanged)
@@ -260,6 +262,13 @@ public:
                                            int length, const QString &color,
                                            bool pattern);
     Q_INVOKABLE void closeVideo();
+    bool detached() const { return detached_; }
+    QImage currentImage() const { return current_image_; }
+    Q_INVOKABLE bool preferDetached() const;
+    Q_INVOKABLE void setDetached(bool detached, bool remember);
+    Q_INVOKABLE bool restoreDetachedGeometry(QObject *window, QObject *owner, int panelWidth, int panelHeight);
+    Q_INVOKABLE void rememberDetachedGeometry(QObject *window);
+    Q_INVOKABLE bool detachedWheelZoom(int delta);
 
     Q_INVOKABLE void seekFrame(int frame);
     Q_INVOKABLE void stepFrame(int delta);
@@ -281,6 +290,7 @@ public:
 
 signals:
     void hasVideoChanged();
+    void detachedChanged();
     void videoNameChanged();
     void videoInfoChanged();
     void zoomPercentChanged();
@@ -363,6 +373,8 @@ private:
     int current_frame_ = -1;
     bool playing_ = false;
     bool auto_seek_ = true;
+    bool detached_ = false;
+    QImage current_image_;
     int zoom_percent_ = 0;
     /// Unrounded zoom used by the 12.5% step commands so in/out round-trip.
     qreal zoom_exact_percent_ = 0.0;

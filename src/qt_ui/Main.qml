@@ -68,7 +68,57 @@ ApplicationWindow {
     property var trackPickerWindow: null
     property var logWindow: null
     property int workspaceLayout: 3
-    readonly property bool showVideoPanel: videoVM.hasVideo && (workspaceLayout === 1 || workspaceLayout === 3)
+    readonly property bool showVideoPanel: videoVM.hasVideo && !videoVM.detached
+                                           && (workspaceLayout === 1 || workspaceLayout === 3)
+    readonly property Item activeVideoPanel: videoVM.detached ? detachedVideo.panel
+                                                               : (showVideoPanel ? videoPanelLoader.item : null)
+
+    DetachedVideoWindow {
+        id: detachedVideo
+        transientParent: mainWindow
+        hotkeysBlocked: mainWindow.hotkeysBlocked
+        onReturnRequested: mainWindow.returnVideoToMain(true, true)
+    }
+
+    function detachVideo() {
+        if (!videoVM.hasVideo || videoVM.detached)
+            return
+        const panel = videoPanelLoader.item
+        const width = showVideoPanel && panel ? panel.width : 0
+        const height = showVideoPanel && panel ? panel.height : 0
+        if (panel)
+            panel.finishInteraction()
+        videoVM.stopPlayback()
+        videoVM.setDetached(true, true)
+        detachedVideo.present(width, height)
+        mainWindow.raiseAndActivate(detachedVideo)
+    }
+
+    function returnVideoToMain(remember, restorePanel) {
+        if (!videoVM.detached)
+            return
+        detachedVideo.finishPresentation()
+        videoVM.stopPlayback()
+        detachedVideo.visibility = Window.Hidden
+        if (restorePanel && videoVM.hasVideo)
+            workspaceLayout |= 1
+        videoVM.setDetached(false, remember)
+        if (restorePanel && videoVM.hasVideo) {
+            mainWindow.raiseAndActivate(mainWindow)
+            if (videoPanelLoader.item)
+                videoPanelLoader.item.focusViewport()
+        }
+    }
+
+    Connections {
+        target: videoVM
+        function onHasVideoChanged() {
+            if (!videoVM.hasVideo)
+                mainWindow.returnVideoToMain(false, false)
+            else if (videoVM.preferDetached())
+                mainWindow.detachVideo()
+        }
+    }
     readonly property bool showAudioPanel: audioVM.hasAudio && (workspaceLayout === 2 || workspaceLayout === 3)
     property string recentSubtitle: ""
     property string recentAutosave: ""
@@ -277,6 +327,7 @@ ApplicationWindow {
     }
 
     function closeChildWindows() {
+        returnVideoToMain(false, false)
         resampleDialog.close()
         jumpDialog.close()
         detailsDialog.close()
@@ -497,9 +548,19 @@ ApplicationWindow {
         case "video/open/dummy": dummyVideoDialog.openDialog(); break
         case "video/details": detailsDialog.refresh(); detailsDialog.open(); break
         case "video/jump": jumpDialog.open(); break
+        case "video/detach":
+            if (videoVM.detached)
+                mainWindow.returnVideoToMain(true, true)
+            else
+                mainWindow.detachVideo()
+            break
+        case "video/focus_seek":
+            if (mainWindow.activeVideoPanel)
+                mainWindow.activeVideoPanel.focusSeek()
+            break
         case "video/copy_coordinates":
-            if (videoPanelLoader.item)
-                videoPanelLoader.item.copyCoordinatesToClipboard()
+            if (mainWindow.activeVideoPanel)
+                mainWindow.activeVideoPanel.copyCoordinatesToClipboard()
             break
         case "timecode/open": timecodeOpenDialog.open(); break
         case "timecode/save": timecodeSaveDialog.open(); break
@@ -749,14 +810,22 @@ ApplicationWindow {
             CommandMenuItem { text: i18n.t("Close Keyframes"); enabled: videoVM.hasExternalKeyframes; commandId: "keyframe/close"}
             RecentMenu { objectName: "recentKeyframesMenu"; paths: mruVM.keyframes; onOpenPath: path => videoVM.loadKeyframesFile(path) }
             MenuSeparator {}
+            CommandMenuItem {
+                objectName: "detachVideoMenuItem"
+                text: i18n.t("Detach Video")
+                commandId: "video/detach"
+                enabled: videoVM.hasVideo
+                checkable: true
+                checked: videoVM.detached
+            }
             Menu {
                 objectName: "zoomMenu"
                 title: i18n.t("Set Zoom")
                 enabled: videoVM.hasVideo
                 CommandMenuItem { text: i18n.t("Fit"); checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 0; commandId: "qt/video/zoom/fit"; hotkeyContext: "Video"}
-                CommandMenuItem { text: "50%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 50; commandId: "video/zoom/50"; hotkeyContext: "Video"}
-                CommandMenuItem { text: "100%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 100; commandId: "video/zoom/100"; hotkeyContext: "Video"}
-                CommandMenuItem { text: "200%"; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 200; commandId: "video/zoom/200"; hotkeyContext: "Video"}
+                CommandMenuItem { text: "50%"; enabled: !videoVM.detached; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 50; commandId: "video/zoom/50"; hotkeyContext: "Video"}
+                CommandMenuItem { text: "100%"; enabled: !videoVM.detached; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 100; commandId: "video/zoom/100"; hotkeyContext: "Video"}
+                CommandMenuItem { text: "200%"; enabled: !videoVM.detached; checkable: true; autoExclusive: true; checked: videoVM.zoomPercent === 200; commandId: "video/zoom/200"; hotkeyContext: "Video"}
             }
             Menu {
                 objectName: "aspectRatioMenu"
@@ -1381,7 +1450,7 @@ ApplicationWindow {
                 Loader {
                     id: videoPanelLoader
                     objectName: "videoPanelLoader"
-                    source: "qrc:/VideoPanel.qml"
+                    sourceComponent: VideoPanel { presentationActive: mainWindow.showVideoPanel }
                     visible: mainWindow.showVideoPanel
                     SplitView.preferredWidth: 460
                     SplitView.minimumWidth: 320

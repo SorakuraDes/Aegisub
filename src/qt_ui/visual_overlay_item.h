@@ -20,6 +20,7 @@ class VisualOverlayItem : public QQuickPaintedItem {
     Q_PROPERTY(qreal shadedAreaAlpha READ shadedAreaAlpha WRITE setShadedAreaAlpha NOTIFY colorsChanged)
 
 public:
+    Q_INVOKABLE void finishInteraction();
     explicit VisualOverlayItem(QQuickItem *parent = nullptr);
     ~VisualOverlayItem() override;
 

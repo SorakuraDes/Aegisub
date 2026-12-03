@@ -9,6 +9,23 @@ Item {
     id: root
     objectName: "videoPanel"
     readonly property string hotkeyContext: "Video"
+    required property bool presentationActive
+    property bool detached: false
+    enabled: presentationActive
+
+    function focusViewport() {
+        videoSurface.forceActiveFocus()
+    }
+
+    function focusSeek() {
+        seekSlider.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
+
+    function finishInteraction() {
+        videoContextMenu.close()
+        visualOverlay.finishInteraction()
+        videoSurface.finishInteraction()
+    }
 
     component TransportButton: CompactIconButton {
         implicitWidth: 28
@@ -330,6 +347,15 @@ Item {
                 id: videoSurface
                 objectName: "videoViewport"
                 TapHandler { onTapped: videoSurface.forceActiveFocus(Qt.MouseFocusReason) }
+                Binding on frame {
+                    value: videoVM.currentImage
+                    when: root.presentationActive
+                }
+                WheelHandler {
+                    enabled: root.detached && root.presentationActive
+                    blocking: false
+                    onWheel: event => event.accepted = videoVM.detachedWheelZoom(event.angleDelta.y)
+                }
                 zoomPercent: videoVM.zoomPercent
                 aspectRatio: videoVM.displayAspectRatio
                 panX: videoVM.panX
@@ -389,6 +415,7 @@ Item {
                 }
 
                 VisualOverlay {
+                    id: visualOverlay
                     objectName: "visualOverlay"
                     anchors.fill: parent
                     viewport: videoSurface
@@ -538,6 +565,23 @@ Item {
                     horizontalAlignment: Text.AlignRight
                 }
 
+                ComboBox {
+                    objectName: "detachedVideoZoom"
+                    visible: root.detached
+                    Layout.preferredWidth: 80
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: i18n.t("Set Zoom")
+                    model: [0, 25, 50, 75, 100, 125, 150, 200, 300, 400]
+                    currentIndex: model.indexOf(videoVM.zoomPercent)
+                    displayText: videoVM.zoomPercent === 0 ? i18n.t("Fit") : videoVM.zoomPercent + "%"
+                    delegate: ItemDelegate {
+                        required property int modelData
+                        width: ListView.view.width
+                        text: modelData === 0 ? i18n.t("Fit") : modelData + "%"
+                    }
+                    onActivated: videoVM.zoomPercent = model[currentIndex]
+                }
+
                 CheckBox {
                     Layout.alignment: Qt.AlignVCenter
                     text: i18n.t("Sync")
@@ -558,7 +602,6 @@ Item {
 
     Connections {
         target: videoVM
-        function onFrameReady(frame) { videoSurface.frame = frame }
         function onOverscanMaskChanged() { overscanOverlay.requestPaint() }
         function onAspectRatioChanged() { overscanOverlay.requestPaint() }
         function onKeyframeTimesChanged() { keyframeTicks.requestPaint() }

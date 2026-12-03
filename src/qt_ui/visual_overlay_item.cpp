@@ -1251,7 +1251,11 @@ void VisualOverlayItem::finishDrag() {
         vm_->endDrag();
 }
 
-void VisualOverlayItem::mouseUngrabEvent() {
+void VisualOverlayItem::finishInteraction() {
     finishDrag();
     setPointerPosition(std::nullopt);
+}
+
+void VisualOverlayItem::mouseUngrabEvent() {
+    finishInteraction();
 }
