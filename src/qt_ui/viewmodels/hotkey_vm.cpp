@@ -6,6 +6,7 @@
 #include <libaegisub/path.h>
 
 #include "hotkey_vm.h"
+#include "translation_service.h"
 #include "../qt_path.h"
 
 #include <QCoreApplication>
@@ -13,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -48,6 +50,32 @@ const auto defaultContext = QStringLiteral("Default");
 const auto alwaysContext = QStringLiteral("Always");
 const auto editContext = QStringLiteral("Subtitle Edit Box");
 constexpr auto medusaOption = "Audio/Medusa Timing Hotkeys";
+
+struct CommandLabel {
+    QString english;
+    QString simplified;
+    QString traditional;
+};
+
+const CommandLabel &commandLabel(const QString &id) {
+    static const QHash<QString, CommandLabel> labels{
+#define HOTKEY_LABEL(id, en, cn, tw) {QStringLiteral(id), {QStringLiteral(en), QStringLiteral(cn), QStringLiteral(tw)}},
+#include "../hotkey_labels.inc"
+#undef HOTKEY_LABEL
+    };
+    static const CommandLabel unknown{QStringLiteral("Unknown command"),
+        QStringLiteral("未知命令"), QStringLiteral("未知命令")};
+    const auto match = labels.constFind(id);
+    return match == labels.cend() ? unknown : match.value();
+}
+
+QString localizedName(const TranslationService &i18n, const CommandLabel &label) {
+    const auto translated = i18n.t(label.english);
+    if (translated != label.english) return translated;
+    if (i18n.language() == QLatin1String("zh_CN")) return label.simplified;
+    if (i18n.language() == QLatin1String("zh_TW")) return label.traditional;
+    return label.english;
+}
 
 struct KeyName { int code; const char *name; const char *keypad = nullptr; };
 constexpr KeyName keyNames[] = {
@@ -443,7 +471,9 @@ struct HotkeyViewModel::State {
     }
 };
 
-HotkeyViewModel::HotkeyViewModel(QObject *parent) : QObject(parent), state_(std::make_unique<State>()) {
+HotkeyViewModel::HotkeyViewModel(TranslationService &i18n, QObject *parent)
+: QObject(parent), state_(std::make_unique<State>()), i18n_(i18n) {
+    connect(&i18n_, &TranslationService::languageChanged, this, &HotkeyViewModel::touch);
     if (config::path) {
         const auto path = config::path->Decode("?user/hotkey.json");
 #ifdef _WIN32
@@ -528,10 +558,25 @@ QStringList HotkeyViewModel::contexts() const {
     return sorted;
 }
 
+QString HotkeyViewModel::contextName(const QString &context) const {
+    if (context == defaultContext) {
+        // The upstream plain "Default" can refer to a file encoding.
+        if (i18n_.language() == QLatin1String("zh_TW")) return QStringLiteral("預設");
+        if (i18n_.language() == QLatin1String("zh_CN")) return QStringLiteral("默认");
+    }
+    return i18n_.t(context);
+}
+
 QVariantList HotkeyViewModel::rows(const QString &context, const QString &search) const {
+    const auto query = search.trimmed();
+    const auto contains = [&query](const QString &value) {
+        return value.contains(query, Qt::CaseInsensitive);
+    };
     QVariantList result;
     for (const auto &name : contexts()) {
         if (!context.isEmpty() && name != context) continue;
+        const auto scope = contextName(name);
+        const bool scopeMatches = contains(name) || contains(scope);
         const auto entries = state_->map.value(name).toObject();
         QMap<QString, QStringList> byCommand;
         QMap<QString, int> uses;
@@ -545,14 +590,22 @@ QVariantList HotkeyViewModel::rows(const QString &context, const QString &search
         for (auto it = state_->commands.cbegin(); it != state_->commands.cend(); ++it)
             if (it->contains(name) && !byCommand.contains(it.key())) byCommand.insert(it.key(), {});
         for (auto it = byCommand.cbegin(); it != byCommand.cend(); ++it) {
-            bool matches = name.contains(search, Qt::CaseInsensitive) || it.key().contains(search, Qt::CaseInsensitive);
+            const auto &label = commandLabel(it.key());
+            const auto title = localizedName(i18n_, label);
+            bool matches = scopeMatches || contains(it.key()) || contains(title) || contains(label.english);
             bool conflict = false;
+            QStringList displayBindings;
+            displayBindings.reserve(it.value().size());
             for (const auto &key : it.value()) {
-                matches |= key.contains(search, Qt::CaseInsensitive) || displayKey(key).contains(search, Qt::CaseInsensitive);
+                const auto display = displayKey(key);
+                displayBindings.append(display);
+                matches |= contains(key) || contains(display);
                 conflict |= uses.value(matchingKey(key)) > 1;
             }
             if (matches) result.append(QVariantMap{{QStringLiteral("context"), name},
-                {QStringLiteral("command"), it.key()}, {QStringLiteral("bindings"), it.value()},
+                {QStringLiteral("contextName"), scope}, {QStringLiteral("command"), it.key()},
+                {QStringLiteral("displayName"), title}, {QStringLiteral("bindings"), it.value()},
+                {QStringLiteral("displayBindings"), displayBindings},
                 {QStringLiteral("managed"), state_->manages(it.key(), name)},
                 {QStringLiteral("conflict"), conflict}});
         }

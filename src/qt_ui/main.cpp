@@ -126,6 +126,7 @@ int runStage28AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage29AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage29BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 int runStage30AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage30BIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -163,6 +164,7 @@ int main(int argc, char *argv[]) {
     bool stage29BTest = false;
     bool stage29BRestart = false;
     bool stage30ATest = false;
+    bool stage30BTest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -194,6 +196,7 @@ int main(int argc, char *argv[]) {
         stage29BTest |= QByteArray(argv[i]) == "--stage29b";
         stage29BRestart |= QByteArray(argv[i]) == "--stage29b-restart";
         stage30ATest |= QByteArray(argv[i]) == "--stage30a";
+        stage30BTest |= QByteArray(argv[i]) == "--stage30b";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -251,7 +254,7 @@ int main(int argc, char *argv[]) {
     AppInfoViewModel appInfoVM;
     AboutViewModel aboutVM(&i18n);
     PreferencesViewModel preferencesVM;
-    HotkeyViewModel hotkeyVM;
+    HotkeyViewModel hotkeyVM(i18n);
     ThemeViewModel themeVM;
     PropertiesViewModel propertiesVM(&script, &i18n, &undoManager);
     ColorPickerViewModel colorPickerVM;
@@ -494,6 +497,7 @@ int main(int argc, char *argv[]) {
     if (stage29ATest) return runStage29AIntegrationTest(engine);
     if (stage29BTest || stage29BRestart) return runStage29BIntegrationTest(engine, stage29BRestart);
     if (stage30ATest) return runStage30AIntegrationTest(engine);
+    if (stage30BTest) return runStage30BIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

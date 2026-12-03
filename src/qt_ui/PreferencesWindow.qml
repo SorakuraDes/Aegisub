@@ -340,6 +340,9 @@ Window {
             property string actionError: ""
             property string selectedContext: ""
             readonly property bool recording: recordingTarget !== null
+            readonly property int shortcutButtonWidth: 168
+            readonly property int rowActionWidth: 28
+            readonly property int bindingSpacing: 2
             readonly property var filteredRows: {
                 hotkeyVM.revision
                 return hotkeyVM.rows(selectedContext, searchField.text)
@@ -396,7 +399,7 @@ Window {
                     model: {
                         hotkeyVM.revision
                         return [{ label: i18n.t("All contexts"), context: "" }].concat(
-                            Array.from(hotkeyVM.contexts, name => ({ label: i18n.t(name), context: name })))
+                            Array.from(hotkeyVM.contexts, name => ({ label: hotkeyVM.contextName(name), context: name })))
                     }
                 }
                 TextField {
@@ -404,6 +407,7 @@ Window {
                     objectName: "hotkeySearch"
                     Layout.fillWidth: true
                     placeholderText: i18n.t("Search shortcuts")
+                    placeholderTextColor: themeVM.onSurfaceVariant
                     Accessible.name: placeholderText
                     selectByMouse: true
                 }
@@ -453,23 +457,38 @@ Window {
                         spacing: 8
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             spacing: 2
                             Label {
+                                id: commandTitle
+                                objectName: "hotkeyTitle" + commandRow.suffix
                                 Layout.fillWidth: true
-                                text: commandRow.modelData.command
+                                Layout.minimumWidth: 0
+                                text: commandRow.modelData.displayName
                                 textFormat: Text.PlainText
                                 color: themeVM.onSurface
-                                wrapMode: Text.WrapAnywhere
+                                elide: Text.ElideRight
+                                HoverHandler { id: titleHover }
+                                ToolTip.visible: truncated && titleHover.hovered
+                                ToolTip.text: text
+                                ToolTip.delay: 400
                             }
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 Label {
+                                    objectName: "hotkeyDetails" + commandRow.suffix
                                     Layout.fillWidth: true
-                                    text: i18n.t(commandRow.modelData.context)
+                                    Layout.minimumWidth: 0
+                                    text: commandRow.modelData.contextName + " · " + commandRow.modelData.command
                                     textFormat: Text.PlainText
                                     color: themeVM.onSurfaceVariant
                                     font.pixelSize: 11
-                                    wrapMode: Text.WrapAnywhere
+                                    elide: Text.ElideRight
+                                    HoverHandler { id: detailsHover }
+                                    ToolTip.visible: truncated && detailsHover.hovered
+                                    ToolTip.text: text
+                                    ToolTip.delay: 400
                                 }
                                 Label {
                                     objectName: "hotkeyConflict" + commandRow.suffix
@@ -481,14 +500,19 @@ Window {
                                 }
                             }
                             Label {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 visible: !commandRow.modelData.managed
                                 text: i18n.t("Not available in Qt")
                                 color: themeVM.onSurfaceVariant
                                 font.pixelSize: 11
+                                elide: Text.ElideRight
                             }
                         }
                         ColumnLayout {
-                            Layout.preferredWidth: Math.min(184, commandRow.width * 0.45)
+                            Layout.preferredWidth: hotkeys.shortcutButtonWidth + hotkeys.bindingSpacing + hotkeys.rowActionWidth
+                            Layout.minimumWidth: Layout.preferredWidth
+                            Layout.maximumWidth: Layout.preferredWidth
                             spacing: 2
                             Label {
                                 Layout.fillWidth: true
@@ -504,29 +528,35 @@ Window {
                                     required property string modelData
                                     required property int index
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: hotkeys.bindingSpacing
                                     Label {
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         visible: !commandRow.modelData.managed
-                                        text: bindingRow.modelData
+                                        text: commandRow.modelData.displayBindings[bindingRow.index]
                                         textFormat: Text.PlainText
                                         color: themeVM.onSurfaceVariant
                                         wrapMode: Text.WrapAnywhere
                                         horizontalAlignment: Text.AlignRight
                                     }
-                                    Button {
+                                    ToolDialogButton {
                                         id: editBinding
                                         objectName: "hotkeyEdit" + commandRow.suffix + "/" + bindingRow.index
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
+                                        leftPadding: 10
+                                        rightPadding: 10
+                                        Layout.preferredWidth: hotkeys.shortcutButtonWidth
+                                        Layout.minimumWidth: Layout.preferredWidth
+                                        Layout.maximumWidth: Layout.preferredWidth
                                         visible: commandRow.modelData.managed
-                                        text: bindingRow.modelData
-                                        Accessible.name: i18n.t("Change shortcut") + ": " + text + " (" + commandRow.modelData.command + ")"
+                                        text: commandRow.modelData.displayBindings[bindingRow.index]
+                                        Accessible.name: i18n.t("Change shortcut") + ": " + text + " (" + commandTitle.text + ")"
                                         ToolTip.visible: hovered || visualFocus
                                         ToolTip.text: Accessible.name
                                         ToolTip.delay: 400
                                         contentItem: Label {
                                             text: editBinding.text
+                                            font: editBinding.font
+                                            color: editBinding.enabled ? themeVM.onSurface : themeVM.onSurfaceVariant
                                             textFormat: Text.PlainText
                                             elide: Text.ElideMiddle
                                             horizontalAlignment: Text.AlignHCenter
@@ -537,10 +567,12 @@ Window {
                                     ToolButton {
                                         objectName: "hotkeyRemove" + commandRow.suffix + "/" + bindingRow.index
                                         visible: commandRow.modelData.managed
-                                        Accessible.name: i18n.t("Remove shortcut") + ": " + bindingRow.modelData + " (" + commandRow.modelData.command + ")"
+                                        Accessible.name: i18n.t("Remove shortcut") + ": " + editBinding.text + " (" + commandTitle.text + ")"
                                         icon.source: "qrc:/icons/close.svg"
                                         icon.width: 16; icon.height: 16
-                                        Layout.preferredWidth: 28
+                                        Layout.preferredWidth: hotkeys.rowActionWidth
+                                        Layout.minimumWidth: Layout.preferredWidth
+                                        Layout.maximumWidth: Layout.preferredWidth
                                         Layout.preferredHeight: 32
                                         ToolTip.visible: hovered || visualFocus
                                         ToolTip.text: Accessible.name
@@ -554,10 +586,12 @@ Window {
                             objectName: "hotkeyAdd" + commandRow.suffix
                             enabled: commandRow.modelData.managed
                             opacity: enabled ? 1 : 0
-                            Accessible.name: i18n.t("Add shortcut") + ": " + commandRow.modelData.command
+                            Accessible.name: i18n.t("Add shortcut") + ": " + commandTitle.text
                             icon.source: "qrc:/icons/add.svg"
                             icon.width: 16; icon.height: 16
-                            Layout.preferredWidth: 28
+                            Layout.preferredWidth: hotkeys.rowActionWidth
+                            Layout.minimumWidth: Layout.preferredWidth
+                            Layout.maximumWidth: Layout.preferredWidth
                             Layout.preferredHeight: 32
                             ToolTip.visible: hovered || visualFocus
                             ToolTip.text: Accessible.name

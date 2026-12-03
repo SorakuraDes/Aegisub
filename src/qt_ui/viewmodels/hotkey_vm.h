@@ -9,6 +9,7 @@
 
 class QJsonObject;
 class QQuickWindow;
+class TranslationService;
 
 class HotkeyViewModel final : public QObject {
     Q_OBJECT
@@ -18,7 +19,7 @@ class HotkeyViewModel final : public QObject {
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
 
 public:
-    explicit HotkeyViewModel(QObject *parent = nullptr);
+    explicit HotkeyViewModel(TranslationService &i18n, QObject *parent = nullptr);
     ~HotkeyViewModel() override;
 
     void attachMainWindow(QQuickWindow *window);
@@ -33,6 +34,7 @@ public:
 
     Q_INVOKABLE bool dispatch(const QString &id);
     Q_INVOKABLE QString menuShortcut(const QString &commandId, const QString &context) const;
+    Q_INVOKABLE QString contextName(const QString &context) const;
     Q_INVOKABLE QVariantList rows(const QString &context, const QString &search) const;
     Q_INVOKABLE bool rebind(const QString &context, const QString &command, const QString &oldKey, const QString &newKey);
     Q_INVOKABLE bool restoreDefaults();
@@ -51,6 +53,7 @@ protected:
 private:
     struct State;
     std::unique_ptr<State> state_;
+    TranslationService &i18n_;
     bool fail(const QString &error);
     bool save(const QJsonObject &map);
     void touch();

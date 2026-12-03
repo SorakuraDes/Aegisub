@@ -231,11 +231,13 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Advanced (FFMS2)", QStringLiteral("高级（FFMS2）"));
         addQtLabel("All contexts", QStringLiteral("全部作用域"));
         addQtLabel("Alpha", QStringLiteral("不透明度"));
+        addQtLabel("Always", QStringLiteral("总是"));
         addQtLabel("Animate subtitle position", QStringLiteral("设置字幕移动"));
         addQtLabel("Appearance", QStringLiteral("外观"));
         addQtLabel("Apply 3D perspective", QStringLiteral("应用三维透视"));
         addQtLabel("Aspect ratio", QStringLiteral("宽高比"));
         addQtLabel("ASS transparency", QStringLiteral("ASS 透明度"));
+        addQtLabel("Audio", QStringLiteral("音频"));
         addQtLabel("Audio waveform", QStringLiteral("音频波形"));
         addQtLabel("Automatic subtitle resolution", QStringLiteral("自动设置字幕分辨率"));
         addQtLabel("Autosave path", QStringLiteral("自动保存路径"));
@@ -379,6 +381,9 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Spec", QStringLiteral("频谱"));
         addQtLabel("Standard tool", QStringLiteral("标准工具"));
         addQtLabel("Start and End", QStringLiteral("开始和结束"));
+        addQtLabel("Styling Assistant", QStringLiteral("样式助手"));
+        addQtLabel("Subtitle Edit Box", QStringLiteral("字幕编辑框"));
+        addQtLabel("Subtitle Grid", QStringLiteral("字幕栏"));
         addQtLabel("Subtitle grid font face", QStringLiteral("字幕网格字体"));
         addQtLabel("Subtitle grid font size", QStringLiteral("字幕网格字号"));
         addQtLabel("Suggestions", QStringLiteral("建议"));
@@ -393,6 +398,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Top left", QStringLiteral("顶部靠左"));
         addQtLabel("Top right", QStringLiteral("顶部靠右"));
         addQtLabel("Trace", QStringLiteral("跟踪"));
+        addQtLabel("Translation Assistant", QStringLiteral("翻译助手"));
         addQtLabel("Unassigned", QStringLiteral("未分配"));
         addQtLabel("Undo", QStringLiteral("撤销"));
         addQtLabel("Update details", QStringLiteral("更新详情"));
@@ -400,6 +406,7 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Use Dummy Audio", QStringLiteral("使用虚拟音频"));
         addQtLabel("V", QStringLiteral("垂直"));
         addQtLabel("Verbose", QStringLiteral("详细"));
+        addQtLabel("Video", QStringLiteral("视频"));
         addQtLabel("Video display size", QStringLiteral("视频显示尺寸"));
         addQtLabel("Video preview", QStringLiteral("视频预览"));
         addQtLabel("Video resolution", QStringLiteral("视频分辨率"));
