@@ -4,6 +4,44 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 28B：Windows x64 绿色便携包
+
+在已配置 Meson 构建的 MSVC x64 环境中，从仓库根目录运行以下命令。打包机需要 64 位 Python 3.12+、与构建匹配的 Qt 6 MSVC x64 SDK、Visual Studio C++ 工具及 x64 VC Redistributable 文件。脚本通过 `vswhere` 查找 `dumpbin` 和 CRT，也可传入 `--dumpbin`、`--crt-dir`。额外的第三方 DLL 目录可通过 `--dll-dir` 指定。 [打包脚本](../src/qt_ui/packaging/package_windows.py)
+
+```powershell
+ninja -C build
+python src/qt_ui/packaging/package_windows.py --qt-dir .build-tools/qt6/6.6.3/msvc2019_64
+```
+
+脚本先在临时目录部署，再用 `dumpbin /dependents` 扫描 EXE、插件、QML 原生插件及新增的依赖 DLL。系统 DLL 按 Windows API set 或 System32 清单识别，MSVC 运行库从 x64 Redistributable 目录复制。全部导入解析且 wx 检查通过后，才发布到 `.build-tools/dist/aegisub-qt-portable/`。
+
+```text
+aegisub-qt-portable/
+├── aegisub-qt.exe, qt.conf, aegisub-qt.portable
+├── default_config*.json, Qt6*.dll, MSVC CRT DLL, 图形运行库 DLL
+├── platforms/, imageformats/, iconengines/, styles/
+├── networkinformation/, tls/
+├── qml/                            QtQml、QtQuick、Controls、Layouts、Dialogs、Window 等
+├── translations/                   Qt .qm
+├── po/<locale>/LC_MESSAGES/        Aegisub .mo
+├── automation/{autoload,include}/ Lua 与 MoonScript
+├── LICENCE, licenses/Material-Symbols/
+└── .qt_user/, .qt_local/           首次运行创建的配置与缓存
+```
+
+将整个包复制到可写目录，双击 `aegisub-qt.exe`。便携标记启用同级配置和缓存目录，Windows 上的 `?data` 指向 EXE 所在目录。词典可置于同级 `dictionaries/`，每种词典使用一对同名 `.aff` 和 `.dic`。本次包内有 29 份 Aegisub `.mo` 和 29 份 Qt `.qm`，仓库暂无可发布的 Hunspell 词典。
+
+### 隔离环境验收
+
+在同一台 Windows x64 主机上，将成品复制到 `.build-tools/stage28b/portable-ascii/` 和 `.build-tools/stage28b/便携测试/`。从独立空工作目录启动各副本，子进程的 PATH 仅含 `C:\Windows\System32;C:\Windows`，并清空 `QT_PLUGIN_PATH`、`QML_IMPORT_PATH`、`QML2_IMPORT_PATH`、`QT_QPA_FONTDIR` 和 Aegisub 路径覆盖变量。
+
+- 两个目录均打开原生主窗口并正常退出，退出码均为 0。启动日志和进程模块清单确认 QML、`qwindows.dll`、Qt DLL 和 MSVC CRT 来自各自的便携副本。两次启动均无错误弹窗、缺失 DLL 或 QML 模块加载失败。 [ASCII 启动](../.build-tools/stage28b/ascii-launch.log) · [中文路径启动](../.build-tools/stage28b/unicode-launch.log)
+- 从 **View → Language** 在同一进程切换为简中再切回美式英文。主菜单与表头即时更新，简中读取包内 `po/zh_CN/LC_MESSAGES/aegisub.mo`，`en_US` 使用源文本。 [简中截图](../.build-tools/stage28b/ascii-simplified-chinese.png) · [英文截图](../.build-tools/stage28b/ascii-english.png)
+- Automation 菜单列出 7 个内置宏。脚本详情确认 Lua 与 MoonScript 均从便携副本的 `automation/autoload/` 加载。 [Automation 菜单](../.build-tools/stage28b/ascii-automation-menu.png) · [中文路径 MoonScript 详情](../.build-tools/stage28b/unicode-automation-moon-info.png)
+- 在中文路径副本打开 `字幕输入.ass`，用 Windows 原生对话框另存为 `字幕输出.ass` 并重开，UTF-8 字幕正文保留。 [重开截图](../.build-tools/stage28b/unicode-reopened.png)
+- 便携成品共 **579 个文件、147,821,196 字节（140.97 MiB）**。相同构建和 SDK 连续两次打包的文件路径和 SHA-256 一致。扫描 **74 个 PE（1 EXE、73 DLL）**，未解析导入和 wx DLL 命中均为 0。 [依赖清单](../.build-tools/stage28b/dll-audit.txt) · [可复现性日志](../.build-tools/stage28b/reproducibility.log)
+- 全量双轨构建退出 0，Qt 回归 **23/23 PASS**。147/147 个 Qt 编译单元及其有效依赖记录中，wx 头、宏和 PCH 命中均为 0。五个 Qt EXE 的 wx 静态库命中 **0/8**，PE 无 wx DLL 导入。 [构建](../.build-tools/stage28b/full-build.log) · [Qt 回归](../.build-tools/stage28b/offline.log) · [零 wx 审计](../.build-tools/stage28b/wx-audit.log)
+
 ## Stage 28A：Qt 前端 QA 修复与帮助外链
 
 - `help/contents` 接入 F1，默认热键命令覆盖达到 **91/91（100.0%）**。Help 菜单提供手册目录、视觉排版、官网、问题追踪和 IRC，URL 沿用原版。回归使用 `QDesktopServices::setUrlHandler` 验证目标地址。
@@ -565,7 +603,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 | `AEGISUB_QT_CONFIG_DIR=<dir>` | 覆盖 `?user`，沙箱下同时覆盖 `?local`（ffms2 索引缓存也落在该目录），避免污染真实 `%APPDATA%\Aegisub`，也用于自动化测试 |
 | `AEGISUB_QT_TRACE=1` | 把启动阶段写入 exe 旁 `aegisub_qt_core.log` |
 | `AEGISUB_QT_FFMS_DEBUG=1` | 强制 ffms2/libavformat 的 debug 日志（打印到 stderr，用于排查多轨探测/索引/关键帧问题；默认 quiet） |
-| `AEGISUB_PO_DIR=<dir>` | 覆盖 `.mo` 搜索根（默认相对 exe 的 `../../po`） |
+| `AEGISUB_PO_DIR=<dir>` | 覆盖 `.mo` 搜索根（默认先查 exe 同级 `po/`，随后查构建树和安装位置） |
 
 ## 5. 关键实现细节 / 已踩的坑
 

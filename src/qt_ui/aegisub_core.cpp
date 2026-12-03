@@ -265,15 +265,23 @@ bool InitializeCore(QString *error) {
         if (!config::path) {
             config::path = new agi::Path;
 
+#ifdef _WIN32
+            config::path->SetToken("?data", ToNativePath(app_dir.absolutePath()));
+            config::path->SetToken("?dictionary", config::path->Decode("?data/dictionaries"));
+#endif
+            const bool portable = app_dir.exists(QStringLiteral("aegisub-qt.portable"));
+            const QString override_dir = qEnvironmentVariable("AEGISUB_QT_CONFIG_DIR");
+            const bool use_profile = override_dir.isEmpty() && !portable;
+
             // Resolve the user config directory:
             //   1. AEGISUB_QT_CONFIG_DIR wins (sandboxed/test runs),
-            //   2. otherwise the original ?user (%APPDATA%\Aegisub),
-            //   3. if that is not writable, fall back to .qt_user next to the exe
-            //      so the prototype can still exercise the real option store.
+            //   2. portable packages keep settings next to the executable,
+            //   3. development and installed builds use the original profile.
             QString user_dir;
-            const QString override_dir = qEnvironmentVariable("AEGISUB_QT_CONFIG_DIR");
             if (!override_dir.isEmpty()) {
                 user_dir = override_dir;
+            } else if (portable) {
+                user_dir = app_dir.filePath(QStringLiteral(".qt_user"));
             } else {
                 user_dir = toQString(config::path->Decode("?user"));
             }
@@ -281,7 +289,7 @@ bool InitializeCore(QString *error) {
             bool created = QDir().mkpath(user_dir);
             if (!created && QFileInfo(user_dir).isDir())
                 created = true;
-            if (!created && override_dir.isEmpty()) {
+            if (!created && use_profile) {
                 const QString fallback = app_dir.filePath(QStringLiteral(".qt_user"));
                 if (QDir().mkpath(fallback)) {
                     trace(QStringLiteral("  ?user not writable (") + user_dir
@@ -304,12 +312,14 @@ bool InitializeCore(QString *error) {
             // back to a writable directory next to the executable, mirroring the
             // .qt_user fallback above. Sandboxed runs must not write outside the
             // override directory.
-            QString local_dir = override_dir.isEmpty()
-                ? toQString(config::path->Decode("?local"))
-                : user_dir;
+            QString local_dir = user_dir;
+            if (use_profile)
+                local_dir = toQString(config::path->Decode("?local"));
+            else if (override_dir.isEmpty())
+                local_dir = app_dir.filePath(QStringLiteral(".qt_local"));
             if (!prepareDirectory(local_dir)) {
                 const QString unwritable_local = local_dir;
-                if (override_dir.isEmpty()) {
+                if (use_profile) {
                     // First fall back next to the executable (mirrors .qt_user);
                     // a read-only install directory is not usable either, so the
                     // last resort is the per-user temporary directory: cache
@@ -328,8 +338,7 @@ bool InitializeCore(QString *error) {
                     }
                 }
                 if (local_dir == unwritable_local) {
-                    // Sandboxed runs must not write outside the override
-                    // directory, and there is no fallback left.
+                    // Portable and sandboxed runs keep caches in their own directory.
                     trace(QStringLiteral("  ?local not writable: ") + local_dir);
                 }
             }

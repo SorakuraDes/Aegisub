@@ -31,8 +31,8 @@ QStringList translationRoots() {
 
     const QDir app(QCoreApplication::applicationDirPath());
     QStringList roots;
-    // Meson build tree, then portable and installed locations.
-    for (const auto *relative : {"../../po", "../po", "po", "locale", "../share/locale"})
+    // Prefer catalogs beside the executable, then the build and install trees.
+    for (const auto *relative : {"po", "locale", "../../po", "../po", "../share/locale"})
         roots << QDir::cleanPath(app.filePath(QString::fromLatin1(relative)));
     if (config::path)
         roots << QString::fromStdWString(config::path->Decode("?data/locale/").wstring());
