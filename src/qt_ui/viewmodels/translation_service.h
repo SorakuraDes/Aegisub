@@ -56,6 +56,7 @@ private:
     QStringList candidates(const QString &requested) const;
     QStringList systemCandidates() const;
     bool load(const QString &code, Catalog &catalog) const;
+    bool readCatalog(const QString &code, Catalog &catalog) const;
     void activate(const QStringList &codes);
     bool fail(const QString &error);
 

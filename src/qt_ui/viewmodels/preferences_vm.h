@@ -3,6 +3,7 @@
 #include <libaegisub/signal.h>
 #include <QObject>
 #include <QColor>
+#include <QStringList>
 #include <QVariantMap>
 #include <vector>
 
@@ -15,6 +16,7 @@ class PreferencesViewModel final : public QObject {
     Q_PROPERTY(int gridFontSize READ gridFontSize NOTIFY optionsChanged)
     Q_PROPERTY(QString editFontFace READ editFontFace NOTIFY optionsChanged)
     Q_PROPERTY(QString gridFontFace READ gridFontFace NOTIFY optionsChanged)
+    Q_PROPERTY(QStringList installedFontFamilies READ installedFontFamilies NOTIFY installedFontFamiliesChanged)
     Q_PROPERTY(int cpsWarningThreshold READ cpsWarningThreshold NOTIFY optionsChanged)
     Q_PROPERTY(int cpsErrorThreshold READ cpsErrorThreshold NOTIFY optionsChanged)
     Q_PROPERTY(bool ignoreWhitespace READ ignoreWhitespace NOTIFY optionsChanged)
@@ -42,6 +44,8 @@ public:
     int gridFontSize() const;
     QString editFontFace() const;
     QString gridFontFace() const;
+    QStringList installedFontFamilies() const { return installed_font_families_; }
+    Q_INVOKABLE void refreshInstalledFontFamilies();
     int cpsWarningThreshold() const;
     int cpsErrorThreshold() const;
     bool ignoreWhitespace() const;
@@ -65,6 +69,7 @@ public:
     Q_INVOKABLE bool retrySave();
 
 signals:
+    void installedFontFamiliesChanged();
     void optionsChanged();
     void colorsChanged();
     void persistenceErrorChanged();
@@ -77,6 +82,7 @@ private:
     void updatePersistenceError();
     void notifyColorsChanged();
     QVariantMap values_;
+    QStringList installed_font_families_;
     QVariantMap color_groups_;
     quint32 color_revision_ = 0;
     bool color_groups_dirty_ = false;

@@ -29,6 +29,7 @@
     <file>VideoDetailsDialog.qml</file>
     <file>SearchDialog.qml</file>
     <file>StylesWindow.qml</file>
+    <file>FontFamilyComboBox.qml</file>
     <file>StyleSelectionList.qml</file>
     <file>ShiftTimesDialog.qml</file>
     <file>SelectLinesDialog.qml</file>

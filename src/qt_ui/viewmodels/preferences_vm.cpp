@@ -4,6 +4,8 @@
 #include "../ffmpegsource_common_qt.h"
 #include <QFileInfo>
 #include <QDir>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -90,6 +92,8 @@ QVariant readOption(const QString &key, const agi::OptionValue *option) {
 } // namespace
 
 PreferencesViewModel::PreferencesViewModel(QObject *parent) : QObject(parent) {
+    connect(qGuiApp, &QGuiApplication::fontDatabaseChanged,
+            this, &PreferencesViewModel::refreshInstalledFontFamilies, Qt::QueuedConnection);
     if (!config::opt) return;
     const auto path = configFilePath();
     if (!path.isEmpty()) {
@@ -109,6 +113,15 @@ PreferencesViewModel::PreferencesViewModel(QObject *parent) : QObject(parent) {
             emit optionsChanged();
         }));
     }
+}
+
+void PreferencesViewModel::refreshInstalledFontFamilies() {
+    auto families = QFontDatabase::families();
+    families.removeDuplicates();
+    families.sort(Qt::CaseInsensitive);
+    if (families == installed_font_families_) return;
+    installed_font_families_ = std::move(families);
+    emit installedFontFamiliesChanged();
 }
 
 QVariantMap PreferencesViewModel::optionValues() const { return values_; }

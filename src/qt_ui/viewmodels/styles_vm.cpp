@@ -653,6 +653,7 @@ void StylesViewModel::setCurrentIndex(int index) {
     current_index_ = index;
     resetCoalescing();
     emit currentIndexChanged();
+    emit styleChanged();
     emit reloadForm();
 }
 

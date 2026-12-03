@@ -22,6 +22,7 @@
 namespace {
 constexpr auto languageOption = "App/Language";
 const auto english = QStringLiteral("en_US");
+const auto simplifiedChinese = QStringLiteral("zh_CN");
 const auto catalogSuffix = QStringLiteral("/LC_MESSAGES/aegisub.mo");
 
 QStringList translationRoots() {
@@ -91,6 +92,8 @@ TranslationService::TranslationService(QObject *parent) : QObject(parent) {
         }
     }
     catalog_order_ = catalog_paths_.keys();
+    if (!catalog_paths_.contains(simplifiedChinese))
+        catalog_order_.append(simplifiedChinese);
     catalog_order_.sort(Qt::CaseInsensitive);
     catalog_order_.prepend(english);
 
@@ -151,11 +154,7 @@ QStringList TranslationService::systemCandidates() const {
     return codes;
 }
 
-bool TranslationService::load(const QString &code, Catalog &catalog) const {
-    if (code == english) {
-        catalog = {};
-        return true;
-    }
+bool TranslationService::readCatalog(const QString &code, Catalog &catalog) const {
     const auto path = catalog_paths_.constFind(code);
     if (path == catalog_paths_.cend())
         return false;
@@ -205,13 +204,209 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
             }
         }
     }
-    // The wx catalog has no plain Timing/View msgids, and its mnemonic
-    // versions use different wording. It leaves Stripped Text untranslated.
+    catalog = std::move(next);
+    return true;
+}
+
+bool TranslationService::load(const QString &code, Catalog &catalog) const {
+    Catalog next;
+    if (code != english && !readCatalog(code, next) && code != simplifiedChinese)
+        return false;
+
+    // Supplement the upstream catalog with Qt-specific wording. These labels
+    // are also available in a zh_CN installation without a readable MO file.
     const auto addQtLabel = [&next](const QByteArray &id, const QString &value) {
         if (!next.exact.contains(id))
             next.exact.insert(id, value);
     };
-    if (code == QStringLiteral("zh_CN")) {
+    if (code == simplifiedChinese) {
+        // Labels used by the Qt windows and their option and tool lists.
+        addQtLabel("  decimal (e.g. 2.35)", QStringLiteral("  小数（例如 2.35）"));
+        addQtLabel("  fractional (e.g. 16:9)", QStringLiteral("  比例（例如 16:9）"));
+        addQtLabel("  specific resolution (e.g. 853x480)", QStringLiteral("  指定分辨率（例如 853×480）"));
+        addQtLabel("(Dummy video)", QStringLiteral("（虚拟视频）"));
+        addQtLabel("Accent color", QStringLiteral("强调色"));
+        addQtLabel("Add File...", QStringLiteral("添加文件…"));
+        addQtLabel("Add shortcut", QStringLiteral("添加快捷键"));
+        addQtLabel("Advanced (FFMS2)", QStringLiteral("高级（FFMS2）"));
+        addQtLabel("All contexts", QStringLiteral("全部作用域"));
+        addQtLabel("Alpha", QStringLiteral("不透明度"));
+        addQtLabel("Animate subtitle position", QStringLiteral("设置字幕移动"));
+        addQtLabel("Appearance", QStringLiteral("外观"));
+        addQtLabel("Apply 3D perspective", QStringLiteral("应用三维透视"));
+        addQtLabel("Aspect ratio", QStringLiteral("宽高比"));
+        addQtLabel("ASS transparency", QStringLiteral("ASS 透明度"));
+        addQtLabel("Audio waveform", QStringLiteral("音频波形"));
+        addQtLabel("Automatic subtitle resolution", QStringLiteral("自动设置字幕分辨率"));
+        addQtLabel("Autosave path", QStringLiteral("自动保存路径"));
+        addQtLabel("Backup path", QStringLiteral("备份路径"));
+        addQtLabel("bez", QStringLiteral("贝塞尔"));
+        addQtLabel("Bias", QStringLiteral("偏向"));
+        addQtLabel("Bottom center", QStringLiteral("底部居中"));
+        addQtLabel("Bottom left", QStringLiteral("底部靠左"));
+        addQtLabel("Bottom right", QStringLiteral("底部靠右"));
+        addQtLabel("Built-in", QStringLiteral("内置"));
+        addQtLabel("Case sensitive", QStringLiteral("区分大小写"));
+        addQtLabel("Change shortcut", QStringLiteral("更改快捷键"));
+        addQtLabel("Characters in longest line", QStringLiteral("最长行的字符数"));
+        addQtLabel("chars", QStringLiteral("字符"));
+        addQtLabel("Clear rectangular clip", QStringLiteral("清除矩形裁剪"));
+        addQtLabel("clear", QStringLiteral("清除"));
+        addQtLabel("Close Fold", QStringLiteral("收起折叠"));
+        addQtLabel("Color space", QStringLiteral("色彩空间"));
+        addQtLabel("Configure...", QStringLiteral("配置…"));
+        addQtLabel("Conflict", QStringLiteral("冲突"));
+        addQtLabel("Context", QStringLiteral("作用域"));
+        addQtLabel("conv", QStringLiteral("转换"));
+        addQtLabel("Copied to clipboard", QStringLiteral("已复制到剪贴板"));
+        addQtLabel("Copy image to Clipboard (only subtitles)", QStringLiteral("复制图像到剪贴板（仅字幕）"));
+        addQtLabel("Copy style", QStringLiteral("复制样式"));
+        addQtLabel("Could not change shortcut", QStringLiteral("无法更改快捷键"));
+        addQtLabel("Could not restore default shortcuts", QStringLiteral("无法恢复默认快捷键"));
+        addQtLabel("Could not save preferences", QStringLiteral("无法保存偏好设置"));
+        addQtLabel("Could not start shortcut recording", QStringLiteral("无法开始录制快捷键"));
+        addQtLabel("CPS error threshold", QStringLiteral("每秒字符数错误阈值"));
+        addQtLabel("CPS warning threshold", QStringLiteral("每秒字符数警告阈值"));
+        addQtLabel("Custom color", QStringLiteral("自定义颜色"));
+        addQtLabel("Custom override", QStringLiteral("使用自定义颜色"));
+        addQtLabel("Custom shortcuts for commands available in Qt will be replaced.", QStringLiteral("Qt 支持的命令所使用的自定义快捷键将被替换。"));
+        addQtLabel("Dark mode", QStringLiteral("深色模式"));
+        addQtLabel("Dark Mode", QStringLiteral("深色模式"));
+        addQtLabel("Debug", QStringLiteral("调试"));
+        addQtLabel("Default subtitle height", QStringLiteral("默认字幕高度"));
+        addQtLabel("Default subtitle width", QStringLiteral("默认字幕宽度"));
+        addQtLabel("del", QStringLiteral("删除"));
+        addQtLabel("Delete style", QStringLiteral("删除样式"));
+        addQtLabel("Destination Height", QStringLiteral("目标高度"));
+        addQtLabel("Destination Width", QStringLiteral("目标宽度"));
+        addQtLabel("Dismiss error", QStringLiteral("关闭错误提示"));
+        addQtLabel("Display size", QStringLiteral("显示尺寸"));
+        addQtLabel("drag", QStringLiteral("拖动"));
+        addQtLabel("Dump ASS", QStringLiteral("导出 ASS 调试信息"));
+        addQtLabel("Duration (frames)", QStringLiteral("时长（帧）"));
+        addQtLabel("Duration", QStringLiteral("时长"));
+        addQtLabel("Edit box font face", QStringLiteral("编辑框字体"));
+        addQtLabel("Edit box font size", QStringLiteral("编辑框字号"));
+        addQtLabel("Edit style", QStringLiteral("编辑样式"));
+        addQtLabel("Edit Style", QStringLiteral("编辑样式"));
+        addQtLabel("Editing", QStringLiteral("编辑"));
+        addQtLabel("Enable Medusa timing hotkeys", QStringLiteral("启用 Medusa 时间轴快捷键"));
+        addQtLabel("End-of-line word wrapping, only \\N breaks", QStringLiteral("在行尾自动换行，仅以 \\N 强制换行"));
+        addQtLabel("Enter aspect ratio in either:", QStringLiteral("可用以下格式输入宽高比："));
+        addQtLabel("Fatal", QStringLiteral("致命错误"));
+        addQtLabel("Field", QStringLiteral("字段"));
+        addQtLabel("Fields", QStringLiteral("字段"));
+        addQtLabel("File name", QStringLiteral("文件名"));
+        addQtLabel("Find & Replace", QStringLiteral("查找和替换"));
+        addQtLabel("Find Prev", QStringLiteral("查找上一个"));
+        addQtLabel("Fit", QStringLiteral("适应窗口"));
+        addQtLabel("Follow Monet theme", QStringLiteral("跟随 Monet 主题"));
+        addQtLabel("Follow Playhead", QStringLiteral("跟随播放位置"));
+        addQtLabel("Font Files", QStringLiteral("字体文件"));
+        addQtLabel("Frame or H:MM:SS.CC", QStringLiteral("帧号或 H:MM:SS.CC"));
+        addQtLabel("Frame rate (fps)", QStringLiteral("帧率（帧/秒）"));
+        addQtLabel("Frame rate", QStringLiteral("帧率"));
+        addQtLabel("Frames", QStringLiteral("帧"));
+        addQtLabel("From Video", QStringLiteral("从视频读取"));
+        addQtLabel("Graphic Files", QStringLiteral("图像文件"));
+        addQtLabel("Hex", QStringLiteral("十六进制"));
+        addQtLabel("Import", QStringLiteral("导入"));
+        addQtLabel("In selection", QStringLiteral("在选区内"));
+        addQtLabel("Info", QStringLiteral("信息"));
+        addQtLabel("ins", QStringLiteral("插入"));
+        addQtLabel("Invalid frame or timecode", QStringLiteral("帧号或时间码无效"));
+        addQtLabel("Invalid resolution.", QStringLiteral("分辨率无效。"));
+        addQtLabel("Jump", QStringLiteral("跳转"));
+        addQtLabel("Karaoke", QStringLiteral("卡拉 OK"));
+        addQtLabel("Keyframes file", QStringLiteral("关键帧文件"));
+        addQtLabel("Keyframes", QStringLiteral("关键帧"));
+        addQtLabel("Language is set by AEGISUB_QT_LANGUAGE.", QStringLiteral("语言由 AEGISUB_QT_LANGUAGE 设置。"));
+        addQtLabel("Layout", QStringLiteral("布局"));
+        addQtLabel("line", QStringLiteral("直线"));
+        addQtLabel("lines", QStringLiteral("行"));
+        addQtLabel("Load Linked Files?", QStringLiteral("加载关联文件？"));
+        addQtLabel("Log Window", QStringLiteral("日志窗口"));
+        addQtLabel("Middle center", QStringLiteral("中央"));
+        addQtLabel("Middle left", QStringLiteral("中部靠左"));
+        addQtLabel("Middle right", QStringLiteral("中部靠右"));
+        addQtLabel("Move subtitles", QStringLiteral("移动字幕"));
+        addQtLabel("New style", QStringLiteral("新建样式"));
+        addQtLabel("Next frame", QStringLiteral("下一帧"));
+        addQtLabel("No line selected", QStringLiteral("未选中字幕行"));
+        addQtLabel("No matching shortcuts", QStringLiteral("没有匹配的快捷键"));
+        addQtLabel("No word wrapping, both \\n and \\N break", QStringLiteral("禁用自动换行，\\n 和 \\N 均可强制换行"));
+        addQtLabel("Not available in Qt", QStringLiteral("Qt 界面暂不支持"));
+        addQtLabel("Old", QStringLiteral("原色"));
+        addQtLabel("Open Fold", QStringLiteral("展开折叠"));
+        addQtLabel("Original script", QStringLiteral("原作脚本"));
+        addQtLabel("Panic", QStringLiteral("紧急错误"));
+        addQtLabel("Path separator", QStringLiteral("路径分隔符"));
+        addQtLabel("Pause", QStringLiteral("暂停"));
+        addQtLabel("Play Line", QStringLiteral("播放当前字幕行"));
+        addQtLabel("Press a key combination", QStringLiteral("请按下组合键"));
+        addQtLabel("Previous frame", QStringLiteral("上一帧"));
+        addQtLabel("Provider", QStringLiteral("提供程序"));
+        addQtLabel("Quiet", QStringLiteral("静默"));
+        addQtLabel("R", QStringLiteral("右"));
+        addQtLabel("Real color space", QStringLiteral("实际色彩空间"));
+        addQtLabel("Recent colors", QStringLiteral("最近使用的颜色"));
+        addQtLabel("Recently used files", QStringLiteral("最近使用的文件"));
+        addQtLabel("Rectangular clip", QStringLiteral("矩形裁剪"));
+        addQtLabel("Redo", QStringLiteral("重做"));
+        addQtLabel("Regex", QStringLiteral("正则表达式"));
+        addQtLabel("Remove shortcut", QStringLiteral("移除快捷键"));
+        addQtLabel("Replace All", QStringLiteral("全部替换"));
+        addQtLabel("Replace override tags with", QStringLiteral("将覆写标签替换为"));
+        addQtLabel("Reset Video Pan", QStringLiteral("重置视频平移"));
+        addQtLabel("Restore default shortcuts?", QStringLiteral("恢复默认快捷键？"));
+        addQtLabel("Resulting duration", QStringLiteral("生成视频时长"));
+        addQtLabel("Retry Save", QStringLiteral("重试保存"));
+        addQtLabel("Rotate subtitles around Z axis", QStringLiteral("绕 Z 轴旋转字幕"));
+        addQtLabel("Rotate subtitles on the X and Y axes", QStringLiteral("绕 X 轴和 Y 轴旋转字幕"));
+        addQtLabel("Save PNG snapshot (only subtitles)", QStringLiteral("保存 PNG 截图（仅字幕）"));
+        addQtLabel("Scale border and shadow together with script/render resolution.", QStringLiteral("随脚本与渲染分辨率的比例缩放边框和阴影。"));
+        addQtLabel("Scale subtitles", QStringLiteral("缩放字幕"));
+        addQtLabel("Search shortcuts", QStringLiteral("搜索快捷键"));
+        addQtLabel("Select Audio Track...", QStringLiteral("选择音轨…"));
+        addQtLabel("Select Audio Track", QStringLiteral("选择音轨"));
+        addQtLabel("Select Video Track", QStringLiteral("选择视频轨道"));
+        addQtLabel("selected", QStringLiteral("已选"));
+        addQtLabel("Shift+Enter adds \\n", QStringLiteral("Shift+Enter 插入 \\n"));
+        addQtLabel("Skip over whitespace", QStringLiteral("跳过空白"));
+        addQtLabel("Smart wrapping, bottom line is wider", QStringLiteral("智能换行，下行较宽"));
+        addQtLabel("Smart wrapping, top line is wider", QStringLiteral("智能换行，上行较宽"));
+        addQtLabel("Snap KF", QStringLiteral("吸附到关键帧"));
+        addQtLabel("Spec", QStringLiteral("频谱"));
+        addQtLabel("Standard tool", QStringLiteral("标准工具"));
+        addQtLabel("Start and End", QStringLiteral("开始和结束"));
+        addQtLabel("Subtitle grid font face", QStringLiteral("字幕网格字体"));
+        addQtLabel("Subtitle grid font size", QStringLiteral("字幕网格字号"));
+        addQtLabel("Suggestions", QStringLiteral("建议"));
+        addQtLabel("Sync", QStringLiteral("同步"));
+        addQtLabel("Synch point", QStringLiteral("同步点"));
+        addQtLabel("System default", QStringLiteral("系统默认"));
+        addQtLabel("The document or selection has changed.", QStringLiteral("文档或选区已变更。"));
+        addQtLabel("Time fields", QStringLiteral("时间字段"));
+        addQtLabel("Timecodes", QStringLiteral("时间码"));
+        addQtLabel("Title", QStringLiteral("标题"));
+        addQtLabel("Top center", QStringLiteral("顶部居中"));
+        addQtLabel("Top left", QStringLiteral("顶部靠左"));
+        addQtLabel("Top right", QStringLiteral("顶部靠右"));
+        addQtLabel("Trace", QStringLiteral("跟踪"));
+        addQtLabel("Unassigned", QStringLiteral("未分配"));
+        addQtLabel("Undo", QStringLiteral("撤销"));
+        addQtLabel("Update details", QStringLiteral("更新详情"));
+        addQtLabel("Updated by", QStringLiteral("更新者"));
+        addQtLabel("Use Dummy Audio", QStringLiteral("使用虚拟音频"));
+        addQtLabel("V", QStringLiteral("垂直"));
+        addQtLabel("Verbose", QStringLiteral("详细"));
+        addQtLabel("Video display size", QStringLiteral("视频显示尺寸"));
+        addQtLabel("Video preview", QStringLiteral("视频预览"));
+        addQtLabel("Video resolution", QStringLiteral("视频分辨率"));
+        addQtLabel("Volume", QStringLiteral("音量"));
+        addQtLabel("Warning", QStringLiteral("警告"));
+        addQtLabel("Wave", QStringLiteral("波形"));
+        addQtLabel("Wrap Style", QStringLiteral("换行方式"));
         addQtLabel("Timing", QStringLiteral("时间"));
         addQtLabel("View", QStringLiteral("视图"));
         addQtLabel("Stripped Text", QStringLiteral("去除标签的文本"));
@@ -223,11 +418,6 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Clear all Folds", QStringLiteral("清除所有折叠"));
         addQtLabel("OK", QStringLiteral("确定"));
         addQtLabel("Apply", QStringLiteral("应用"));
-        addQtLabel("Unsaved Changes", QStringLiteral("未保存的更改"));
-        addQtLabel("The current subtitle file has unsaved changes.", QStringLiteral("当前字幕文件有未保存的更改。"));
-        addQtLabel("Do you want to save them before continuing?", QStringLiteral("是否先保存更改再继续？"));
-        addQtLabel("Save", QStringLiteral("保存"));
-        addQtLabel("Discard", QStringLiteral("放弃"));
         addQtLabel("Open subtitle file", QStringLiteral("打开字幕文件"));
         addQtLabel("Save subtitle file as", QStringLiteral("字幕文件另存为"));
         addQtLabel("Open video file", QStringLiteral("打开视频文件"));
@@ -283,8 +473,15 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Color", QStringLiteral("色彩"));
         addQtLabel("Tolerance", QStringLiteral("容差"));
     }
-    if (code == QStringLiteral("zh_CN") || code == QStringLiteral("zh_TW")) {
+    if (code == simplifiedChinese || code == QStringLiteral("zh_TW")) {
         const bool traditional = code == QStringLiteral("zh_TW");
+        addQtLabel("Unsaved Changes", traditional ? QStringLiteral("未儲存的變更") : QStringLiteral("未保存的更改"));
+        addQtLabel("The current subtitle file has unsaved changes.\nDo you want to save them before continuing?",
+                   traditional ? QStringLiteral("目前字幕檔有未儲存的變更。\n是否先儲存變更再繼續？")
+                               : QStringLiteral("当前字幕文件有未保存的更改。\n是否先保存更改再继续？"));
+        addQtLabel("Save", traditional ? QStringLiteral("儲存") : QStringLiteral("保存"));
+        addQtLabel("Discard", traditional ? QStringLiteral("放棄") : QStringLiteral("放弃"));
+        addQtLabel("Cancel", QStringLiteral("取消"));
         addQtLabel("New storage", traditional ? QStringLiteral("新增樣式庫") : QStringLiteral("新建样式库"));
         addQtLabel("Delete storage", traditional ? QStringLiteral("刪除樣式庫") : QStringLiteral("删除样式库"));
         addQtLabel("Storage name cannot be empty", traditional ? QStringLiteral("樣式庫名稱不能留空") : QStringLiteral("样式库名称不能为空"));

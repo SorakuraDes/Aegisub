@@ -43,8 +43,8 @@ Window {
          ["Automatic subtitle resolution", "Subtitle/Default Resolution/Auto"],
          ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768]],
         [["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],
-         ["Edit box font face", "Subtitle/Edit Box/Font Face", "text"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
-         ["Subtitle grid font face", "Subtitle/Grid/Font Face", "text"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
+         ["Edit box font face", "Subtitle/Edit Box/Font Face", "font"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
+         ["Subtitle grid font face", "Subtitle/Grid/Font Face", "font"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
          ["Maximum characters per line", "Subtitle/Character Limit", 0, 1000], ["CPS warning threshold", "Subtitle/Character Counter/CPS Warning Threshold", 0, 1000],
          ["CPS error threshold", "Subtitle/Character Counter/CPS Error Threshold", 0, 1000], ["Ignore whitespace", "Subtitle/Character Counter/Ignore Whitespace"], ["Ignore punctuation", "Subtitle/Character Counter/Ignore Punctuation"],
          ["Skip over whitespace", "Tool/Translation Assistant/Skip Whitespace", "check"]],
@@ -169,7 +169,8 @@ Window {
                                 textRole: "name"
                                 valueRole: "code"
                                 function configuredIndex() {
-                                    return Math.max(0, indexOfValue(i18n.forced ? i18n.language : i18n.preference))
+                                    const code = i18n.forced ? i18n.language : i18n.preference
+                                    return Math.max(0, model.findIndex(entry => entry.code === code))
                                 }
                                 currentIndex: configuredIndex()
                                 onActivated: {
@@ -205,6 +206,7 @@ Window {
                                 Label { Layout.fillWidth: true; text: row.label; wrapMode: Text.Wrap; color: themeVM.onSurface }
                                 Loader {
                                     sourceComponent: row.modelData.length === 2 ? toggle : row.modelData[2] === "text" ? edit :
+                                                     row.modelData[2] === "font" ? fontPicker :
                                                      row.modelData[2] === "check" ? checkbox :
                                                      Array.isArray(row.modelData[2]) ? choice : number
                                 }
@@ -247,6 +249,16 @@ Window {
                                         model: row.modelData[2].map(label => i18n.t(label))
                                         currentIndex: row.modelData[3].indexOf(typeof row.modelData[3][0] === "number" ? Number(row.value) : row.value)
                                         onActivated: index => preferencesVM.setOption(row.key, row.modelData[3][index])
+                                    }
+                                }
+                                Component {
+                                    id: fontPicker
+                                    FontFamilyComboBox {
+                                        objectName: row.key
+                                        Accessible.name: row.label
+                                        width: 165
+                                        family: row.value || ""
+                                        onFamilyCommitted: name => preferencesVM.setOption(row.key, name)
                                     }
                                 }
                                 Component {

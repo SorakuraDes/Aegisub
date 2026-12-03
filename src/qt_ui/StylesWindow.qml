@@ -70,7 +70,7 @@ Window {
 
         loadingForm = true
         nameField.text = stylesVM.name
-        fontField.text = stylesVM.fontName
+        fontField.showFamily()
         fontSizeSpin.value = Math.round(stylesVM.fontSize)
         boldCheck.checked = stylesVM.bold
         italicCheck.checked = stylesVM.italic
@@ -249,13 +249,16 @@ Window {
                         spacing: 6
 
                         Label { text: i18n.t("Font"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
-                        TextField {
+                        FontFamilyComboBox {
                             id: fontField
-                            objectName: "stylesFontField"
+                            objectName: "stylesFontCombo"
+                            editorObjectName: "stylesFontField"
+                            Accessible.name: i18n.t("Font")
                             Layout.fillWidth: true
                             implicitHeight: stylesWindow.fieldHeight
                             font.pixelSize: 12
-                            onEditingFinished: stylesVM.fontName = text
+                            family: stylesVM.fontName
+                            onFamilyCommitted: name => stylesVM.fontName = name
                         }
                         Label { text: i18n.t("Size"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
                         SpinBox {

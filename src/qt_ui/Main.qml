@@ -157,6 +157,7 @@ ApplicationWindow {
     }
 
     function openWindow(kind) {
+        if (kind === "preferences") preferencesVM.refreshInstalledFontFamilies()
         var existing = windowFor(kind)
         if (existing !== null) {
             existing.show()
@@ -196,6 +197,7 @@ ApplicationWindow {
     }
 
     function openStyles() {
+        preferencesVM.refreshInstalledFontFamilies()
         if (stylesWindow === null) {
             var component = Qt.createComponent("qrc:/StylesWindow.qml")
             if (component.status !== Component.Ready) {
@@ -1336,6 +1338,7 @@ ApplicationWindow {
         title: i18n.t("Unsaved Changes")
         standardButtons: Dialog.NoButton
         closePolicy: Popup.NoAutoClose
+        Material.elevation: 0
 
         contentItem: ColumnLayout {
             spacing: 16
@@ -1345,8 +1348,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
-                text: i18n.t("The current subtitle file has unsaved changes.")
-                      + "\n" + i18n.t("Do you want to save them before continuing?")
+                text: i18n.t("The current subtitle file has unsaved changes.\nDo you want to save them before continuing?")
             }
 
             RowLayout {
@@ -1355,16 +1357,16 @@ ApplicationWindow {
 
                 Item { Layout.fillWidth: true }
 
-                Button {
+                ToolDialogButton {
                     objectName: "unsavedSaveButton"
                     text: i18n.t("Save")
-                    highlighted: true
+                    primary: true
                     onClicked: {
                         unsavedDialog.close()
                         mainWindow.saveThenContinue()
                     }
                 }
-                Button {
+                ToolDialogButton {
                     objectName: "unsavedDiscardButton"
                     text: i18n.t("Discard")
                     onClicked: {
@@ -1372,7 +1374,7 @@ ApplicationWindow {
                         mainWindow.performAction(mainWindow.pendingAction)
                     }
                 }
-                Button {
+                ToolDialogButton {
                     objectName: "unsavedCancelButton"
                     text: i18n.t("Cancel")
                     onClicked: {
