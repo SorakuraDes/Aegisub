@@ -6,15 +6,28 @@
 #include "undo_manager.h"
 
 #include "../commit_bridge.h"
+#include "../qt_path.h"
 
 #include "../../ass_dialogue.h"
 // ass_override.h is already pulled in by ass_dialogue.h and has no include
 // guard, so it must not be included again here.
 #include "../../ass_style.h"
+#include "../../ass_style_storage.h"
+#include "../../options.h"
+#include "../../subtitle_format_ass.h"
+#include "../../subtitle_format_srt.h"
 
+#include <libaegisub/charset.h>
 #include <libaegisub/color.h>
+#include <libaegisub/exception.h>
+#include <libaegisub/path.h>
+#include <libaegisub/vfr.h>
 
 #include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 
 #include <algorithm>
@@ -73,6 +86,63 @@ void renameTag(std::string const &tag, AssOverrideParameter *param, void *user_d
     data->changed = true;
 }
 
+QDir catalogDirectory() {
+    return QDir(QString::fromStdWString(config::path->Decode("?user/catalog").wstring()));
+}
+
+QString cleanCatalogName(QString name) {
+    static const QRegularExpression invalid(QStringLiteral(R"([<>:"/\\|?*\x00-\x1f])"));
+    static const QRegularExpression trailing(QStringLiteral(R"([. ]+$)"));
+    static const QRegularExpression device(QStringLiteral(
+        R"(^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\x{B9}\x{B2}\x{B3}]|LPT[1-9\x{B9}\x{B2}\x{B3}])(?:\.|$))"),
+        QRegularExpression::CaseInsensitiveOption);
+    name = name.trimmed();
+    name.replace(invalid, QStringLiteral("_"));
+    const auto ending = trailing.match(name);
+    if (ending.hasMatch())
+        name.replace(ending.capturedStart(), ending.capturedLength(), QString(ending.capturedLength(), '_'));
+    if (device.match(name).hasMatch()) name.prepend('_');
+    return name;
+}
+
+std::unique_ptr<AssStyleStorage> readCatalog(const QString &name) {
+    auto storage = std::make_unique<AssStyleStorage>();
+    storage->Load(aegisub_qt::ToNativePath(catalogDirectory().filePath(name + QStringLiteral(".sty"))));
+    return storage;
+}
+
+QStringList catalogNames() {
+    QStringList result;
+    for (const auto &file : catalogDirectory().entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name)) {
+        const auto name = file.completeBaseName();
+        if (file.suffix() == QStringLiteral("sty") && cleanCatalogName(name) == name)
+            result.append(name);
+    }
+    result.sort(Qt::CaseInsensitive);
+    return result;
+}
+
+bool sameName(const AssStyle &style, const QString &name) {
+    return toQString(style.name).compare(name, Qt::CaseInsensitive) == 0;
+}
+
+bool styleBefore(const AssStyle &left, const AssStyle &right) {
+    return toQString(left.name).compare(toQString(right.name), Qt::CaseInsensitive) < 0;
+}
+
+std::vector<int> selectionRows(const QVariantList &selection, size_t size) {
+    std::vector<int> result;
+    for (const auto &value : selection) {
+        bool ok;
+        const auto index = value.toInt(&ok);
+        if (ok && index >= 0 && size_t(index) < size)
+            result.push_back(index);
+    }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
 constexpr int kCoalesceWindowMs = 1000;
 
 } // namespace
@@ -95,8 +165,404 @@ StylesViewModel::StylesViewModel(AssFile *file, UndoManager *undoManager, QObjec
     refreshStyles(true);
 }
 
+StylesViewModel::~StylesViewModel() = default;
+
+void StylesViewModel::loadDefaultCatalog(AssFile &file, const QString &name) {
+    if (!config::path || name.isEmpty()) return;
+    const auto names = catalogNames();
+    for (const auto &existing : names) {
+        if (existing.compare(name, Qt::CaseInsensitive) != 0) continue;
+        readCatalog(existing)->ReplaceIntoFile(file);
+        file.Properties.style_storage = toStdString(existing);
+        return;
+    }
+}
+
+QStringList StylesViewModel::storageNames() const {
+    QStringList result;
+    if (storage_)
+        for (const auto &style : *storage_) result.append(toQString(style->name));
+    return result;
+}
+
+bool StylesViewModel::openCatalogs() {
+    if (!file_ || !config::path) return false;
+    catalogs_ = catalogNames();
+    if (catalogs_.isEmpty()) return createCatalog(QStringLiteral("Default"));
+    const auto saved = toQString(file_->Properties.style_storage);
+    for (const auto &name : catalogs_)
+        if (name.compare(saved.isEmpty() ? QStringLiteral("Default") : saved, Qt::CaseInsensitive) == 0)
+            return selectCatalog(name);
+    return selectCatalog(catalogs_.front());
+}
+
+bool StylesViewModel::selectCatalog(const QString &name) {
+    if (!file_ || !catalogs_.contains(name)) return false;
+    try {
+        auto loaded = readCatalog(name);
+        resetEditing();
+        storage_ = std::move(loaded);
+        catalog_ = name;
+        file_->Properties.style_storage = toStdString(name);
+        clearError();
+        emit catalogChanged();
+        emit storageChanged();
+        return true;
+    } catch (const agi::Exception &e) {
+        setError(toQString(e.GetMessage()));
+    } catch (const std::exception &e) {
+        setError(QString::fromUtf8(e.what()));
+    }
+    return false;
+}
+
+bool StylesViewModel::createCatalog(const QString &requested) {
+    if (!file_ || !config::path) return false;
+    const auto name = cleanCatalogName(requested);
+    if (name.isEmpty()) {
+        setError(QStringLiteral("Storage name cannot be empty"));
+        return false;
+    }
+    const auto names = catalogNames();
+    for (const auto &existing : names) {
+        if (existing.compare(name, Qt::CaseInsensitive) != 0) continue;
+        setError(QStringLiteral("A catalog with that name already exists."));
+        return false;
+    }
+    const auto path = catalogDirectory().filePath(name + QStringLiteral(".sty"));
+    const QFileInfo target(path);
+    if (target.exists() || target.isSymLink()) {
+        setError(QStringLiteral("A catalog with that name already exists."));
+        return false;
+    }
+
+    try {
+        auto created = readCatalog(name);
+        if (names.isEmpty() && name == QStringLiteral("Default"))
+            created->push_back(std::make_unique<AssStyle>());
+        created->Save();
+        catalogs_ = catalogNames();
+        return selectCatalog(name);
+    } catch (const agi::Exception &e) {
+        setError(toQString(e.GetMessage()));
+    } catch (const std::exception &e) {
+        setError(QString::fromUtf8(e.what()));
+    }
+    return false;
+}
+
+bool StylesViewModel::deleteCatalog() {
+    if (catalogs_.size() <= 1 || !catalogs_.contains(catalog_)) return false;
+    const auto name = catalog_;
+    if (!QFile::remove(catalogDirectory().filePath(name + QStringLiteral(".sty")))) {
+        setError(QStringLiteral("Could not delete the style storage"));
+        return false;
+    }
+    return openCatalogs();
+}
+
+bool StylesViewModel::saveStorage(const std::function<void(AssStyleStorage &)> &edit) {
+    if (!storage_) return false;
+    try {
+        const auto path = catalogDirectory().filePath(catalog_ + QStringLiteral(".sty"));
+        if (QFileInfo(path).isSymLink()) {
+            setError(QStringLiteral("Could not save the style storage"));
+            return false;
+        }
+        auto next = std::make_unique<AssStyleStorage>();
+        next->Load(aegisub_qt::ToNativePath(path));
+        next->clear();
+        for (const auto &style : *storage_) next->push_back(std::make_unique<AssStyle>(*style));
+        edit(*next);
+        next->Save();
+        storage_ = std::move(next);
+        clearError();
+        emit storageChanged();
+        return true;
+    } catch (const agi::Exception &e) {
+        setError(toQString(e.GetMessage()));
+    } catch (const std::exception &e) {
+        setError(QString::fromUtf8(e.what()));
+    }
+    return false;
+}
+
+AssStyle *StylesViewModel::styleAt(bool storage, int index) const {
+    if (!storage) return styleAt(index);
+    return storage_ && index >= 0 && size_t(index) < storage_->size() ? (*storage_)[size_t(index)] : nullptr;
+}
+
+AssStyle *StylesViewModel::findStyle(bool storage, const QString &name) const {
+    const size_t size = storage ? (storage_ ? storage_->size() : 0) : styles_.size();
+    for (size_t i = 0; i < size; ++i) {
+        auto *style = styleAt(storage, int(i));
+        if (sameName(*style, name)) return style;
+    }
+    return nullptr;
+}
+
+QString StylesViewModel::uniqueName(bool storage, const QString &base) const {
+    if (!findStyle(storage, base)) return base;
+    for (int i = 2;; ++i) {
+        const auto name = QStringLiteral("%1 %2").arg(base).arg(i);
+        if (!findStyle(storage, name)) return name;
+    }
+}
+
+bool StylesViewModel::beginEdit(bool storage, int index, bool copy) {
+    if (!file_ || (storage && !storage_) || editing() || !conflict_name_.isEmpty() || (copy && index < 0)) return false;
+    auto *source = styleAt(storage, index);
+    if (index >= 0 && !source) return false;
+
+    clearError();
+    resetCoalescing();
+    draft_storage_ = storage;
+    draft_source_ = copy ? nullptr : source;
+    draft_ = source ? std::make_unique<AssStyle>(*source) : std::make_unique<AssStyle>();
+    if (!draft_source_) {
+        const auto base = copy ? QStringLiteral("%1 copy").arg(toQString(source->name)) : QStringLiteral("New Style");
+        draft_->name = toStdString(uniqueName(storage, base));
+        draft_->UpdateData();
+    }
+    emit editStateChanged();
+    emit styleChanged();
+    emit reloadForm();
+    return true;
+}
+
+void StylesViewModel::cancelEdit() {
+    if (!draft_) return;
+    draft_.reset();
+    draft_source_ = nullptr;
+    clearError();
+    emit editStateChanged();
+    emit styleChanged();
+    emit reloadForm();
+}
+
+bool StylesViewModel::applyEdit() {
+    if (!draft_) return false;
+    const auto existing = findStyle(draft_storage_, toQString(draft_->name));
+    if (existing && existing != draft_source_) {
+        setError(QStringLiteral("A style with this name already exists"));
+        return false;
+    }
+    draft_->UpdateData();
+    if (draft_source_ && draft_source_->GetEntryData() == draft_->GetEntryData()) {
+        cancelEdit();
+        return true;
+    }
+    if (draft_storage_) {
+        const auto source = draft_source_;
+        if (!saveStorage([&](AssStyleStorage &next) {
+            if (!source) {
+                next.push_back(std::make_unique<AssStyle>(*draft_));
+                return;
+            }
+            const auto index = std::find_if(storage_->begin(), storage_->end(),
+                [&](const auto &style) { return style.get() == source; }) - storage_->begin();
+            *next[size_t(index)] = *draft_;
+        })) return false;
+        cancelEdit();
+        return true;
+    }
+
+    const auto name = toQString(draft_->name);
+    const auto old = draft_source_ ? draft_source_->name : std::string{};
+    const bool renamed = draft_source_ && old != draft_->name;
+    if (draft_source_)
+        *draft_source_ = *draft_;
+    else
+        file_->Styles.push_back(*new AssStyle(*draft_));
+    if (renamed) renameLineReferences(old, draft_->name);
+    cancelEdit();
+    commitStyles(QStringLiteral("Edit style"), renamed ? AssFile::COMMIT_DIAG_META : 0);
+    setCurrentIndex(style_names_.indexOf(name));
+    return true;
+}
+
+bool StylesViewModel::deleteStyles(bool storage, const QVariantList &rows) {
+    if (!file_ || editing() || !conflict_name_.isEmpty() || (storage && !storage_)) return false;
+    const auto selected = selectionRows(rows, storage ? storage_->size() : styles_.size());
+    if (selected.empty()) return false;
+    if (storage)
+        return saveStorage([&](AssStyleStorage &next) {
+            for (auto it = selected.rbegin(); it != selected.rend(); ++it) next.Delete(*it);
+        });
+    if (selected.size() == styles_.size()) {
+        setError(QStringLiteral("Cannot delete the last style"));
+        return false;
+    }
+    for (int index : selected) delete styleAt(index);
+    commitStyles(QStringLiteral("Delete styles"));
+    clearError();
+    return true;
+}
+
+bool StylesViewModel::sortStyles(bool storage) {
+    if (!file_ || editing() || !conflict_name_.isEmpty() || (storage && !storage_)) return false;
+    if (storage) {
+        const auto compare = [](const auto &a, const auto &b) { return styleBefore(*a, *b); };
+        if (std::is_sorted(storage_->begin(), storage_->end(), compare)) return true;
+        return saveStorage([&](AssStyleStorage &next) { std::stable_sort(next.begin(), next.end(), compare); });
+    }
+    if (!std::is_sorted(file_->Styles.begin(), file_->Styles.end(), styleBefore)) {
+        file_->Styles.sort(styleBefore);
+        commitStyles(QStringLiteral("Sort styles"));
+    }
+    return true;
+}
+
+bool StylesViewModel::copyStyles(bool fromStorage, const QVariantList &rows) {
+    if (!storage_) return false;
+    StyleCopies copies;
+    for (int index : selectionRows(rows, fromStorage ? storage_->size() : styles_.size()))
+        copies.push_back(std::make_unique<AssStyle>(*styleAt(fromStorage, index)));
+    return startTransfer(!fromStorage, std::move(copies), QStringLiteral("Copy styles"));
+}
+
+QStringList StylesViewModel::importNames() const {
+    QStringList names;
+    for (const auto &style : imported_) names.append(toQString(style->name));
+    return names;
+}
+
+bool StylesViewModel::prepareImport(const QUrl &url) {
+    if (!url.isLocalFile() || editing() || !conflict_name_.isEmpty()) return false;
+    imported_.clear();
+    emit importChanged();
+    try {
+        const auto path = aegisub_qt::ToNativePath(url.toLocalFile());
+        const AssSubtitleFormat ass;
+        const SRTSubtitleFormat srt;
+        const SubtitleFormat *format = &ass;
+        if (!ass.CanReadFile(path, {})) {
+            if (!srt.CanReadFile(path, {})) {
+                setError(QStringLiteral("Unsupported subtitle format"));
+                return false;
+            }
+            format = &srt;
+        }
+        auto encoding = agi::charset::Detect(path);
+        AssFile input;
+        format->ReadFile(&input, path, agi::vfr::Framerate(), encoding.empty() ? "UTF-8" : encoding);
+        for (const auto &style : input.Styles)
+            imported_.push_back(std::make_unique<AssStyle>(style));
+        if (imported_.empty()) {
+            setError(QStringLiteral("The selected file has no available styles."));
+            return false;
+        }
+        clearError();
+        emit importChanged();
+        return true;
+    } catch (const agi::Exception &e) {
+        setError(toQString(e.GetMessage()));
+    } catch (const std::exception &e) {
+        setError(QString::fromUtf8(e.what()));
+    }
+    return false;
+}
+
+bool StylesViewModel::importStyles(const QVariantList &rows) {
+    StyleCopies copies;
+    for (int index : selectionRows(rows, imported_.size()))
+        copies.push_back(std::move(imported_[size_t(index)]));
+    imported_.clear();
+    emit importChanged();
+    return startTransfer(false, std::move(copies), QStringLiteral("Import styles"));
+}
+
+bool StylesViewModel::startTransfer(bool toStorage, StyleCopies styles, const QString &description) {
+    if (!file_ || editing() || !conflict_name_.isEmpty() || styles.empty()) return false;
+    clearError();
+    transfer_to_storage_ = toStorage;
+    transfer_description_ = description;
+    transfer_index_ = 0;
+    transfer_ = std::move(styles);
+    accepted_.clear();
+    return advanceTransfer();
+}
+
+bool StylesViewModel::resolveConflict(bool overwrite) {
+    if (conflict_name_.isEmpty()) return false;
+    auto &style = transfer_[transfer_index_++];
+    if (overwrite) accepted_.push_back(std::move(style));
+    conflict_name_.clear();
+    return advanceTransfer();
+}
+
+bool StylesViewModel::advanceTransfer() {
+    while (transfer_index_ < transfer_.size()) {
+        auto &style = transfer_[transfer_index_];
+        const auto name = toQString(style->name);
+        const bool alreadyAccepted = std::any_of(accepted_.begin(), accepted_.end(),
+            [&](const auto &entry) { return sameName(*entry, name); });
+        if (alreadyAccepted || findStyle(transfer_to_storage_, name)) {
+            conflict_name_ = name;
+            emit conflictChanged();
+            return true;
+        }
+        accepted_.push_back(std::move(style));
+        ++transfer_index_;
+    }
+
+    auto accepted = std::move(accepted_);
+    auto description = transfer_description_;
+    const bool storage = transfer_to_storage_;
+    cancelTransfer();
+    if (accepted.empty()) return true;
+
+    if (storage) return saveStorage([&](AssStyleStorage &next) {
+        for (auto &style : accepted) {
+            const auto name = toQString(style->name);
+            const auto existing = std::find_if(next.begin(), next.end(),
+                [&](const auto &entry) { return sameName(*entry, name); });
+            if (existing != next.end()) {
+                // Retain the destination spelling when names differ only in case.
+                style->name = (*existing)->name;
+                style->UpdateData();
+                **existing = *style;
+            } else {
+                next.push_back(std::move(style));
+            }
+        }
+    });
+
+    for (auto &style : accepted) {
+        const auto name = toQString(style->name);
+        const auto match = std::find_if(file_->Styles.begin(), file_->Styles.end(),
+            [&](const auto &entry) { return sameName(entry, name); });
+        if (match != file_->Styles.end()) {
+            auto *existing = &*match;
+            style->name = existing->name;
+            style->UpdateData();
+            *existing = *style;
+        } else {
+            file_->Styles.push_back(*style.release());
+        }
+    }
+    commitStyles(description);
+    return true;
+}
+
+void StylesViewModel::cancelTransfer() {
+    transfer_.clear();
+    accepted_.clear();
+    conflict_name_.clear();
+    emit conflictChanged();
+}
+
+void StylesViewModel::resetEditing() {
+    cancelEdit();
+    cancelTransfer();
+    if (!imported_.empty()) {
+        imported_.clear();
+        emit importChanged();
+    }
+}
+
 AssStyle *StylesViewModel::current() const {
-    return styleAt(current_index_);
+    return draft_ ? draft_.get() : styleAt(current_index_);
 }
 
 AssStyle *StylesViewModel::styleAt(int index) const {
@@ -150,21 +616,23 @@ void StylesViewModel::onFileCommitted(int type, const AssDialogue *) {
     // Continuous edits already came from the form. Reloading it on every
     // keystroke or spin step would overwrite the controls being edited.
     const bool reload = type == AssFile::COMMIT_NEW || !committing_form_edit_;
+    if (reload && draft_ && !draft_storage_) resetEditing();
     if (reload)
         resetCoalescing();
     refreshStyles(reload);
 }
 
 void StylesViewModel::onRestored() {
+    resetEditing();
     // The snapshot was swapped in: every AssStyle pointer is new and every value
     // may have changed, so the form has to be refilled even if nothing moved.
     refreshStyles(true);
 }
 
 void StylesViewModel::handleDocumentReload() {
-    // New/Open swaps the AssFile without going through Commit, so the commit
-    // listener never fires for it.
+    resetEditing();
     refreshStyles(true);
+    if (storage_) openCatalogs();
 }
 
 QStringList StylesViewModel::styleNames() const {
@@ -220,6 +688,10 @@ void StylesViewModel::finishChange(const QString &description) {
         return;
     if (AssStyle *style = current())
         style->UpdateData();
+    if (draft_) {
+        emit styleChanged();
+        return;
+    }
     // Coalesce rapid edits (typing a size, dragging a spin box) into one step.
     {
         const QScopedValueRollback<bool> form_edit(committing_form_edit_, true);
@@ -238,16 +710,6 @@ bool StylesViewModel::nameTaken(const QString &name, const AssStyle *except) con
             return true;
     }
     return false;
-}
-
-QString StylesViewModel::uniqueStyleName(const QString &base) const {
-    if (!nameTaken(base, nullptr))
-        return base;
-    for (int i = 2;; ++i) {
-        const QString candidate = QStringLiteral("%1 %2").arg(base).arg(i);
-        if (!nameTaken(candidate, nullptr))
-            return candidate;
-    }
 }
 
 void StylesViewModel::renameLineReferences(const std::string &old_name,
@@ -299,7 +761,13 @@ void StylesViewModel::setName(const QString &value) {
         emit reloadForm();
         return;
     }
-    if (nameTaken(new_name, style)) {
+    if (new_name.contains(',') || new_name.contains('\n') || new_name.contains('\r')) {
+        setError(QStringLiteral("Style names cannot contain commas or line breaks"));
+        emit reloadForm();
+        return;
+    }
+    const auto *existing = draft_ ? findStyle(draft_storage_, new_name) : nullptr;
+    if (draft_ ? existing && existing != draft_source_ : nameTaken(new_name, style)) {
         setError(QStringLiteral("A style with this name already exists"));
         emit reloadForm();
         return;
@@ -310,84 +778,16 @@ void StylesViewModel::setName(const QString &value) {
 
     style->name = new_std;
     style->UpdateData();
+    if (draft_) {
+        clearError();
+        emit styleChanged();
+        return;
+    }
     renameLineReferences(old_std, new_std);
 
     resetCoalescing();
     commitStyles(QStringLiteral("Rename style"), AssFile::COMMIT_DIAG_META);
     clearError();
-}
-
-int StylesViewModel::newStyle() {
-    if (!file_)
-        return -1;
-
-    auto *style = new AssStyle;
-    style->name = toStdString(uniqueStyleName(QStringLiteral("New Style")));
-    style->UpdateData();
-    file_->Styles.push_back(*style);
-
-    resetCoalescing();
-    commitStyles(QStringLiteral("New style"));
-
-    // refreshStyles() ran during the commit; find the new style by pointer.
-    for (int i = 0; i < int(styles_.size()); ++i) {
-        if (styles_[size_t(i)] == style) {
-            setCurrentIndex(i);
-            clearError();
-            return i;
-        }
-    }
-    return -1;
-}
-
-int StylesViewModel::copyStyle(int index) {
-    if (!file_)
-        return -1;
-    AssStyle *source = styleAt(index);
-    if (!source)
-        return -1;
-
-    auto *copy = new AssStyle(*source);
-    copy->name = toStdString(
-        uniqueStyleName(QStringLiteral("%1 copy").arg(QString::fromStdString(source->name))));
-    copy->UpdateData();
-
-    auto position = file_->Styles.iterator_to(*source);
-    file_->Styles.insert(++position, *copy);
-
-    resetCoalescing();
-    commitStyles(QStringLiteral("Copy style"));
-
-    for (int i = 0; i < int(styles_.size()); ++i) {
-        if (styles_[size_t(i)] == copy) {
-            setCurrentIndex(i);
-            clearError();
-            return i;
-        }
-    }
-    return -1;
-}
-
-bool StylesViewModel::deleteStyle(int index) {
-    if (!file_)
-        return false;
-    // The script must keep at least one style.
-    if (int(styles_.size()) <= 1) {
-        setError(QStringLiteral("Cannot delete the last style"));
-        return false;
-    }
-
-    AssStyle *style = styleAt(index);
-    if (!style)
-        return false;
-
-    file_->Styles.erase(file_->Styles.iterator_to(*style));
-    delete style;
-
-    resetCoalescing();
-    commitStyles(QStringLiteral("Delete style"));
-    clearError();
-    return true;
 }
 
 // ---------------------------------------------------------------------------

@@ -121,7 +121,6 @@ ApplicationWindow {
     }
     readonly property bool showAudioPanel: audioVM.hasAudio && (workspaceLayout === 2 || workspaceLayout === 3)
     property string recentSubtitle: ""
-    property string recentAutosave: ""
 
     // Pending File-menu action while the unsaved-changes dialog is up, and the
     // action to resume once a (possibly Save As) save finished.
@@ -205,6 +204,7 @@ ApplicationWindow {
             }
             stylesWindow = component.createObject(null)
         }
+        if (!stylesWindow.visible) stylesVM.openCatalogs()
         stylesWindow.show()
         raiseAndActivate(stylesWindow)
     }
@@ -395,7 +395,7 @@ ApplicationWindow {
         } else if (action === "recent") {
             documentVM.openLocalPath(recentSubtitle)
         } else if (action === "autosave") {
-            documentVM.openAutosave(recentAutosave)
+            documentVM.openSelectedAutosave()
         } else if (action === "quit") {
             forceClose = true
             mainWindow.close()
@@ -408,8 +408,8 @@ ApplicationWindow {
     function requestAction(action, path) {
         if (action === "recent")
             recentSubtitle = path
-        if (action === "autosave")
-            recentAutosave = path
+        if (action === "autosave" && !documentVM.selectAutosave(path))
+            return
         if (documentVM.dirty) {
             pendingAction = action
             unsavedDialog.open()
@@ -429,7 +429,7 @@ ApplicationWindow {
         if (documentVM.saveFile())
             performAction(pendingAction)
         else
-            pendingAction = ""
+            cancelPendingAction()
     }
 
     function finishSaveAs(file) {
@@ -438,7 +438,13 @@ ApplicationWindow {
         if (documentVM.saveFileAs(file) && action !== "")
             performAction(action)
         else
-            pendingAction = ""
+            cancelPendingAction()
+    }
+
+    function cancelPendingAction() {
+        pendingAfterSave = ""
+        pendingAction = ""
+        documentVM.clearSelectedAutosave()
     }
 
     readonly property bool hasSelection: gridModel.selectionCount > 0
@@ -1215,10 +1221,7 @@ ApplicationWindow {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "ass"
         onAccepted: mainWindow.finishSaveAs(selectedFile)
-        onRejected: {
-            mainWindow.pendingAfterSave = ""
-            mainWindow.pendingAction = ""
-        }
+        onRejected: mainWindow.cancelPendingAction()
     }
 
     FileDialog {
@@ -1374,8 +1377,7 @@ ApplicationWindow {
                     text: i18n.t("Cancel")
                     onClicked: {
                         unsavedDialog.close()
-                        mainWindow.pendingAction = ""
-                        mainWindow.pendingAfterSave = ""
+                        mainWindow.cancelPendingAction()
                     }
                 }
             }

@@ -23,6 +23,7 @@
 #include <QTest>
 #include <QWheelEvent>
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -200,10 +201,11 @@ int runStage29AIntegrationTest(QQmlApplicationEngine &engine) {
     }));
     detached->showNormal();
     CHECK(QTest::qWaitFor([&] { return !OPT_GET(maxKey)->GetBool(); }));
-    if (!QTest::qWaitFor([&] { return detached->position() == normalPosition; }, 1000))
-        qWarning() << "Detached restored" << detached->position() << "expected" << normalPosition
-                   << OPT_GET(xKey)->GetInt() << OPT_GET(yKey)->GetInt();
-    CHECK(detached->position() == normalPosition);
+    const auto clientArea = work.marginsRemoved(detached->frameMargins());
+    const QPoint expected(
+        std::clamp(normalPosition.x(), clientArea.left(), clientArea.right() - detached->width() + 1),
+        std::clamp(normalPosition.y(), clientArea.top(), clientArea.bottom() - detached->height() + 1));
+    CHECK(detached->position() == expected);
 
     CHECK(hotkey->dispatch("video/close"));
     CHECK(!video->hasVideo() && !detached->isVisible() && !checked() && !embedded->isVisible());

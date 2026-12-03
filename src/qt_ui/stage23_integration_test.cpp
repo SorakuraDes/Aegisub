@@ -262,6 +262,8 @@ int runStage23IntegrationTest(QQmlApplicationEngine &engine) {
           preferences && colors, "missing view model");
     CHECK(preferences->setOption(QStringLiteral("App/Auto/Load Linked Files"), 0),
           "cannot disable the linked media prompt");
+    CHECK(preferences->setOption(QStringLiteral("App/Auto/Backup"), false),
+          "cannot isolate the autosave source from backups of the stage fixtures");
 
     QTemporaryDir temp;
     CHECK(temp.isValid(), "cannot create the temporary directory");

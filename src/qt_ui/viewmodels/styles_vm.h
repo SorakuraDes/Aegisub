@@ -8,6 +8,11 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
+#include <QVariantList>
+
+#include <functional>
+#include <memory>
 
 #include <string>
 #include <vector>
@@ -15,19 +20,23 @@
 class AssDialogue;
 class AssFile;
 class AssStyle;
+class AssStyleStorage;
 class UndoManager;
 
-/// View model for the styles manager: edits the file's [V4+ Styles] entries.
-///
-/// Every modification goes through AssFile::Commit(COMMIT_STYLES) so it lands on
-/// the shared undo stack; a style rename commits COMMIT_STYLES | COMMIT_DIAG_META
-/// after also updating the dialogue lines that referenced the old name.
+/// Edits project styles and persists the selected user catalog.
+/// Project styles use the shared undo stack. Catalog edits save independently.
 class StylesViewModel final : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QStringList styleNames READ styleNames NOTIFY styleNamesChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     /// Human readable feedback for failed operations (e.g. duplicate name).
+    Q_PROPERTY(QStringList catalogs READ catalogs NOTIFY catalogChanged)
+    Q_PROPERTY(QString catalog READ catalog NOTIFY catalogChanged)
+    Q_PROPERTY(QStringList storageNames READ storageNames NOTIFY storageChanged)
+    Q_PROPERTY(bool editing READ editing NOTIFY editStateChanged)
+    Q_PROPERTY(QStringList importNames READ importNames NOTIFY importChanged)
+    Q_PROPERTY(QString conflictName READ conflictName NOTIFY conflictChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
     Q_PROPERTY(QString name READ name WRITE setName NOTIFY styleChanged)
@@ -62,6 +71,31 @@ class StylesViewModel final : public QObject {
 public:
     StylesViewModel(AssFile *file, UndoManager *undoManager, QObject *parent = nullptr);
 
+    ~StylesViewModel() override;
+
+    QStringList catalogs() const { return catalogs_; }
+    QString catalog() const { return catalog_; }
+    QStringList storageNames() const;
+    bool editing() const { return bool(draft_); }
+    QStringList importNames() const;
+    QString conflictName() const { return conflict_name_; }
+    static void loadDefaultCatalog(AssFile &file, const QString &name);
+
+    Q_INVOKABLE bool openCatalogs();
+    Q_INVOKABLE bool selectCatalog(const QString &name);
+    Q_INVOKABLE bool createCatalog(const QString &name);
+    Q_INVOKABLE bool deleteCatalog();
+    Q_INVOKABLE bool beginEdit(bool storage, int index, bool copy = false);
+    Q_INVOKABLE bool applyEdit();
+    Q_INVOKABLE void cancelEdit();
+    Q_INVOKABLE bool deleteStyles(bool storage, const QVariantList &rows);
+    Q_INVOKABLE bool sortStyles(bool storage);
+    Q_INVOKABLE bool copyStyles(bool fromStorage, const QVariantList &rows);
+    Q_INVOKABLE bool prepareImport(const QUrl &url);
+    Q_INVOKABLE bool importStyles(const QVariantList &rows);
+    Q_INVOKABLE bool resolveConflict(bool overwrite);
+    Q_INVOKABLE void cancelTransfer();
+
     QStringList styleNames() const;
     int currentIndex() const;
     void setCurrentIndex(int index);
@@ -83,7 +117,8 @@ public:
     void setStrikeout(bool value);
 
     QString primaryColor() const;
-    void setPrimaryColor(const QString &value);    QString secondaryColor() const;
+    void setPrimaryColor(const QString &value);
+    QString secondaryColor() const;
     void setSecondaryColor(const QString &value);
     QString outlineColor() const;
     void setOutlineColor(const QString &value);
@@ -118,11 +153,6 @@ public:
     int marginV() const;
     void setMarginV(int value);
 
-    /// Add a new style with a unique name; returns its index.
-    Q_INVOKABLE int newStyle();    /// Deep-copy style `index` under a unique name; returns the copy's index.
-    Q_INVOKABLE int copyStyle(int index);
-    /// Delete style `index` (the file always keeps at least one style).
-    Q_INVOKABLE bool deleteStyle(int index);
     Q_INVOKABLE void clearError();
 
     /// A new document was created/opened: rebuild the style index and form.
@@ -136,9 +166,22 @@ signals:
     /// The selected style changed from the outside (selection, undo, new file):
     /// the form should refill its fields, overwriting even focused ones.
     void reloadForm();
+    void catalogChanged();
+    void storageChanged();
+    void editStateChanged();
+    void importChanged();
+    void conflictChanged();
 
 private:
+    using StyleCopies = std::vector<std::unique_ptr<AssStyle>>;
     AssStyle *current() const;
+    AssStyle *styleAt(bool storage, int index) const;
+    AssStyle *findStyle(bool storage, const QString &name) const;
+    QString uniqueName(bool storage, const QString &base) const;
+    bool saveStorage(const std::function<void(AssStyleStorage &)> &edit);
+    bool startTransfer(bool toStorage, StyleCopies styles, const QString &description);
+    bool advanceTransfer();
+    void resetEditing();
     AssStyle *styleAt(int index) const;
     /// Rebuild the style index from the file. `force_reload` also tells QML to
     /// refill the form even when the structure did not change (undo).
@@ -148,7 +191,6 @@ private:
     void commitStyles(const QString &description, int extra_type = 0);
     void resetCoalescing();
     bool nameTaken(const QString &name, const AssStyle *except) const;
-    QString uniqueStyleName(const QString &base) const;
     void renameLineReferences(const std::string &old_name, const std::string &new_name);
     void setError(const QString &message);
     void onFileCommitted(int type, const AssDialogue *single_line);
@@ -159,6 +201,19 @@ private:
     std::vector<AssStyle *> styles_;
     QStringList style_names_;
     int current_index_ = 0;
+    QStringList catalogs_;
+    QString catalog_;
+    std::unique_ptr<AssStyleStorage> storage_;
+    std::unique_ptr<AssStyle> draft_;
+    AssStyle *draft_source_ = nullptr;
+    bool draft_storage_ = false;
+    StyleCopies imported_;
+    StyleCopies transfer_;
+    StyleCopies accepted_;
+    size_t transfer_index_ = 0;
+    bool transfer_to_storage_ = false;
+    QString transfer_description_;
+    QString conflict_name_;
     QString last_error_;
     /// Coalesces rapid edits of the same style into one undo step.
     QTimer coalesce_timer_;

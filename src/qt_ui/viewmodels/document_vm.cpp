@@ -11,6 +11,7 @@
 
 #include "document_vm.h"
 #include "subtitle_grid_model.h"
+#include "styles_vm.h"
 #include "undo_manager.h"
 
 #include "../subtitle_format_ass.h"
@@ -25,6 +26,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QSet>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -35,6 +38,7 @@
 #include <exception>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 namespace {
 
@@ -47,6 +51,7 @@ bool isSrtPath(const QString &path) {
 QString localPath(const std::string &path, const QDir &base) {
     if (path.empty()) return {};
     auto result = QString::fromStdString(path);
+    if (result == QStringLiteral("?script")) return base.absolutePath();
     if (result.startsWith(QStringLiteral("?script/")) || result.startsWith(QStringLiteral("?script\\")))
         result = result.mid(8);
     else if (result.startsWith(QLatin1Char('?')) && config::path) {
@@ -67,28 +72,53 @@ QString localPath(const std::string &path, const QDir &base) {
     return QDir::cleanPath(base.absoluteFilePath(result));
 }
 
-// Strip the ".AUTOSAVE.ass" suffix and the timestamp segment
-// (displayName().<yyyy-MM-dd-HH-mm-ss-zzz>.AUTOSAVE.ass) so the recovered
-// document keeps its original file name. ".ORIGINAL.ass" backups are handled
-// the same way in case a user points Path/Auto/Save at the backup directory.
-QString autosaveStem(QString fileName) {
-    static const QStringList suffixes = {QStringLiteral(".AUTOSAVE.ass"),
-                                         QStringLiteral(".ORIGINAL.ass")};
-    for (const auto &suffix : suffixes) {
-        if (fileName.endsWith(suffix, Qt::CaseInsensitive)) {
-            fileName.chop(suffix.size());
-            break;
+struct RecoverySource {
+    const char *option;
+    const char *suffix;
+    const char *kind;
+};
+
+constexpr RecoverySource recoverySources[] = {
+    {"Path/Auto/Save", ".AUTOSAVE.ass", "autosave"},
+    {"Path/Auto/Backup", ".ORIGINAL.ass", "backup"},
+    {nullptr, ".ass", "recovered"},
+};
+
+QString recoveryDirectory(const RecoverySource &source, const QString &scriptPath) {
+    const QDir base = QFileInfo(scriptPath.isEmpty() ? aegisub_qt::OptionsFilePath()
+                                                     : scriptPath).absoluteDir();
+    if (!source.option)
+        return localPath("?user/recovered", base);
+    if (!config::opt) return {};
+    const auto configured = OPT_GET(source.option)->GetString();
+    return configured.empty() ? base.absolutePath() : localPath(configured, base);
+}
+
+struct RecoveryName {
+    QString script;
+    QDateTime timestamp;
+};
+
+RecoveryName parseRecoveryName(QString filename, const RecoverySource &source) {
+    filename.chop(qsizetype(std::char_traits<char>::length(source.suffix)));
+    QDateTime timestamp;
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(\.(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})(?:-(\d{3}))?$)"));
+    const auto match = pattern.match(filename);
+    if (match.hasMatch()) {
+        timestamp = QDateTime::fromString(match.captured(1), QStringLiteral("yyyy-MM-dd-HH-mm-ss"));
+        if (timestamp.isValid()) {
+            timestamp = timestamp.addMSecs(match.captured(2).toInt());
+            filename.truncate(match.capturedStart());
         }
     }
-    static const QRegularExpression timestamp(
-        QStringLiteral("\\.\\d{4}-\\d{2}-\\d{2}-\\d{2}-\\d{2}-\\d{2}-\\d{3}$"));
-    fileName.remove(timestamp);
-    if (fileName.isEmpty())
-        fileName = QStringLiteral("Untitled");
-    else if (!fileName.endsWith(QStringLiteral(".ass"), Qt::CaseInsensitive) &&
-             !fileName.endsWith(QStringLiteral(".ssa"), Qt::CaseInsensitive))
-        fileName += QStringLiteral(".ass");
-    return fileName;
+
+    if (filename.isEmpty()) filename = QStringLiteral("Untitled");
+    if (!filename.endsWith(QStringLiteral(".ass"), Qt::CaseInsensitive) &&
+        !filename.endsWith(QStringLiteral(".ssa"), Qt::CaseInsensitive) &&
+        !filename.endsWith(QStringLiteral(".srt"), Qt::CaseInsensitive))
+        filename += QStringLiteral(".ass");
+    return {filename, timestamp};
 }
 
 QString formatFileSize(qint64 bytes) {
@@ -167,10 +197,8 @@ void DocumentViewModel::updateAutosaveTimer() {
 void DocumentViewModel::writeAutosave() {
     if (!file_ || !dirty() || !autosave_pending_) return;
     try {
-        const auto base = file_path_.isEmpty() ? QDir(QFileInfo(aegisub_qt::OptionsFilePath()).absolutePath())
-                                                : QFileInfo(file_path_).absoluteDir();
-        auto dir = localPath(OPT_GET("Path/Auto/Save")->GetString(), base);
-        if (dir.isEmpty()) dir = base.absolutePath();
+        const auto dir = recoveryDirectory(recoverySources[0], file_path_);
+        if (dir.isEmpty()) return;
         if (!QDir().mkpath(dir)) {
             qWarning() << "[autosave] Could not create" << dir;
             return;
@@ -195,8 +223,8 @@ void DocumentViewModel::writeAutosave() {
 void DocumentViewModel::backupOriginal(const QString &path) {
     if (!config::opt || !OPT_GET("App/Auto/Backup")->GetBool()) return;
     const QFileInfo original(path);
-    auto dir = localPath(OPT_GET("Path/Auto/Backup")->GetString(), original.absoluteDir());
-    if (dir.isEmpty()) dir = original.absolutePath();
+    const auto dir = recoveryDirectory(recoverySources[1], path);
+    if (dir.isEmpty()) return;
     const auto target = QDir(dir).filePath(original.completeBaseName() + QStringLiteral(".ORIGINAL.") + original.suffix());
     QFile input(path);
     QSaveFile output(target);
@@ -315,8 +343,10 @@ void DocumentViewModel::setFilePath(const QString &path) {
     if (file_path_ == path)
         return;
     file_path_ = path;
-    if (!path.isEmpty())
+    if (!path.isEmpty()) {
         recovered_name_.clear();
+        recovery_source_.clear();
+    }
     emit filePathChanged();
     emit displayNameChanged();
 }
@@ -343,7 +373,10 @@ bool DocumentViewModel::newDocument() {
         return false;
     try {
         AssFile tmp;
+        const auto catalog = config::opt
+            ? OPT_GET("Subtitle Format/ASS/Default Style Catalog")->GetString() : std::string{};
         tmp.LoadDefault();
+        StylesViewModel::loadDefaultCatalog(tmp, QString::fromStdString(catalog));
         QScopedValueRollback<bool> rebuilding(loading_document_, true);
         emit documentAboutToReload();
         file_->swap(tmp);
@@ -352,6 +385,7 @@ bool DocumentViewModel::newDocument() {
         // A new script starts with the currently open workspace media.
         grid_scroll_position_ = 0;
         setFilePath(QString());
+        recovery_source_.clear();
         if (!recovered_name_.isEmpty()) {
             recovered_name_.clear();
             emit displayNameChanged();
@@ -377,12 +411,13 @@ bool DocumentViewModel::newDocument() {
 }
 
 bool DocumentViewModel::loadFromPath(const QString &path) {
-    return loadFromPath(path, false);
+    return loadFromPath(path, {});
 }
 
-bool DocumentViewModel::loadFromPath(const QString &path, bool asAutosave) {
+bool DocumentViewModel::loadFromPath(const QString &path, const QString &recoveryName) {
     if (!file_)
         return false;
+    const bool asAutosave = !recoveryName.isEmpty();
     if (!QFileInfo(path).isFile()) {
         setError(QStringLiteral("File not found: ") + path);
         return false;
@@ -437,8 +472,8 @@ bool DocumentViewModel::loadFromPath(const QString &path, bool asAutosave) {
             // Keep the autosave as an unnamed recovered document: Save goes
             // through Save As and can never overwrite the autosave/original.
             setFilePath(QString());
-            recovered_name_ = autosaveStem(QFileInfo(path).fileName())
-                              + QStringLiteral(" [Autosaved]");
+            recovery_source_ = QFileInfo(path).canonicalFilePath();
+            recovered_name_ = recoveryName + QStringLiteral(" [Autosaved]");
             emit displayNameChanged();
         } else {
             setFilePath(path);
@@ -488,6 +523,10 @@ bool DocumentViewModel::openLocalPath(const QString &path) {
 bool DocumentViewModel::saveToPath(const QString &path) {
     if (!file_)
         return false;
+    if (!recovery_source_.isEmpty() && QFileInfo(path).canonicalFilePath() == recovery_source_) {
+        setError(QStringLiteral("Choose a different file name to save this recovered copy."));
+        return false;
+    }
     try {
         if (isSrtPath(path)) {
             // The SRT writer converts tags, drops comments/empty lines and
@@ -544,71 +583,110 @@ bool DocumentViewModel::saveLocalPath(const QString &path) {
     return saveToPath(path);
 }
 
-QString DocumentViewModel::autosaveDirectory() const {
-    if (!config::opt)
-        return {};
-    const auto base = QDir(QFileInfo(aegisub_qt::OptionsFilePath()).absolutePath());
-    return localPath(OPT_GET("Path/Auto/Save")->GetString(), base);
-}
-
 QVariantList DocumentViewModel::autosaveFiles() const {
     QVariantList result;
-    const QString directory = autosaveDirectory();
-    if (directory.isEmpty())
-        return result;
-
-    const QDir dir(directory);
-    if (!dir.exists())
-        return result;
-
-    QFileInfoList entries = dir.entryInfoList(QStringList{QStringLiteral("*.ass")},
-                                              QDir::Files | QDir::Readable, QDir::NoSort);
-    std::sort(entries.begin(), entries.end(), [](const QFileInfo &a, const QFileInfo &b) {
-        const QDateTime aTime = a.lastModified();
-        const QDateTime bTime = b.lastModified();
-        if (aTime != bTime)
-            return aTime > bTime;
-        return a.fileName() > b.fileName();
-    });
-
-    for (const auto &entry : entries) {
-        QVariantMap item;
-        item.insert(QStringLiteral("name"), autosaveStem(entry.fileName()));
-        item.insert(QStringLiteral("fileName"), entry.fileName());
-        item.insert(QStringLiteral("path"), entry.absoluteFilePath());
-        item.insert(QStringLiteral("modified"),
-                    entry.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-        item.insert(QStringLiteral("modifiedMs"), entry.lastModified().toMSecsSinceEpoch());
-        item.insert(QStringLiteral("size"), formatFileSize(entry.size()));
-        item.insert(QStringLiteral("sizeBytes"), entry.size());
-        result.append(item);
+    QSet<QString> seen;
+    for (const auto &source : recoverySources) {
+        const auto directory = recoveryDirectory(source, file_path_);
+        if (directory.isEmpty() || !QDir(directory).exists()) continue;
+        const QDir dir(directory);
+        const auto suffix = QString::fromLatin1(source.suffix);
+        const auto entries = dir.entryInfoList(QDir::Files | QDir::Readable | QDir::NoSymLinks, QDir::Name);
+        for (const auto &entry : entries) {
+            const auto filename = entry.fileName();
+            if (!filename.endsWith(suffix, Qt::CaseInsensitive)) continue;
+            // An overlapping recovered root can also contain classified files.
+            const auto canonical = entry.canonicalFilePath();
+            if (canonical.isEmpty() || seen.contains(canonical)) continue;
+            seen.insert(canonical);
+            const auto parsed = parseRecoveryName(filename, source);
+            const auto time = parsed.timestamp.isValid() ? parsed.timestamp : entry.lastModified();
+            result.append(QVariantMap{
+                {QStringLiteral("name"), parsed.script},
+                {QStringLiteral("fileName"), filename},
+                {QStringLiteral("path"), entry.absoluteFilePath()},
+                {QStringLiteral("canonicalPath"), canonical},
+                {QStringLiteral("source"), QString::fromLatin1(source.kind)},
+                {QStringLiteral("modified"), time.toString(time.time().msec()
+                    ? QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz") : QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
+                {QStringLiteral("modifiedMs"), time.toMSecsSinceEpoch()},
+                {QStringLiteral("size"), formatFileSize(entry.size())},
+                {QStringLiteral("sizeBytes"), entry.size()},
+            });
+        }
     }
+    std::sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
+        const auto left = a.toMap();
+        const auto right = b.toMap();
+        const auto leftTime = left.value(QStringLiteral("modifiedMs")).toLongLong();
+        const auto rightTime = right.value(QStringLiteral("modifiedMs")).toLongLong();
+        if (leftTime != rightTime) return leftTime > rightTime;
+        return left.value(QStringLiteral("path")).toString() < right.value(QStringLiteral("path")).toString();
+    });
+    return result;
+}
+
+QVariantList DocumentViewModel::autosaveGroups() const {
+    struct Group { QString name; QVariantList versions; };
+    QList<Group> groups;
+    QHash<QString, qsizetype> indexes;
+    for (const auto &version : autosaveFiles()) {
+        const auto name = version.toMap().value(QStringLiteral("name")).toString();
+#ifdef _WIN32
+        const auto key = name.toCaseFolded();
+#else
+        const auto &key = name;
+#endif
+        auto it = indexes.constFind(key);
+        if (it == indexes.cend()) {
+            const auto index = groups.size();
+            groups.append({name, {version}});
+            indexes.insert(key, index);
+        } else {
+            groups[*it].versions.append(version);
+        }
+    }
+    QVariantList result;
+    for (const auto &group : groups)
+        result.append(QVariantMap{{QStringLiteral("name"), group.name},
+                                  {QStringLiteral("versions"), group.versions}});
     return result;
 }
 
 bool DocumentViewModel::openAutosave(const QString &path) {
-    const QFileInfo info(path);
-    if (!info.isFile()) {
-        setError(QStringLiteral("Autosave file not found: ") + path);
-        return false;
-    }
-    if (info.suffix().compare(QStringLiteral("ass"), Qt::CaseInsensitive) != 0) {
-        setError(QStringLiteral("Not an autosaved ASS file: ") + path);
-        return false;
-    }
+    return selectAutosave(path) && openSelectedAutosave();
+}
 
-    // Only accept files inside Path/Auto/Save: this is a recovery dialog, not a
-    // second Open dialog that could be pointed at an arbitrary file.
-    const QString directory = autosaveDirectory();
-    if (!directory.isEmpty()) {
-        const QString root = QDir::cleanPath(QFileInfo(directory).absoluteFilePath());
-        const QString file = QDir::cleanPath(info.absoluteFilePath());
-        const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
-        if (!file.startsWith(prefix, Qt::CaseInsensitive)) {
-            setError(QStringLiteral("Autosave file is outside the autosave directory: ") + path);
-            return false;
+bool DocumentViewModel::selectAutosave(const QString &path) {
+    clearSelectedAutosave();
+    const QFileInfo requested(path);
+    if (requested.isAbsolute()) {
+        const auto absolute = QDir::cleanPath(requested.absoluteFilePath());
+        for (const auto &item : autosaveFiles()) {
+            auto version = item.toMap();
+            if (version.value(QStringLiteral("path")).toString() == absolute) {
+                selected_recovery_ = std::move(version);
+                return true;
+            }
         }
     }
+    setError(QStringLiteral("Recovery file is no longer available: ") + path);
+    return false;
+}
 
-    return loadFromPath(info.absoluteFilePath(), true);
+bool DocumentViewModel::openSelectedAutosave() {
+    const auto version = std::exchange(selected_recovery_, {});
+    const auto path = version.value(QStringLiteral("path")).toString();
+    const QFileInfo file(path);
+    // The dirty guard can Save As into a different directory. Validate the
+    // selected entry against the canonical path captured before that save.
+    if (!path.isEmpty() && file.isFile() && file.isReadable() && !file.isSymLink() &&
+        file.canonicalFilePath() == version.value(QStringLiteral("canonicalPath")).toString())
+        return loadFromPath(path, version.value(QStringLiteral("name")).toString());
+    setError(QStringLiteral("Recovery file is no longer available: ") + path);
+    return false;
+}
+
+void DocumentViewModel::clearSelectedAutosave() {
+    selected_recovery_.clear();
 }

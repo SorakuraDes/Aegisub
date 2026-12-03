@@ -2,20 +2,13 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// File -> Open Autosaved Subtitles...
-//
-// Lists the .ass files in Path/Auto/Save (?user/autosave by default), newest
-// first, with modification time and size. Opening one goes through
-// Main.qml's dirty guard and DocumentViewModel::openAutosave(), which loads the
-// copy as an unnamed recovered document: the autosave file is never the Save
-// target, so the original subtitles can never be overwritten by Ctrl+S.
 Dialog {
     id: root
     objectName: "autosaveDialog"
-    title: i18n.t("Open Autosave File")
+    title: i18n.t("Open autosave file")
     modal: true
     anchors.centerIn: Overlay.overlay
-    width: 620
+    width: 738
     height: 460
     padding: 16
     closePolicy: Popup.CloseOnEscape
@@ -36,28 +29,35 @@ Dialog {
 
     property var files: []
     property int selectedIndex: -1
-    readonly property string selectedPath:
-        selectedIndex >= 0 && selectedIndex < files.length ? files[selectedIndex].path : ""
-
-    function refresh() {
-        files = documentVM.autosaveFiles()
-        selectedIndex = files.length > 0 ? 0 : -1
-        listView.currentIndex = selectedIndex
-    }
+    property int selectedVersion: -1
+    readonly property var versions: files[selectedIndex] ? files[selectedIndex].versions : []
+    readonly property string selectedPath: versions[selectedVersion] ? versions[selectedVersion].path : ""
 
     function openDialog() {
-        refresh()
+        files = documentVM.autosaveGroups()
+        selectedIndex = files.length ? 0 : -1
+        selectedVersion = versions.length ? 0 : -1
         open()
-        if (files.length > 0)
-            listView.forceActiveFocus()
     }
 
     function openSelected() {
-        if (selectedPath.length === 0)
+        if (!selectedPath.length)
             return
-        openRequested(selectedPath)
+        const path = selectedPath
         close()
+        openRequested(path)
     }
+
+    function versionLabel(version) {
+        if (version.source === "backup")
+            return i18n.t("%1 [ORIGINAL BACKUP]").arg(version.modified)
+        if (version.source === "recovered")
+            return i18n.t("%1 [RECOVERED]").arg(version.modified)
+        return version.modified
+    }
+
+    onOpened: if (files.length) scriptList.focusList()
+    onSelectedIndexChanged: selectedVersion = versions.length ? 0 : -1
 
     Shortcut {
         sequence: "Return"
@@ -66,124 +66,135 @@ Dialog {
         onActivated: root.openSelected()
     }
 
-    contentItem: ColumnLayout {
-        spacing: 10
+    component RecoveryList: ColumnLayout {
+        id: column
+        required property string heading
+        required property var items
+        required property int selectedRow
+        required property bool versionList
+        signal selectRow(int row)
 
-        RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 6
+
+        Label {
             Layout.fillWidth: true
-            Label {
-                Layout.fillWidth: true
-                text: i18n.t("Autosaved subtitles")
-                color: themeVM.onSurface
-                font.pixelSize: 14
-                font.bold: true
-            }
-            Label {
-                text: root.files.length + " " + i18n.t("file(s)")
-                color: themeVM.onSurfaceVariant
-                font.pixelSize: 11
-            }
+            text: column.heading
+            color: themeVM.onSurface
+            font.bold: true
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 180
             color: themeVM.surfaceContainerLow
             radius: themeVM.radiusSmall
-            border.width: 1
             border.color: themeVM.outlineVariant
-            clip: true
 
             ListView {
-                id: listView
-                objectName: "autosaveList"
+                id: list
+                objectName: column.versionList ? "autosaveVersionList" : "autosaveList"
                 anchors.fill: parent
                 anchors.margins: 1
-                model: root.files
                 clip: true
-                spacing: 1
-                currentIndex: root.selectedIndex
-                onCurrentIndexChanged: root.selectedIndex = currentIndex
+                model: column.items
+                currentIndex: column.selectedRow
+                onCurrentIndexChanged: {
+                    if (activeFocus && currentIndex >= 0)
+                        column.selectRow(currentIndex)
+                }
+                Accessible.role: Accessible.List
+                Accessible.name: column.heading
                 ScrollBar.vertical: ScrollBar {}
 
                 delegate: Rectangle {
                     required property int index
                     required property var modelData
-                    width: listView.width
-                    height: 46
-                    color: index === root.selectedIndex ? themeVM.rowSelected
-                                                        : (index % 2 === 0 ? themeVM.surfaceContainerLow
-                                                                           : themeVM.surfaceContainer)
-                    RowLayout {
+                    width: list.width
+                    height: 34
+                    readonly property bool selected: index === column.selectedRow
+                    readonly property string caption: column.versionList
+                        ? root.versionLabel(modelData) : modelData.name
+                    color: selected ? themeVM.primaryContainer
+                                    : (index % 2 ? themeVM.surfaceContainer : themeVM.surfaceContainerLow)
+                    border.color: list.activeFocus && selected ? themeVM.primary : "transparent"
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: caption
+                    Accessible.selected: selected
+
+                    Label {
                         anchors.fill: parent
                         anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 12
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: modelData.fileName
-                            elide: Text.ElideMiddle
-                            color: index === root.selectedIndex ? themeVM.onSurface : themeVM.onSurface
-                            font.pixelSize: 12
-                        }
-                        Label {
-                            text: modelData.modified
-                            color: themeVM.onSurfaceVariant
-                            font.pixelSize: 11
-                        }
-                        Label {
-                            Layout.preferredWidth: 70
-                            text: modelData.size
-                            horizontalAlignment: Text.AlignRight
-                            color: themeVM.onSurfaceVariant
-                            font.pixelSize: 11
-                        }
+                        anchors.rightMargin: 12
+                        verticalAlignment: Text.AlignVCenter
+                        text: caption
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: selected ? themeVM.onPrimaryContainer : themeVM.onSurface
                     }
                     MouseArea {
+                        id: hover
                         anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: {
-                            root.selectedIndex = index
-                            listView.currentIndex = index
+                            column.selectRow(index)
+                            list.forceActiveFocus(Qt.MouseFocusReason)
                         }
-                        onDoubleClicked: root.openSelected()
+                        onDoubleClicked: if (column.versionList) root.openSelected()
                     }
+                    ToolTip.visible: column.versionList && hover.containsMouse
+                    ToolTip.delay: 600
+                    ToolTip.text: column.versionList ? modelData.fileName : ""
                 }
             }
 
             Label {
-                objectName: "autosaveEmptyLabel"
+                objectName: column.versionList ? "" : "autosaveEmptyLabel"
                 anchors.centerIn: parent
-                visible: root.files.length === 0
-                text: i18n.t("No autosaved subtitle files were found.")
+                visible: !column.versionList && root.files.length === 0
+                width: parent.width - 24
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: i18n.t("No recovery files found.")
                 color: themeVM.onSurfaceVariant
-                font.pixelSize: 12
+            }
+        }
+
+        function focusList() { list.forceActiveFocus(Qt.TabFocusReason) }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 12
+            RecoveryList {
+                id: scriptList
+                heading: i18n.t("Files")
+                items: root.files
+                selectedRow: root.selectedIndex
+                versionList: false
+                Layout.preferredWidth: 265
+                onSelectRow: row => root.selectedIndex = row
+            }
+            RecoveryList {
+                heading: i18n.t("Versions")
+                items: root.versions
+                selectedRow: root.selectedVersion
+                versionList: true
+                Layout.preferredWidth: 420
+                onSelectRow: row => root.selectedVersion = row
             }
         }
 
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: i18n.t("The selected autosave opens as a recovered copy. "
-                         + "Saving it will ask for a new file name, so the original file is never overwritten.")
+            text: i18n.t("Recovery files open as editable copies. Use Save As to keep your changes.")
             color: themeVM.onSurfaceVariant
-            font.pixelSize: 11
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: documentVM.autosaveDirectory().length > 0
-            text: documentVM.autosaveDirectory()
-            elide: Text.ElideMiddle
-            color: themeVM.onSurfaceVariant
-            font.pixelSize: 10
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: themeVM.outlineVariant
         }
 
         RowLayout {

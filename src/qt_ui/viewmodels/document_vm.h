@@ -7,6 +7,7 @@
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
+#include <QVariantMap>
 
 class AssFile;
 class SubtitleGridModel;
@@ -53,14 +54,14 @@ public:
     Q_INVOKABLE void setGridScrollPosition(int row);
     Q_INVOKABLE int gridScrollPosition() const { return grid_scroll_position_; }
 
-    /// Directory scanned by File -> Open Autosaved Subtitles (Path/Auto/Save).
-    Q_INVOKABLE QString autosaveDirectory() const;
-    /// Autosaved .ass files in autosaveDirectory(), newest first. Each map has
-    /// name/path/fileName/modified/size and modifiedMs.
     Q_INVOKABLE QVariantList autosaveFiles() const;
+    Q_INVOKABLE QVariantList autosaveGroups() const;
     /// Open an autosave as a recovered, unnamed document: the autosave file is
     /// never the save target, so the original cannot be overwritten by Ctrl+S.
     Q_INVOKABLE bool openAutosave(const QString &path);
+    Q_INVOKABLE bool selectAutosave(const QString &path);
+    Q_INVOKABLE bool openSelectedAutosave();
+    Q_INVOKABLE void clearSelectedAutosave();
 
 signals:
     void fileOpened(const QString &path);
@@ -79,10 +80,10 @@ signals:
 
 private:
     bool loadFromPath(const QString &path);
-    /// `asAutosave` keeps the loaded contents but leaves file_path_ empty (so
+    /// A recovery name keeps the loaded contents but leaves file_path_ empty (so
     /// Save always goes through Save As) and suppresses the MRU/fileOpened side
     /// effects.
-    bool loadFromPath(const QString &path, bool asAutosave);
+    bool loadFromPath(const QString &path, const QString &recoveryName);
     bool saveToPath(const QString &path);
     void setFilePath(const QString &path);
     void setEncoding(const QString &encoding);
@@ -102,6 +103,8 @@ private:
     QString encoding_ = QStringLiteral("UTF-8");
     /// Display name of a document recovered from an autosave (no file path).
     QString recovered_name_;
+    QString recovery_source_;
+    QVariantMap selected_recovery_;
     QTimer autosave_timer_;
     QTimer save_change_timer_;
     bool autosave_pending_ = false;

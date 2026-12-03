@@ -283,6 +283,39 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Color", QStringLiteral("色彩"));
         addQtLabel("Tolerance", QStringLiteral("容差"));
     }
+    if (code == QStringLiteral("zh_CN") || code == QStringLiteral("zh_TW")) {
+        const bool traditional = code == QStringLiteral("zh_TW");
+        addQtLabel("New storage", traditional ? QStringLiteral("新增樣式庫") : QStringLiteral("新建样式库"));
+        addQtLabel("Delete storage", traditional ? QStringLiteral("刪除樣式庫") : QStringLiteral("删除样式库"));
+        addQtLabel("Storage name cannot be empty", traditional ? QStringLiteral("樣式庫名稱不能留空") : QStringLiteral("样式库名称不能为空"));
+        addQtLabel("Could not delete the style storage", traditional ? QStringLiteral("無法刪除樣式庫") : QStringLiteral("无法删除样式库"));
+        addQtLabel("Could not save the style storage", traditional ? QStringLiteral("無法儲存樣式庫") : QStringLiteral("无法保存样式库"));
+        addQtLabel("Delete storage \u201c%1\u201d?", traditional ? QStringLiteral("刪除樣式庫「%1」？") : QStringLiteral("删除样式库“%1”？"));
+        addQtLabel("Delete the selected styles?", traditional ? QStringLiteral("刪除所選的樣式？") : QStringLiteral("删除所选样式？"));
+        addQtLabel("A style named \u201c%1\u201d already exists. Overwrite it?", traditional ? QStringLiteral("樣式「%1」已存在。要覆寫嗎？") : QStringLiteral("样式“%1”已存在。要覆盖吗？"));
+        addQtLabel("Skip", traditional ? QStringLiteral("跳過") : QStringLiteral("跳过"));
+        addQtLabel("Overwrite", traditional ? QStringLiteral("覆寫") : QStringLiteral("覆盖"));
+        addQtLabel("Sort", traditional ? QStringLiteral("排序") : QStringLiteral("排序"));
+        addQtLabel("Import styles...", traditional ? QStringLiteral("匯入樣式...") : QStringLiteral("导入样式..."));
+        addQtLabel("Copy to current script", traditional ? QStringLiteral("複製到目前腳本") : QStringLiteral("复制到当前脚本"));
+        addQtLabel("Copy to storage", traditional ? QStringLiteral("複製到樣式庫") : QStringLiteral("复制到样式库"));
+        addQtLabel("Storage", traditional ? QStringLiteral("樣式庫") : QStringLiteral("样式库"));
+        addQtLabel("Current Script", traditional ? QStringLiteral("目前腳本") : QStringLiteral("当前脚本"));
+        addQtLabel("No recovery files found.", traditional ? QStringLiteral("找不到復原檔案。") : QStringLiteral("未找到恢复文件。"));
+        addQtLabel("Recovery files open as editable copies. Use Save As to keep your changes.", traditional ? QStringLiteral("復原檔案會以可編輯的副本開啟。請使用另存新檔儲存變更。") : QStringLiteral("恢复文件以可编辑的副本打开。请使用另存为保存更改。"));
+        addQtLabel("Style names cannot contain commas or line breaks", traditional ? QStringLiteral("樣式名稱不能包含逗號或換行") : QStringLiteral("样式名称不能包含逗号或换行"));
+        addQtLabel("Style name cannot be empty", traditional ? QStringLiteral("樣式名稱不能留空") : QStringLiteral("样式名称不能为空"));
+        addQtLabel("A style with this name already exists", traditional ? QStringLiteral("已有同名樣式") : QStringLiteral("已有同名样式"));
+        addQtLabel("%1 [ORIGINAL BACKUP]", traditional ? QStringLiteral("%1 [原始備份]") : QStringLiteral("%1 [原件备份]"));
+        addQtLabel("%1 [RECOVERED]", traditional ? QStringLiteral("%1 [已復原]") : QStringLiteral("%1 [已恢复]"));
+        addQtLabel("Border", traditional ? QStringLiteral("邊框") : QStringLiteral("边框"));
+        addQtLabel("Outline width", traditional ? QStringLiteral("描邊寬度") : QStringLiteral("描边宽度"));
+        addQtLabel("Shadow depth", traditional ? QStringLiteral("陰影深度") : QStringLiteral("阴影深度"));
+        addQtLabel("Outline + Shadow", traditional ? QStringLiteral("描邊和陰影") : QStringLiteral("描边和阴影"));
+        addQtLabel("Opaque Box", traditional ? QStringLiteral("不透明方框") : QStringLiteral("不透明方框"));
+        addQtLabel("Preview Text", traditional ? QStringLiteral("預覽文字") : QStringLiteral("预览文字"));
+        addQtLabel("Catalog", traditional ? QStringLiteral("選擇樣式庫") : QStringLiteral("选择样式库"));
+    }
     catalog = std::move(next);
     return true;
 }

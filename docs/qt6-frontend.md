@@ -4,6 +4,15 @@
 
 > 原则：**wxWidgets 原版构建保持可用**（双轨制），Qt 前端是新入口 `aegisub-qt`，不修改 `src/` 下原版 wx 界面文件与 `libaegisub/` 核心逻辑；新增 Qt 代码只放在 `src/qt_ui/`。
 
+## Stage 29B：Style Storage 与 Autosave 恢复
+
+- Styles Manager 使用样式库和当前脚本双栏。两栏均支持多选、新建、编辑、复制、删除和排序。跨栏复制和导入 ASS/SSA/SRT 时逐项处理同名冲突。脚本侧批量操作和显式编辑应用各产生一条撤销记录。
+- 样式库复用 `AssStyleStorage`，即时保存至 `?user/catalog/*.sty`（UTF-8 BOM 和 ASS `Style:` 行）。首次打开时创建 `Default` 库，库删除需确认并至少保留一库。`Last Style Storage` 随 ASS 保存。新文档加载已配置的默认样式库。撤销脚本操作时保留库选择和磁盘内容。
+- Open Autosaved Subtitles 非递归扫描 `Path/Auto/Save`、`Path/Auto/Backup` 和 `?user/recovered`，按脚本分组并按时间倒序显示。秒和毫秒时间戳均可解析，解析失败则使用文件修改时间。扫描和写入共用目录解析，相对路径以脚本目录为基准，未命名时使用配置目录。
+- 打开选中版本时先处理未保存的改动并重新校验扫描条目。三类版本均打开为可编辑的未命名副本，通过 Save As 保存，跳过 MRU、备份和关联媒体自动加载。
+- `qt-stage29b-storage-recovery` 覆盖库重启、ASS 属性、冲突、撤销与三类恢复文件。使用中文路径下的隔离 `.qt_user` 配置目录。设置 `AEGISUB_STAGE29B_SCREENSHOTS` 可生成英文和简中深浅主题的八张截图。 [截图与验收日志](../.build-tools/stage29b/)
+- Qt 6.6.3 单目标与全量双轨构建均退出 0，离屏 Qt 回归 **25/25 PASS**。零 wx 审计覆盖 **149/149** 个 Qt 编译单元和有效依赖，wx 头、宏、PCH 均零命中，静态库 **0/8**，五个 Qt PE 无 wx DLL 导入。截图检查双栏对齐、中英文标签及版本文字，已测文字和控件对比度最低 **6.72:1**。
+
 ## Stage 29A：Detached Video 独立视频窗口
 
 - Video → **Detach Video** 在视频已加载时可用，勾选状态随分离窗口同步。切换前关闭视频右键菜单、结束拖拽和鼠标抓取，并暂停播放。两个窗口使用各自的 VideoPanel 和场景图资源，共享视频与视觉工具 ViewModel。切换后立即显示最后解码的帧。

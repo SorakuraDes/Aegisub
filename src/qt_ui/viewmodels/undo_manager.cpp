@@ -156,6 +156,8 @@ void UndoManager::restoreTo(int pos) {
     AssFile applied(*entry.file);
     // AssFile's copy constructor intentionally skips ProjectProperties.
     applied.Properties = entry.file->Properties;
+    // The selected storage is project metadata, independent of subtitle edits.
+    applied.Properties.style_storage = file_->Properties.style_storage;
     file_->swap(applied);
 
     pos_ = pos;

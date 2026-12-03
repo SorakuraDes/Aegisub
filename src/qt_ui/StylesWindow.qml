@@ -1,15 +1,16 @@
 import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Dialogs as Native
 
-// Non-modal styles manager: a compact list/form editor for [V4+ Styles].
+// The catalog and script lists share a style editor.
 Window {
     id: stylesWindow
     objectName: "automationStylesWindow"
-    width: 800
-    height: 560
-    minimumWidth: 720
-    minimumHeight: 500
+    width: 1080
+    height: 650
+    minimumWidth: 980
+    minimumHeight: 540
     title: i18n.t("Styles Manager")
     color: themeVM.surface
 
@@ -64,7 +65,7 @@ Window {
     }
 
     function loadStyleForm() {
-        if (stylesVM.currentIndex < 0)
+        if (!stylesVM.editing && stylesVM.currentIndex < 0)
             return
 
         loadingForm = true
@@ -97,7 +98,12 @@ Window {
     Shortcut {
         sequence: StandardKey.Cancel
         context: Qt.WindowShortcut
-        onActivated: stylesWindow.close()
+        enabled: !catalogNameDialog.visible && !deleteDialog.visible && !conflictDialog.visible
+                 && !chooseImport.visible && !importFile.visible
+        onActivated: {
+            if (stylesVM.editing) stylesVM.cancelEdit()
+            else stylesWindow.close()
+        }
     }
 
     RowLayout {
@@ -105,82 +111,78 @@ Window {
         anchors.margins: 12
         spacing: 12
 
-        // ---- Left: style list -------------------------------------------------
         ColumnLayout {
-            Layout.preferredWidth: 176
+            Layout.preferredWidth: 486
+            Layout.minimumWidth: 446
             Layout.fillHeight: true
-            spacing: 6
+            spacing: 10
 
-            Label {
-                text: i18n.t("Styles")
-                font.pixelSize: 11
-                color: themeVM.onSurfaceVariant
-            }
-
-            ListView {
-                id: styleList
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                model: stylesVM.styleNames
-                currentIndex: stylesVM.currentIndex
-                boundsBehavior: Flickable.StopAtBounds
-
-                delegate: Rectangle {
-                    width: styleList.width
-                    height: 28
-                    color: index === stylesVM.currentIndex
-                           ? themeVM.primaryContainer
-                           : (index % 2 === 0 ? themeVM.surfaceContainerLow : themeVM.rowAlt)
-
-                    Label {
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        text: modelData
-                        font.pixelSize: 12
-                        color: index === stylesVM.currentIndex ? themeVM.onPrimaryContainer : themeVM.onSurface
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
+                Label { text: i18n.t("Catalog"); color: themeVM.onSurface; font.bold: true }
+                ComboBox {
+                    id: catalogCombo
+                    objectName: "styleCatalogCombo"
+                    Layout.fillWidth: true
+                    model: stylesVM.catalogs
+                    currentIndex: stylesVM.catalogs.indexOf(stylesVM.catalog)
+                    Accessible.name: i18n.t("Catalog")
+                    enabled: !stylesVM.editing
+                    onActivated: stylesVM.selectCatalog(currentText)
+                }
+                CompactIconButton {
+                    text: i18n.t("New storage")
+                    icon.source: "qrc:/icons/add.svg"
+                    enabled: !stylesVM.editing
+                    onClicked: {
+                        catalogName.text = ""
+                        stylesVM.clearError()
+                        catalogNameDialog.open()
                     }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: stylesVM.currentIndex = index
+                }
+                CompactIconButton {
+                    text: i18n.t("Delete storage")
+                    icon.source: "qrc:/icons/delete.svg"
+                    enabled: !stylesVM.editing && stylesVM.catalogs.length > 1
+                    onClicked: {
+                        deleteDialog.isCatalog = true
+                        deleteDialog.open()
                     }
                 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                Layout.fillHeight: true
+                spacing: 10
 
-                CompactIconButton {
-                    text: i18n.t("New style")
-                    icon.source: "qrc:/icons/add.svg"
-                    onClicked: stylesVM.newStyle()
+                StylePane {
+                    id: storagePane
+                    storage: true
+                    heading: i18n.t("Storage")
+                    names: stylesVM.storageNames
                 }
-                CompactIconButton {
-                    text: i18n.t("Copy style")
-                    icon.source: "qrc:/icons/content_copy.svg"
-                    enabled: stylesVM.currentIndex >= 0
-                    onClicked: stylesVM.copyStyle(stylesVM.currentIndex)
-                }
-                CompactIconButton {
-                    text: i18n.t("Delete style")
-                    icon.source: "qrc:/icons/delete.svg"
-                    enabled: stylesVM.currentIndex >= 0
-                    onClicked: stylesVM.deleteStyle(stylesVM.currentIndex)
+                StylePane {
+                    id: scriptPane
+                    storage: false
+                    heading: i18n.t("Current Script")
+                    names: stylesVM.styleNames
                 }
             }
 
             Label {
                 Layout.fillWidth: true
-                text: stylesVM.lastError
-                font.pixelSize: 11
+                text: i18n.t(stylesVM.lastError)
                 color: themeVM.danger
-                wrapMode: Text.WordWrap
-                visible: text.length > 0
+                wrapMode: Text.Wrap
+                visible: text.length > 0 && !catalogNameDialog.visible
             }
+        }
+
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            color: themeVM.outlineVariant
         }
 
         // ---- Right: form + preview --------------------------------------------
@@ -188,6 +190,32 @@ Window {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: i18n.t("Style Editor")
+                    color: themeVM.onSurface
+                    font.bold: true
+                }
+                ToolDialogButton {
+                    text: i18n.t("Cancel")
+                    visible: stylesVM.editing
+                    onClicked: stylesVM.cancelEdit()
+                }
+                ToolDialogButton {
+                    objectName: "applyStyleEditButton"
+                    text: i18n.t("Apply")
+                    primary: true
+                    visible: stylesVM.editing
+                    onClicked: {
+                        // Move focus out of the text fields before committing.
+                        forceActiveFocus()
+                        stylesVM.applyEdit()
+                    }
+                }
+            }
 
             ScrollView {
                 id: formScroll
@@ -199,7 +227,7 @@ Window {
                 ColumnLayout {
                     width: formScroll.availableWidth
                     spacing: 6
-                    enabled: stylesVM.currentIndex >= 0
+                    enabled: stylesVM.editing || stylesVM.currentIndex >= 0
 
                     // Name + font -------------------------------------------------
                     RowLayout {
@@ -515,51 +543,48 @@ Window {
                             }
                         }
 
-                        ColumnLayout {
-                            spacing: 6
+                        GridLayout {
+                            columns: 2
+                            rowSpacing: 4
+                            columnSpacing: 8
 
-                            RowLayout {
-                                spacing: 6
-                                Label { text: i18n.t("Border"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
-                                ComboBox {
-                                    id: borderCombo
-                                    implicitWidth: 170
-                                    implicitHeight: stylesWindow.fieldHeight
-                                    font.pixelSize: 12
-                                    model: [i18n.t("Outline + Shadow"), i18n.t("Opaque Box")]
-                                    onActivated: stylesVM.borderStyle = currentIndex === 1 ? 3 : 1
+                            Label { text: i18n.t("Border"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                            ComboBox {
+                                id: borderCombo
+                                implicitWidth: 170
+                                implicitHeight: stylesWindow.fieldHeight
+                                font.pixelSize: 12
+                                model: [i18n.t("Outline + Shadow"), i18n.t("Opaque Box")]
+                                onActivated: stylesVM.borderStyle = currentIndex === 1 ? 3 : 1
+                            }
+
+                            Label { text: i18n.t("Outline width"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                            SpinBox {
+                                id: outlineSpin
+                                from: 0
+                                to: 50
+                                editable: true
+                                implicitHeight: stylesWindow.fieldHeight
+                                implicitWidth: 96
+                                font.pixelSize: 12
+                                onValueChanged: {
+                                    if (!stylesWindow.loadingForm && Math.round(stylesVM.outlineWidth) !== value)
+                                        stylesVM.outlineWidth = value
                                 }
                             }
 
-                            RowLayout {
-                                spacing: 6
-                                Label { text: i18n.t("Outline w."); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
-                                SpinBox {
-                                    id: outlineSpin
-                                    from: 0
-                                    to: 50
-                                    editable: true
-                                    implicitHeight: stylesWindow.fieldHeight
-                                    implicitWidth: 96
-                                    font.pixelSize: 12
-                                    onValueChanged: {
-                                        if (!stylesWindow.loadingForm && Math.round(stylesVM.outlineWidth) !== value)
-                                            stylesVM.outlineWidth = value
-                                    }
-                                }
-                                Label { text: i18n.t("Shadow d."); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
-                                SpinBox {
-                                    id: shadowSpin
-                                    from: 0
-                                    to: 50
-                                    editable: true
-                                    implicitHeight: stylesWindow.fieldHeight
-                                    implicitWidth: 96
-                                    font.pixelSize: 12
-                                    onValueChanged: {
-                                        if (!stylesWindow.loadingForm && Math.round(stylesVM.shadowDepth) !== value)
-                                            stylesVM.shadowDepth = value
-                                    }
+                            Label { text: i18n.t("Shadow depth"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                            SpinBox {
+                                id: shadowSpin
+                                from: 0
+                                to: 50
+                                editable: true
+                                implicitHeight: stylesWindow.fieldHeight
+                                implicitWidth: 96
+                                font.pixelSize: 12
+                                onValueChanged: {
+                                    if (!stylesWindow.loadingForm && Math.round(stylesVM.shadowDepth) !== value)
+                                        stylesVM.shadowDepth = value
                                 }
                             }
                         }
@@ -651,10 +676,281 @@ Window {
         }
     }
 
+    component StylePane: ColumnLayout {
+        id: pane
+        required property bool storage
+        required property string heading
+        required property var names
+        readonly property alias list: listing
+
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 220
+        spacing: 6
+
+        Label {
+            Layout.fillWidth: true
+            text: pane.heading
+            color: themeVM.onSurface
+            font.bold: true
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            border.color: themeVM.outlineVariant
+            color: themeVM.surfaceContainerLow
+            radius: themeVM.radiusSmall
+
+            StyleSelectionList {
+                id: listing
+                objectName: pane.storage ? "storageStyleList" : "scriptStyleList"
+                anchors.fill: parent
+                anchors.margins: 1
+                Accessible.name: pane.heading
+                model: pane.names
+                enabled: !stylesVM.editing
+                onModelChanged: resetSelection(pane.storage ? -1 : stylesVM.currentIndex)
+                onRowChosen: row => { if (!pane.storage) stylesVM.currentIndex = row }
+                onRowActivated: row => stylesVM.beginEdit(pane.storage, row)
+            }
+        }
+
+        RowLayout {
+            spacing: 2
+            CompactIconButton {
+                text: i18n.t("New style")
+                icon.source: "qrc:/icons/add.svg"
+                enabled: !stylesVM.editing && (!pane.storage || stylesVM.catalog.length > 0)
+                onClicked: stylesVM.beginEdit(pane.storage, -1)
+            }
+            CompactIconButton {
+                text: i18n.t("Edit style")
+                icon.source: "qrc:/icons/edit.svg"
+                enabled: !stylesVM.editing && listing.selectedRows.length === 1
+                onClicked: stylesVM.beginEdit(pane.storage, listing.selectedRows[0])
+            }
+            CompactIconButton {
+                text: i18n.t("Copy style")
+                icon.source: "qrc:/icons/content_copy.svg"
+                enabled: !stylesVM.editing && listing.selectedRows.length === 1
+                onClicked: stylesVM.beginEdit(pane.storage, listing.selectedRows[0], true)
+            }
+            CompactIconButton {
+                text: i18n.t("Delete style")
+                icon.source: "qrc:/icons/delete.svg"
+                enabled: !stylesVM.editing && listing.selectedRows.length > 0
+                         && (pane.storage || listing.selectedRows.length < listing.count)
+                onClicked: {
+                    deleteDialog.isCatalog = false
+                    deleteDialog.fromStorage = pane.storage
+                    deleteDialog.rows = listing.selectedRows.slice()
+                    deleteDialog.open()
+                }
+            }
+            ToolDialogButton {
+                text: i18n.t("Sort")
+                enabled: !stylesVM.editing && listing.count > 1
+                onClicked: stylesVM.sortStyles(pane.storage)
+            }
+        }
+
+        ToolDialogButton {
+            objectName: pane.storage ? "copyToCurrentScript" : "copyToStorage"
+            Layout.fillWidth: true
+            text: pane.storage ? i18n.t("Copy to current script") : i18n.t("Copy to storage")
+            enabled: !stylesVM.editing && listing.selectedRows.length > 0
+            onClicked: stylesVM.copyStyles(pane.storage, listing.selectedRows)
+        }
+
+        ToolDialogButton {
+            id: importButton
+            Layout.fillWidth: true
+            text: i18n.t("Import styles...")
+            visible: !pane.storage
+            enabled: !stylesVM.editing
+            onClicked: importFile.open()
+        }
+        Item { Layout.preferredHeight: importButton.implicitHeight; visible: pane.storage }
+    }
+
+    Dialog {
+        id: catalogNameDialog
+        objectName: "newStyleCatalogDialog"
+        anchors.centerIn: Overlay.overlay
+        width: 360
+        modal: true
+        title: i18n.t("New storage")
+        onOpened: catalogName.forceActiveFocus()
+        onClosed: stylesVM.clearError()
+
+        contentItem: ColumnLayout {
+            TextField {
+                id: catalogName
+                Layout.fillWidth: true
+                placeholderText: i18n.t("New storage name:")
+                Accessible.name: placeholderText
+                onAccepted: if (stylesVM.createCatalog(text)) catalogNameDialog.close()
+            }
+            Label {
+                Layout.fillWidth: true
+                text: i18n.t(stylesVM.lastError)
+                color: themeVM.danger
+                wrapMode: Text.Wrap
+                visible: text.length > 0
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                ToolDialogButton { text: i18n.t("Cancel"); onClicked: catalogNameDialog.close() }
+                ToolDialogButton {
+                    text: i18n.t("New")
+                    primary: true
+                    onClicked: if (stylesVM.createCatalog(catalogName.text)) catalogNameDialog.close()
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: deleteDialog
+        objectName: "deleteStylesDialog"
+        property bool isCatalog: false
+        property bool fromStorage: false
+        property var rows: []
+        anchors.centerIn: Overlay.overlay
+        width: 360
+        modal: true
+        title: i18n.t("Confirm delete")
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: themeVM.onSurface
+                text: deleteDialog.isCatalog
+                      ? i18n.t("Delete storage \u201c%1\u201d?").arg(stylesVM.catalog)
+                      : i18n.t("Delete the selected styles?")
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                ToolDialogButton { text: i18n.t("Cancel"); onClicked: deleteDialog.close() }
+                ToolDialogButton {
+                    text: i18n.t("Delete")
+                    primary: true
+                    onClicked: {
+                        if (deleteDialog.isCatalog) stylesVM.deleteCatalog()
+                        else stylesVM.deleteStyles(deleteDialog.fromStorage, deleteDialog.rows)
+                        deleteDialog.close()
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: conflictDialog
+        objectName: "styleConflictDialog"
+        anchors.centerIn: Overlay.overlay
+        width: 390
+        modal: true
+        title: i18n.t("Style name collision")
+        closePolicy: Popup.NoAutoClose
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: themeVM.onSurface
+                text: i18n.t("A style named \u201c%1\u201d already exists. Overwrite it?").arg(stylesVM.conflictName)
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                ToolDialogButton { text: i18n.t("Cancel"); onClicked: stylesVM.cancelTransfer() }
+                ToolDialogButton { text: i18n.t("Skip"); onClicked: stylesVM.resolveConflict(false) }
+                ToolDialogButton { text: i18n.t("Overwrite"); primary: true; onClicked: stylesVM.resolveConflict(true) }
+            }
+        }
+    }
+
+    function openImportSelection(file) {
+        if (!stylesVM.prepareImport(file))
+            return
+        importList.resetSelection(-1)
+        chooseImport.open()
+        importList.forceActiveFocus()
+    }
+
+    Native.FileDialog {
+        id: importFile
+        title: i18n.t("Open subtitle file")
+        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt)"]
+        onAccepted: stylesWindow.openImportSelection(selectedFile)
+    }
+
+    Dialog {
+        id: chooseImport
+        objectName: "styleImportSelectionDialog"
+        anchors.centerIn: Overlay.overlay
+        width: 400
+        height: 370
+        modal: true
+        title: i18n.t("Choose styles to import:")
+        contentItem: ColumnLayout {
+            StyleSelectionList {
+                id: importList
+                objectName: "styleImportList"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                model: stylesVM.importNames
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                ToolDialogButton { text: i18n.t("Cancel"); onClicked: chooseImport.close() }
+                ToolDialogButton {
+                    objectName: "confirmStyleImportButton"
+                    text: i18n.t("Import")
+                    primary: true
+                    enabled: importList.selectedRows.length > 0
+                    onClicked: {
+                        const selected = importList.selectedRows.slice()
+                        chooseImport.close()
+                        stylesVM.importStyles(selected)
+                    }
+                }
+            }
+        }
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
+            stylesVM.cancelEdit()
+            stylesVM.cancelTransfer()
+        }
+    }
+
+    Connections {
+        target: documentVM
+        function onDocumentAboutToReload() {
+            deleteDialog.close()
+            chooseImport.close()
+            if (importFile.visible) importFile.close()
+        }
+    }
+
     Connections {
         target: stylesVM
         function onReloadForm() { stylesWindow.loadStyleForm() }
+        function onCurrentIndexChanged() {
+            if (!scriptPane.list.selectedRows.includes(stylesVM.currentIndex)
+                    && scriptPane.list.currentIndex !== stylesVM.currentIndex)
+                scriptPane.list.resetSelection(stylesVM.currentIndex)
+        }
+        function onConflictChanged() {
+            if (stylesVM.conflictName.length > 0) conflictDialog.open()
+            else conflictDialog.close()
+        }
     }
 
-    Component.onCompleted: loadStyleForm()
+    Component.onCompleted: {
+        loadStyleForm()
+        scriptPane.list.resetSelection(stylesVM.currentIndex)
+    }
 }

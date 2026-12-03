@@ -124,6 +124,7 @@ int runStage27AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage27BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage28AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage29AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage29BIntegrationTest(QQmlApplicationEngine &engine, bool restart);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -158,6 +159,8 @@ int main(int argc, char *argv[]) {
     bool stage27BTest = false;
     bool stage28ATest = false;
     bool stage29ATest = false;
+    bool stage29BTest = false;
+    bool stage29BRestart = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -186,18 +189,23 @@ int main(int argc, char *argv[]) {
         stage27BTest |= QByteArray(argv[i]) == "--stage27b";
         stage28ATest |= QByteArray(argv[i]) == "--stage28a";
         stage29ATest |= QByteArray(argv[i]) == "--stage29a";
+        stage29BTest |= QByteArray(argv[i]) == "--stage29b";
+        stage29BRestart |= QByteArray(argv[i]) == "--stage29b-restart";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
     reloadTest |= stage17ARestart || stage17BRestart || stage18ARestart || stage18BRestart
-               || stage26ARestart || stage26BRestart;
+               || stage26ARestart || stage26BRestart || stage29BRestart;
     QTemporaryDir testConfig(QStringLiteral("stage15-config-XXXXXX"));
     if (!reloadTest) {
         if (!testConfig.isValid()) {
             qCritical() << testConfig.errorString();
             return 1;
         }
-        qputenv("AEGISUB_QT_CONFIG_DIR", QFileInfo(testConfig.path()).absoluteFilePath().toUtf8());
+        auto configPath = QFileInfo(testConfig.path()).absoluteFilePath();
+        if (stage29BTest)
+            configPath += QStringLiteral("/\u4fbf\u643a\u6d4b\u8bd5/.qt_user");
+        qputenv("AEGISUB_QT_CONFIG_DIR", configPath.toUtf8());
     } else if (qEnvironmentVariableIsEmpty("AEGISUB_QT_CONFIG_DIR")) {
         return 1;
     }
@@ -481,6 +489,7 @@ int main(int argc, char *argv[]) {
 #ifdef AEGISUB_STAGE15_TEST
     if (stage28ATest) return runStage28AIntegrationTest(engine);
     if (stage29ATest) return runStage29AIntegrationTest(engine);
+    if (stage29BTest || stage29BRestart) return runStage29BIntegrationTest(engine, stage29BRestart);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);
