@@ -27,20 +27,43 @@ Window {
         anchors.margins: 14
         spacing: 8
 
-        Label {
+        RowLayout {
             Layout.fillWidth: true
-            text: aboutVM.appName
-            font.pixelSize: 24
-            font.bold: true
-            color: themeVM.onSurface
-        }
+            spacing: 12
 
-        Label {
-            Layout.fillWidth: true
-            text: aboutVM.versionInfo
-            font.pixelSize: 14
-            color: themeVM.onSurfaceVariant
-            wrapMode: Text.Wrap
+            Image {
+                id: aboutAppIcon
+                objectName: "aboutAppIcon"
+                Layout.preferredWidth: 56
+                Layout.preferredHeight: 56
+                Layout.alignment: Qt.AlignVCenter
+                source: "qrc:/icons/aegisub_app_icon.svg"
+                sourceSize.width: 112
+                sourceSize.height: 112
+                smooth: true
+                fillMode: Image.PreserveAspectFit
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Label {
+                    Layout.fillWidth: true
+                    text: aboutVM.appName
+                    font.pixelSize: 24
+                    font.bold: true
+                    color: themeVM.onSurface
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: aboutVM.versionInfo
+                    font.pixelSize: 14
+                    color: themeVM.onSurfaceVariant
+                    wrapMode: Text.Wrap
+                }
+            }
         }
 
         Label {

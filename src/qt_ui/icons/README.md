@@ -22,6 +22,16 @@ upstream commit for the main window top toolbar: `note_add.svg`,
 `extension.svg`, `schedule.svg`, `brush.svg`, `translate.svg`, `timer.svg`,
 `spellcheck.svg`, and `code_off.svg` (alongside the existing `zoom_in.svg`,
 `zoom_out.svg`, `aspect_ratio.svg`, and `settings.svg`).
+Stage 34 adds 3 unmodified Material Symbols Outlined 24 px icons from the same
+upstream commit for the custom integrated window title bar controls:
+`minimize.svg` (Minimize), `check_box_outline_blank.svg` (Maximize), and
+`filter_none.svg` (Restore, alongside the existing `close.svg`).
+
+`aegisub_app_icon.svg` (and the multi-resolution PNG-compressed
+`aegisub_qt.ico` generated from it for the `aegisub-qt.exe` PE icon resource)
+is the user-supplied Material You (Material 3, seed `#00BCD4`) application icon
+adapted from Material Symbols `subtitles` + `graphic_eq` (source:
+`C:\Users\yusiw\Downloads\aegisub_qt6_material_you.svg`, Apache License 2.0).
 
 Licensed under the [Apache License, Version 2.0](LICENSE). The resource bundle
 includes this notice and the upstream license alongside the icons. QML controls

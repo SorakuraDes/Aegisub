@@ -1,0 +1,51 @@
+// Zero-wxWidgets Windows resource script for aegisub-qt.exe.
+// Main application icon must appear first so Explorer uses it by default.
+IDI_AEGISUB_QT_ICON ICON "icons/aegisub_qt.ico"
+
+#include "git_version.h"
+#include <Winver.h>
+
+#ifdef _DEBUG
+    #define QT_RC_FLAG_DEBUG VS_FF_DEBUG
+#else
+    #define QT_RC_FLAG_DEBUG 0
+#endif
+
+#ifdef TAGGED_RELEASE
+    #define QT_RC_FLAG_PRERELEASE 0
+#else
+    #define QT_RC_FLAG_PRERELEASE VS_FF_PRERELEASE
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+#ifdef TAGGED_RELEASE
+FILEVERSION     RESOURCE_BASE_VERSION, BUILD_GIT_VERSION_NUMBER
+PRODUCTVERSION  RESOURCE_BASE_VERSION, 0
+#else
+FILEVERSION     BUILD_GIT_VERSION_NUMBER, BUILD_GIT_VERSION_NUMBER
+PRODUCTVERSION  BUILD_GIT_VERSION_NUMBER, 0
+#endif
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       (QT_RC_FLAG_DEBUG | QT_RC_FLAG_PRERELEASE)
+FILEOS          VOS__WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Aegisub"
+            VALUE "FileDescription",  "Aegisub Qt6 subtitle editor"
+            VALUE "FileVersion",      BUILD_GIT_VERSION_STRING
+            VALUE "InternalName",     "aegisub-qt"
+            VALUE "OriginalFilename", "aegisub-qt.exe"
+            VALUE "ProductName",      "Aegisub Qt6"
+            VALUE "ProductVersion",   BUILD_GIT_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

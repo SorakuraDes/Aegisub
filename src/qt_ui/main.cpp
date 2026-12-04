@@ -43,17 +43,23 @@
 #include "viewmodels/translation_service.h"
 #include "viewmodels/undo_manager.h"
 #include "viewmodels/video_vm.h"
+#include "windows_frameless_helper.h"
 
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QImage>
+#include <QPainter>
+#include <QPixmap>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QScopeGuard>
+#include <QSvgRenderer>
 #include <QtQml>
 #include <QWindow>
 
@@ -71,6 +77,24 @@ void showCommandUi(QQuickWindow *window, const char *id) {
 void openHelpLink(const char *url) {
     if (!QDesktopServices::openUrl(QUrl(QString::fromLatin1(url))))
         qWarning() << "Could not open help link" << url;
+}
+
+QIcon buildAppWindowIcon() {
+    QSvgRenderer renderer(QStringLiteral(":/icons/aegisub_app_icon.svg"));
+    if (!renderer.isValid())
+        return {};
+    QIcon icon;
+    for (const int sz : {16, 24, 32, 48, 64, 128, 256}) {
+        QImage image(sz, sz, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        renderer.render(&painter, QRectF(0, 0, sz, sz));
+        painter.end();
+        icon.addPixmap(QPixmap::fromImage(image));
+    }
+    return icon;
 }
 
 bool hasBodyFocus() {
@@ -140,6 +164,7 @@ int runStage32AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage32BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage32CIntegrationTest(QQmlApplicationEngine &engine);
 int runStage33IntegrationTest(QQmlApplicationEngine &engine);
+int runStage34IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -188,6 +213,7 @@ int main(int argc, char *argv[]) {
     bool stage32BTest = false;
     bool stage32CTest = false;
     bool stage33Test = false;
+    bool stage34Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -230,6 +256,7 @@ int main(int argc, char *argv[]) {
         stage32BTest |= QByteArray(argv[i]) == "--stage32b";
         stage32CTest |= QByteArray(argv[i]) == "--stage32c";
         stage33Test |= QByteArray(argv[i]) == "--stage33";
+        stage34Test |= QByteArray(argv[i]) == "--stage34";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -251,6 +278,7 @@ int main(int argc, char *argv[]) {
 #endif
     QGuiApplication app(argc, argv);
     app.setApplicationName("aegisub-qt");
+    app.setWindowIcon(buildAppWindowIcon());
 
     // Bring up the libaegisub core (paths + option store) before creating any
     // view model that reads configuration.
@@ -417,9 +445,15 @@ int main(int argc, char *argv[]) {
         QStringLiteral("Use the visualToolsVM context property"));
 
     QQmlApplicationEngine engine;
+    WindowsFramelessHelper framelessHelper;
+    framelessHelper.setDarkMode(themeVM.darkMode());
+    QObject::connect(&themeVM, &ThemeViewModel::themeChanged, &framelessHelper, [&] {
+        framelessHelper.setDarkMode(themeVM.darkMode());
+    });
     i18n.setQmlEngine(&engine);
     QObject::connect(&i18n, &TranslationService::languageChanged, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("nativeWindowRaise", QGuiApplication::platformName() != QStringLiteral("offscreen"));
+    engine.rootContext()->setContextProperty("framelessHelper", &framelessHelper);
     engine.rootContext()->setContextProperty("i18n", &i18n);
     engine.rootContext()->setContextProperty("appInfo", &appInfoVM);
     engine.rootContext()->setContextProperty("backgroundProgressVM", &backgroundProgressVM);
@@ -498,6 +532,8 @@ int main(int argc, char *argv[]) {
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!mainWindow)
         return 1;
+    framelessHelper.attachMainWindow(mainWindow,
+                                     mainWindow->findChild<QQuickItem *>(QStringLiteral("mainTitleBar")));
     registerHotkeyCommands(hotkeyVM, mainWindow, preferencesVM, themeVM, gridModel,
                            editBoxVM, documentVM, undoManager, videoVM, audioVM, karaokeVM,
                            visualToolsVM, stylingAssistantVM, translationAssistantVM, automationVM);
@@ -559,6 +595,7 @@ int main(int argc, char *argv[]) {
     if (stage32BTest) return runStage32BIntegrationTest(engine);
     if (stage32CTest) return runStage32CIntegrationTest(engine);
     if (stage33Test) return runStage33IntegrationTest(engine);
+    if (stage34Test) return runStage34IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

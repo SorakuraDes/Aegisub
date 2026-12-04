@@ -25,7 +25,7 @@ foreach dep : deps
     endif
 endforeach
 
-qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick'])
+qt6_dep = dependency('qt6', modules: ['Core', 'Gui', 'Qml', 'Quick', 'Svg'])
 
 qt6_resources = qt6.compile_resources(name: 'aegi_qrc', sources: 'resources.qrc')
 
@@ -67,6 +67,7 @@ qt6_moc = qt6.preprocess(
         'visual_overlay_item.h',
         'video_viewport_item.h',
         'audio_waveform_item.h',
+        'windows_frameless_helper.h',
     ),
     include_directories: [include_directories('.')],
     dependencies: qt6_dep,
@@ -111,6 +112,7 @@ ass_config_args = cxx.get_argument_syntax() == 'msvc' ? ['/FIass_compile_config.
 
 qt_fonts_sources = files('fonts_collector_bridge.cpp')
 qt_fonts_deps = []
+qt_win_deps = []
 if host_machine.system() == 'windows'
     qt_fonts_sources += files('font_file_lister_qt.cpp')
     qt_fonts_sources += custom_target('font-file-lister-gdi-qt-source',
@@ -120,6 +122,7 @@ if host_machine.system() == 'windows'
         command: [qt_isolate_python, ass_isolate_source, '@INPUT@', '@OUTPUT@'],
     )
     qt_fonts_deps += [cc.find_library('gdi32'), cc.find_library('dwrite')]
+    qt_win_deps += [cc.find_library('dwmapi'), cc.find_library('user32'), cc.find_library('shell32')]
 endif
 
 ass_qt_core = static_library('ass_qt_core',
@@ -236,6 +239,7 @@ qt_frontend = static_library('qt-frontend',
         'visual_overlay_item.cpp',
         'video_viewport_item.cpp',
         'audio_waveform_item.cpp',
+        'windows_frameless_helper.cpp',
         '../version.cpp',
     ),
     qt6_moc,
@@ -249,7 +253,7 @@ qt_frontend = static_library('qt-frontend',
 qt_frontend_dep = declare_dependency(
     include_directories: [libaegisub_inc, version_inc, deps_inc, include_directories('.'), include_directories('..')],
     link_with: [qt_frontend, av_qt_core, ass_qt_core, libaegisub_for_qt, libluabins],
-    dependencies: [qt6_dep] + deps_no_wx + qt_fonts_deps,
+    dependencies: [qt6_dep] + deps_no_wx + qt_fonts_deps + qt_win_deps,
 )
 
 # Keep the standard main(argc, argv) entry point without allocating a console.
@@ -258,7 +262,17 @@ if host_machine.system() == 'windows' and cxx.get_argument_syntax() == 'msvc'
     qt_gui_link_args += ['/ENTRY:mainCRTStartup']
 endif
 
-aegisub_qt = executable('aegisub-qt', 'main.cpp', qt6_resources,
+qt_windows_res = []
+if host_machine.system() == 'windows'
+    qt_windows = import('windows')
+    qt_windows_res += qt_windows.compile_resources('aegisub_qt.rc',
+        depend_files: files('icons/aegisub_qt.ico'),
+        depends: version_h,
+        include_directories: [include_directories('.'), version_inc],
+    )
+endif
+
+aegisub_qt = executable('aegisub-qt', 'main.cpp', qt6_resources, qt_windows_res,
     dependencies: qt_frontend_dep,
     cpp_args: ['/utf-8'],
     link_args: qt_gui_link_args,
@@ -299,6 +313,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage31a_integration_test.cpp',
         'stage31b_integration_test.cpp',
         'stage33_integration_test.cpp',
+        'stage34_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -463,6 +478,12 @@ test('qt-stage26b-align-video', stage15_integration_test,
 
 test('qt-stage33-toolbar', stage15_integration_test,
     args: ['--stage33'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage34-titlebar', stage15_integration_test,
+    args: ['--stage34'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

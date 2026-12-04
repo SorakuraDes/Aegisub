@@ -6,6 +6,26 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 34：自绘 Material 3 一体化顶部窗口栏与新版 Material You 应用图标
+
+基线：`feature@be043a198`（Stage 33 之后）。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **新版 Material You 应用图标**：
+  - 将用户提供的 Material You 矢量图标接入 [aegisub_app_icon.svg](../src/qt_ui/icons/aegisub_app_icon.svg) 并注册至 [resources.qrc](../src/qt_ui/resources.qrc)（来源与许可记入 [src/qt_ui/icons/README.md](../src/qt_ui/icons/README.md)）；
+  - [main.cpp](../src/qt_ui/main.cpp) 通过零 wx 的 `QSvgRenderer` 将 `:/icons/aegisub_app_icon.svg` 渲染为多尺寸（16/24/32/48/64/128/256 px）`QIcon` 并调用 `QGuiApplication::setWindowIcon(...)`，统一主窗、子窗口、任务栏与 Alt+Tab 图标；[AboutWindow.qml](../src/qt_ui/AboutWindow.qml) 与自定义标题栏同步展示该 SVG 图标；
+  - 生成 7 尺寸（16/24/32/48/64/128/256 px）PNG 压缩多分辨率 [aegisub_qt.ico](../src/qt_ui/icons/aegisub_qt.ico) 与零 wx 资源脚本 [aegisub_qt.rc](../src/qt_ui/aegisub_qt.rc)，在 [src/qt_ui/meson.build](../src/qt_ui/meson.build) 中经 `windows.compile_resources` 仅链接至 `aegisub-qt.exe`（不影响原版 `aegisub.exe`）。
+- **Win32 原生无边框窗口框架与 DWM 暗色同步**：
+  - 新增 [windows_frameless_helper.h](../src/qt_ui/windows_frameless_helper.h) / [windows_frameless_helper.cpp](../src/qt_ui/windows_frameless_helper.cpp)，仅在 `#ifdef Q_OS_WIN` 且平台插件为 `windows` 时激活（`offscreen` 安全跳过）；
+  - 保留 `WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU`，通过 `QAbstractNativeEventFilter` 处理 `WM_NCCALCSIZE`（移除原生标题栏并按 `GetSystemMetricsForDpi(SM_CXFRAME/SM_CYFRAME + SM_CXPADDEDBORDER)` 修正最大化内缩）与 `WM_NCHITTEST`（非最大化态 8 向 DPI 缩放热区 + 标题栏空白区 `HTCAPTION`；菜单项、控制按钮、弹窗/遮罩期间严格返回 `HTCLIENT`）；
+  - 为应用全部顶层窗口同步 `DWMWA_USE_IMMERSIVE_DARK_MODE`，随 Monet 深浅主题实时切换。
+- **QML 一体化自定义标题栏**：
+  - 从 `google/material-design-icons@10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` 补入官方 Material Symbols Outlined (24px) `minimize.svg`、`check_box_outline_blank.svg` 与 `filter_none.svg`（配合既有 `close.svg`）；
+  - 新增 [MainTitleBar.qml](../src/qt_ui/MainTitleBar.qml) 挂载于 [Main.qml](../src/qt_ui/Main.qml) 顶部（`MainToolbar` 正上方，高 32px），按 `[18×18 应用图标] [MenuBar 全部 9 菜单] [弹性可拖拽区 + 文档标题与未保存星标] [最小化] [最大化/还原] [关闭]` 排布，复用 Monet `surfaceContainer` / `surfaceContainerHighest` 悬浮态与 `#C42B1C` 白字关闭警示态、失焦降饱和度、支持 `i18n` 简中/英文 Tooltip（[translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp)），关闭按钮经 `Main.qml` `onClosing` Dirty Guard 保护。
+- **测试、原生复验、零 wx 审计与截图**：
+  - 新增 [stage34_integration_test.cpp](../src/qt_ui/stage34_integration_test.cpp) 注册为 `qt-stage34-titlebar`（`--stage34`）；Qt 单目标与全量双轨构建均退出 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **31/31 PASS**（退出 0）；
+  - Windows 原生平台（`-platform windows`）实跑 `--stage34` 退出 0：验证 `aegisub-qt.exe` 嵌入 `RT_GROUP_ICON`（1 组 / 7 图标）、Win32 样式保留、`WM_NCHITTEST`（`HTCAPTION`/`HTCLIENT`/`HTLEFT`/`HTRIGHT`/`HTBOTTOM`）、最大化工作区不溢出及 `DWMWA_USE_IMMERSIVE_DARK_MODE` 主/子窗同步；
+  - 全量零 wx 审计覆盖 **157/157** 个 Qt 编译单元及有效依赖记录，wx 头/宏/PCH、`0/8` wx 静态库及 5 个 Qt PE 的 wx DLL 导入均为 **0**；7 张截图（EN/zh_CN × 浅/深、880px 窄宽、最大化、About 图标，保存在 `.build-tools/stage34/`）实测标题栏文字/图标对比度 14.87:1（浅色）/ 14.17:1（深色），关闭悬浮对比度 5.66:1，无裁切或溢出。
+
 ## Stage 33：主窗口顶部工具栏
 
 基线：2026-12-04 音频打轴与时间编辑修复之后。修改限定 `src/qt_ui/`、[docs/qt6-frontend.md](qt6-frontend.md) 与 [docs/preferences-parity.md](preferences-parity.md)；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

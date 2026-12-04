@@ -13,6 +13,7 @@ class ThemeViewModel final : public QObject {
     Q_PROPERTY(int radiusSmall READ radiusSmall CONSTANT)
     Q_PROPERTY(int radiusMedium READ radiusMedium CONSTANT)
     Q_PROPERTY(int controlHeight READ controlHeight CONSTANT)
+    Q_PROPERTY(int titleBarHeight READ titleBarHeight CONSTANT)
     Q_PROPERTY(int menuBarHeight READ menuBarHeight CONSTANT)
     Q_PROPERTY(int statusBarHeight READ statusBarHeight CONSTANT)
 
@@ -26,6 +27,7 @@ public:
     int radiusSmall() const { return 4; }
     int radiusMedium() const { return 6; }
     int controlHeight() const { return 32; }
+    int titleBarHeight() const { return 32; }
     int menuBarHeight() const { return 28; }
     int statusBarHeight() const { return 24; }
 

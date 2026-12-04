@@ -2,6 +2,7 @@
   <qresource prefix="/">
     <file alias="default_hotkey.json">../libresrc/default_hotkey.json</file>
     <file>Main.qml</file>
+    <file>MainTitleBar.qml</file>
     <file>MainToolbar.qml</file>
     <file>AssistantKeys.qml</file>
     <file>StylingAssistantDialog.qml</file>
@@ -49,12 +50,14 @@
     <file>DetachedVideoWindow.qml</file>
     <file>AudioPanel.qml</file>
     <file>icons/add.svg</file>
+    <file>icons/aegisub_app_icon.svg</file>
     <file>icons/align_horizontal_left.svg</file>
     <file>icons/align_horizontal_right.svg</file>
     <file>icons/aspect_ratio.svg</file>
     <file>icons/attach_file.svg</file>
     <file>icons/brush.svg</file>
     <file>icons/center_focus_strong.svg</file>
+    <file>icons/check_box_outline_blank.svg</file>
     <file>icons/3d_rotation.svg</file>
     <file>icons/close.svg</file>
     <file>icons/code_off.svg</file>
@@ -65,11 +68,13 @@
     <file>icons/edit.svg</file>
     <file>icons/equalizer.svg</file>
     <file>icons/extension.svg</file>
+    <file>icons/filter_none.svg</file>
     <file>icons/first_page.svg</file>
     <file>icons/folder_open.svg</file>
     <file>icons/font_download.svg</file>
     <file>icons/graphic_eq.svg</file>
     <file>icons/last_page.svg</file>
+    <file>icons/minimize.svg</file>
     <file>icons/movie.svg</file>
     <file>icons/music_note.svg</file>
     <file>icons/note_add.svg</file>

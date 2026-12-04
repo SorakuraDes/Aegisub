@@ -563,6 +563,10 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Open spell checker", traditional ? QStringLiteral("開啟拼寫檢查器") : QStringLiteral("打开拼写检查器"));
         addQtLabel("Configure Aegisub", traditional ? QStringLiteral("設定 Aegisub") : QStringLiteral("配置 Aegisub"));
         addQtLabel("Cycle through tag hiding modes", traditional ? QStringLiteral("循環切換標籤隱藏模式") : QStringLiteral("循环切换标签隐藏模式"));
+        addQtLabel("Minimize", QStringLiteral("最小化"));
+        addQtLabel("Maximize", QStringLiteral("最大化"));
+        addQtLabel("Restore", traditional ? QStringLiteral("還原") : QStringLiteral("还原"));
+        addQtLabel("Close", traditional ? QStringLiteral("關閉") : QStringLiteral("关闭"));
     }
     catalog = std::move(next);
     return true;

@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 
 ApplicationWindow {
     id: mainWindow
+    objectName: "mainWindow"
     visible: true
     width: 1000
     height: 700
@@ -630,38 +631,62 @@ ApplicationWindow {
         }
     }
 
-    menuBar: MenuBar {
-        id: mainMenuBar
-        objectName: "mainMenuBar"
-        padding: 0
-        spacing: 0
-
-        background: Rectangle {
-            implicitHeight: themeVM.menuBarHeight
-            color: themeVM.surfaceContainer
+    menuBar: MainTitleBar {
+        id: mainTitleBar
+        menuBarItem: mainMenuBar
+        titleText: mainWindow.title
+        isMaximized: mainWindow.visibility === Window.Maximized
+        windowActive: mainWindow.active
+        showBottomDivider: !preferencesVM.showToolbar
+        hasOpenPopup: mainWindow.hotkeysBlocked
+        onMinimizeClicked: mainWindow.showMinimized()
+        onMaximizeRestoreClicked: {
+            if (mainWindow.visibility === Window.Maximized)
+                mainWindow.showNormal()
+            else
+                mainWindow.showMaximized()
         }
+        onCloseClicked: mainWindow.close()
 
-        delegate: MenuBarItem {
-            id: barItem
-            implicitHeight: themeVM.menuBarHeight
-            topPadding: 0
-            bottomPadding: 0
-            leftPadding: 10
-            rightPadding: 10
-
-            contentItem: Label {
-                text: barItem.text.length > 0
-                      ? barItem.text
-                      : (barItem.action ? barItem.action.text : "")
-                font.pixelSize: 13
-                color: barItem.highlighted ? Material.accent : themeVM.onSurface
-                verticalAlignment: Text.AlignVCenter
-            }
+        MenuBar {
+            id: mainMenuBar
+            objectName: "mainMenuBar"
+            parent: mainTitleBar.menuSlot
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            width: implicitWidth
+            height: themeVM.menuBarHeight
+            padding: 0
+            spacing: 0
 
             background: Rectangle {
-                color: barItem.highlighted ? themeVM.surfaceContainerHigh : "transparent"
+                implicitHeight: themeVM.menuBarHeight
+                color: "transparent"
             }
-        }
+
+            delegate: MenuBarItem {
+                id: barItem
+                implicitHeight: themeVM.menuBarHeight
+                topPadding: 0
+                bottomPadding: 0
+                leftPadding: 8
+                rightPadding: 8
+
+                contentItem: Label {
+                    text: barItem.text.length > 0
+                          ? barItem.text
+                          : (barItem.action ? barItem.action.text : "")
+                    font.pixelSize: 13
+                    color: barItem.highlighted ? Material.accent
+                         : (mainWindow.active ? themeVM.onSurface : themeVM.onSurfaceVariant)
+                    opacity: mainWindow.active || barItem.highlighted ? 1.0 : 0.72
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                background: Rectangle {
+                    radius: themeVM.radiusSmall
+                    color: barItem.highlighted ? themeVM.surfaceContainerHighest : "transparent"
+                }
+            }
 
         Menu {
             title: i18n.t("File")
@@ -1037,6 +1062,7 @@ ApplicationWindow {
                 commandId: "app/about"
             }
             CommandMenuItem { text: i18n.t("Log Window"); commandId: "app/log"}
+        }
         }
     }
 
