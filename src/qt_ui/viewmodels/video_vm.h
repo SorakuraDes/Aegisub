@@ -20,6 +20,7 @@
 class AssDialogue;
 class AssFile;
 class AudioViewModel;
+class ResampleViewModel;
 class SubtitleGridModel;
 class UndoManager;
 struct VideoFrame;
@@ -231,6 +232,9 @@ public:
     /// Deliberately not a Q_INVOKABLE: main.cpp owns both view models and calls
     /// this once after constructing them.
     void setAudioViewModel(AudioViewModel *audio);
+    void setResampleViewModel(ResampleViewModel *resample);
+    Q_INVOKABLE bool setScriptResolutionToVideo();
+    Q_INVOKABLE bool resampleScriptToVideo();
 
     /// Frame/time mapping used by the Shift Times frame mode. `end` selects the
     /// agi::vfr::END semantics (last frame on which a line ending at that time
@@ -269,6 +273,7 @@ public:
     Q_INVOKABLE bool restoreDetachedGeometry(QObject *window, QObject *owner, int panelWidth, int panelHeight);
     Q_INVOKABLE void rememberDetachedGeometry(QObject *window);
     Q_INVOKABLE bool detachedWheelZoom(int delta);
+    Q_INVOKABLE bool wheelZoom(int delta, bool controlDown, bool detachedWindow);
 
     Q_INVOKABLE void seekFrame(int frame);
     Q_INVOKABLE void stepFrame(int delta);
@@ -296,6 +301,7 @@ signals:
     void zoomPercentChanged();
     void fileOpened(const QString &path);
     void currentFrameChanged();
+    void frameStepped(int startMs, int endMs);
     void isPlayingChanged();
     void lastErrorChanged();
     void autoSeekToActiveLineChanged();
@@ -321,15 +327,17 @@ signals:
     /// e.g. "Track 2 — pcm_s16le").
     void trackSelectionRequired(const QString &path, const QString &mediaKind,
                                 const QVariantList &tracks);
+    void resolutionMismatchDetected(int scriptWidth, int scriptHeight,
+                                    int videoWidth, int videoHeight);
     /// Delivers the fully composited (video + subtitles) frame to the viewport.
     void frameReady(const QImage &frame);
 
 private:
-    bool openLocalPathImpl(const QString &path, int trackId, bool interactive);
+    bool openLocalPathImpl(const QString &path, int trackId, bool allowTrackPicker, bool allowMismatchPrompt);
     /// Shared Dummy-video opener. `persist` writes the Video/Dummy/* options.
     bool openDummyParams(int width, int height, QString fps, int length,
                          int red, int green, int blue, bool pattern, bool persist);
-    void onVideoOpened(const QString &name);
+    void onVideoOpened(const QString &name, bool allowMismatchPrompt = false);
     void rebuildKeyframes();
     void rebuildKeyframeData();
     void updateCurrentFrameIsKeyframe();
@@ -364,6 +372,7 @@ private:
     SubtitleGridModel *grid_model_;
     UndoManager *undo_manager_;
     AudioViewModel *audio_vm_ = nullptr;
+    ResampleViewModel *resample_vm_ = nullptr;
     std::unique_ptr<aegisub_qt::VideoBridge> bridge_;
 
     QString video_name_;

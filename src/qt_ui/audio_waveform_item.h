@@ -46,6 +46,7 @@ signals:
     void colorsChanged();
 
 protected:
+    void hoverEnterEvent(QHoverEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -92,4 +93,5 @@ private:
     double peaks_zoom_ = 0.0;
     std::vector<float> peak_min_;
     std::vector<float> peak_max_;
+    std::vector<float> peak_rms_;
 };

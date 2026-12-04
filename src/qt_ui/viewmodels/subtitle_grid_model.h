@@ -60,6 +60,8 @@ public:
         FoldDepthRole,
         FoldedHiddenCountRole,
         CpsRole,
+        InFrameRole,
+        CollisionRole,
     };
     Q_ENUM(Roles)
     enum FoldDisplay { NoFold, StartOpen, StartCollapsed, InsideFold, EndFold };
@@ -194,6 +196,8 @@ signals:
 
 private:
     void notifyDisplayTextChanged();
+    void notifyInFrameChanged();
+    void notifyCollisionChanged();
     QString formatDisplayText(const QString &text) const;
     int tag_display_mode_ = ShowTags;
     QString hide_overrides_char_ = QStringLiteral("\u2600");
@@ -245,8 +249,10 @@ private:
     int active_row_ = -1;
     bool cps_ignore_whitespace_ = true;
     bool cps_ignore_punctuation_ = true;
+    bool highlight_in_frame_ = true;
     QSet<int> selected_rows_;
     /// Row a Shift+Click range starts from.
     int anchor_row_ = -1;
     agi::signal::Connection commit_connection_;
+    agi::signal::Connection highlight_in_frame_connection_;
 };

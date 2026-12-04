@@ -129,6 +129,10 @@ int runStage30AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage30BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage31AIntegrationTest(QQmlApplicationEngine &engine);
 int runStage31BIntegrationTest(QQmlApplicationEngine &engine);
+int runStage31C1IntegrationTest(QQmlApplicationEngine &engine);
+int runStage31C2IntegrationTest(QQmlApplicationEngine &engine);
+int runStage31C3IntegrationTest(QQmlApplicationEngine &engine);
+int runStage31C4IntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -169,6 +173,10 @@ int main(int argc, char *argv[]) {
     bool stage30BTest = false;
     bool stage31ATest = false;
     bool stage31BTest = false;
+    bool stage31C1Test = false;
+    bool stage31C2Test = false;
+    bool stage31C3Test = false;
+    bool stage31C4Test = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -203,6 +211,10 @@ int main(int argc, char *argv[]) {
         stage30BTest |= QByteArray(argv[i]) == "--stage30b";
         stage31ATest |= QByteArray(argv[i]) == "--stage31a";
         stage31BTest |= QByteArray(argv[i]) == "--stage31b";
+        stage31C1Test |= QByteArray(argv[i]) == "--stage31c1";
+        stage31C2Test |= QByteArray(argv[i]) == "--stage31c2";
+        stage31C3Test |= QByteArray(argv[i]) == "--stage31c3";
+        stage31C4Test |= QByteArray(argv[i]) == "--stage31c4";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -335,6 +347,7 @@ int main(int argc, char *argv[]) {
     gridModel.setVideoViewModel(&videoVM);
     ShiftTimesViewModel shiftTimesVM(&script, &gridModel, &videoVM);
     ResampleViewModel resampleVM(&script, &videoVM);
+    videoVM.setResampleViewModel(&resampleVM);
     VisualToolsViewModel visualToolsVM(&script, &gridModel, &videoVM, &undoManager);
 
     // New/Open does not go through AssFile::Commit, so the style index has to
@@ -365,6 +378,10 @@ int main(int argc, char *argv[]) {
     };
     QObject::connect(&videoVM, &VideoViewModel::currentFrameChanged, &audioVM, syncVideoPosition);
     QObject::connect(&videoVM, &VideoViewModel::hasVideoChanged, &audioVM, syncVideoPosition);
+    QObject::connect(&videoVM, &VideoViewModel::frameStepped, &audioVM, [&](int startMs, int endMs) {
+        if (audioVM.playsWhenSteppingVideo() && audioVM.hasAudio())
+            audioVM.playRangeMs(startMs, endMs);
+    });
     syncVideoPosition();
 
     // QML-only wrappers that paint the media view models.
@@ -513,6 +530,10 @@ int main(int argc, char *argv[]) {
     if (stage30BTest) return runStage30BIntegrationTest(engine);
     if (stage31ATest) return runStage31AIntegrationTest(engine);
     if (stage31BTest) return runStage31BIntegrationTest(engine);
+    if (stage31C1Test) return runStage31C1IntegrationTest(engine);
+    if (stage31C2Test) return runStage31C2IntegrationTest(engine);
+    if (stage31C3Test) return runStage31C3IntegrationTest(engine);
+    if (stage31C4Test) return runStage31C4IntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

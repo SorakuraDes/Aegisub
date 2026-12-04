@@ -86,6 +86,9 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
             "Audio/Display/Draw/Keyframes in Karaoke Mode",
             "Audio/Display/Draw/Cursor Time", "Audio/Display/Draw/Video Position",
             "Audio/Display/Draw/Seconds",
+            "Audio/Auto/Focus", "Audio/Plays When Stepping Video",
+            "Audio/Inactive Lines Display Mode", "Audio/Display/Draw/Inactive Comments",
+            "Audio/Display/Waveform Style",
         };
         for (const auto *key : render_options)
             render_option_connections_.push_back(OPT_SUB(key, [this] { refreshRenderOptions(); }));
@@ -123,7 +126,65 @@ void AudioViewModel::refreshRenderOptions() {
     draw_cursor_time_ = OPT_GET("Audio/Display/Draw/Cursor Time")->GetBool();
     draw_video_position_ = OPT_GET("Audio/Display/Draw/Video Position")->GetBool();
     draw_seconds_ = OPT_GET("Audio/Display/Draw/Seconds")->GetBool();
+    auto_focus_ = OPT_GET("Audio/Auto/Focus")->GetBool();
+    plays_when_stepping_video_ = OPT_GET("Audio/Plays When Stepping Video")->GetBool();
+    inactive_lines_mode_ = std::clamp<int>(int(OPT_GET("Audio/Inactive Lines Display Mode")->GetInt()), 0, 3);
+    draw_inactive_comments_ = OPT_GET("Audio/Display/Draw/Inactive Comments")->GetBool();
+    waveform_style_ = std::clamp<int>(int(OPT_GET("Audio/Display/Waveform Style")->GetInt()), 0, 1);
     emit renderOptionsChanged();
+}
+
+std::vector<AudioViewModel::InactiveLineRange> AudioViewModel::inactiveLineRanges(
+    int view_start_ms, int view_end_ms) const {
+    std::vector<InactiveLineRange> ranges;
+    if (inactive_lines_mode_ <= 0 || !grid_model_)
+        return ranges;
+
+    const int count = grid_model_->lineCount();
+    const int active = grid_model_->activeRow();
+    const bool filter_view = view_end_ms > view_start_ms;
+    const auto eligible = [this](const AssDialogue *line) {
+        return line && (draw_inactive_comments_ || !line->Comment);
+    };
+    const auto appendIfVisible = [&](const AssDialogue *line) {
+        if (!line)
+            return;
+        const int start_ms = std::max(0, int(line->Start));
+        const int end_ms = std::max(start_ms, int(line->End));
+        if (filter_view && (end_ms < view_start_ms || start_ms > view_end_ms))
+            return;
+        ranges.push_back({start_ms, end_ms});
+    };
+
+    if (inactive_lines_mode_ == 1 || inactive_lines_mode_ == 2) {
+        const int start_prev = active >= 0 ? active - 1 : count - 1;
+        for (int row = start_prev; row >= 0; --row) {
+            const AssDialogue *line = grid_model_->dialogueAt(row);
+            if (eligible(line)) {
+                appendIfVisible(line);
+                break;
+            }
+        }
+        if (inactive_lines_mode_ == 2 && active >= 0) {
+            for (int row = active + 1; row < count; ++row) {
+                const AssDialogue *line = grid_model_->dialogueAt(row);
+                if (eligible(line)) {
+                    appendIfVisible(line);
+                    break;
+                }
+            }
+        }
+        return ranges;
+    }
+
+    for (int row = 0; row < count; ++row) {
+        if (row == active)
+            continue;
+        const AssDialogue *line = grid_model_->dialogueAt(row);
+        if (eligible(line))
+            appendIfVisible(line);
+    }
+    return ranges;
 }
 
 void AudioViewModel::setVideoTimeMs(int ms) {
@@ -817,8 +878,9 @@ double AudioViewModel::viewportWidthPx() const { return viewport_width_px_; }
 
 void AudioViewModel::computePeaks(int64_t start_sample, int64_t end_sample, int width,
                                   std::vector<float> &out_min,
-                                  std::vector<float> &out_max) const {
-    bridge_.ComputePeaks(start_sample, end_sample, width, out_min, out_max);
+                                  std::vector<float> &out_max,
+                                  std::vector<float> *out_rms) const {
+    bridge_.ComputePeaks(start_sample, end_sample, width, out_min, out_max, out_rms);
 }
 
 void AudioViewModel::setSpectrumMode(bool enabled) {

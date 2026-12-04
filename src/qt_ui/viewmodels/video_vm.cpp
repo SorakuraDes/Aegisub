@@ -15,6 +15,7 @@
 #include "video_vm.h"
 
 #include "audio_vm.h"
+#include "resample_vm.h"
 
 #include "../video_bridge.h"
 #include "../commit_bridge.h"
@@ -1015,13 +1016,13 @@ void VideoViewModel::setAutoSeekToActiveLine(bool enabled) {
 
 bool VideoViewModel::openVideo(const QUrl &url) {
     if (url.isLocalFile())
-        return openLocalPathImpl(url.toLocalFile(), -1, true);
+        return openLocalPathImpl(url.toLocalFile(), -1, true, true);
     setError(QStringLiteral("Only local files are supported"));
     return false;
 }
 
 bool VideoViewModel::openLocalPath(const QString &path) {
-    return openLocalPathImpl(path, -1, false);
+    return openLocalPathImpl(path, -1, false, false);
 }
 
 bool VideoViewModel::openLocalPathWithTrack(const QString &path, int trackId) {
@@ -1029,14 +1030,15 @@ bool VideoViewModel::openLocalPathWithTrack(const QString &path, int trackId) {
         setError(QStringLiteral("No video track selected"));
         return false;
     }
-    return openLocalPathImpl(path, trackId, false);
+    return openLocalPathImpl(path, trackId, false, true);
 }
 
 void VideoViewModel::cancelPendingTrackSelection() {
     pending_track_path_.clear();
 }
 
-bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool interactive) {
+bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId,
+                                       bool allowTrackPicker, bool allowMismatchPrompt) {
     if (path.isEmpty()) {
         setError(QStringLiteral("No video path given"));
         return false;
@@ -1064,7 +1066,7 @@ bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
 
     int chosen_track = trackId;
     if (chosen_track < 0) {
-        if (interactive && tracks.size() > 1) {
+        if (allowTrackPicker && tracks.size() > 1) {
             pending_track_path_ = info.absoluteFilePath();
             emit trackSelectionRequired(pending_track_path_, QStringLiteral("video"),
                                         tracksToVariantList(tracks));
@@ -1086,7 +1088,7 @@ bool VideoViewModel::openLocalPathImpl(const QString &path, int trackId, bool in
     dummy_fps_string_.clear();
     dummy_color_.clear();
     dummy_pattern_ = false;
-    onVideoOpened(info.fileName());
+    onVideoOpened(info.fileName(), allowMismatchPrompt);
     applyProviderAspectRatio();
 
     if (audio_vm_)
@@ -1404,9 +1406,20 @@ void VideoViewModel::rememberDetachedGeometry(QObject *object) {
 }
 
 bool VideoViewModel::detachedWheelZoom(int delta) {
-    if (!detached_ || !delta || OPT_GET("Video/Disable Scroll Zoom")->GetBool()) return false;
-    const int direction = delta > 0 ? 1 : -1;
-    zoomStep(OPT_GET("Video/Reverse Zoom")->GetBool() ? -direction : direction);
+    return wheelZoom(delta, false, true);
+}
+
+bool VideoViewModel::wheelZoom(int delta, bool controlDown, bool detachedWindow) {
+    if (!hasVideo() || !delta || (config::opt && OPT_GET("Video/Disable Scroll Zoom")->GetBool()))
+        return false;
+    int direction = delta > 0 ? 1 : -1;
+    if (config::opt && OPT_GET("Video/Reverse Zoom")->GetBool())
+        direction = -direction;
+    const bool defaultToVideo = config::opt && OPT_GET("Video/Default to Video Zoom")->GetBool();
+    const bool videoZoomMode = (controlDown != defaultToVideo);
+    if (!detachedWindow && !videoZoomMode)
+        return false;
+    zoomStep(direction);
     return true;
 }
 
@@ -1470,6 +1483,15 @@ void VideoViewModel::stepFrame(int delta) {
 
     stopPlayback();
     seekFrame(current_frame_ + delta);
+    if (bridge_) {
+        const int start_ms = std::max(0, bridge_->TimeAtFrame(current_frame_));
+        int end_ms = current_frame_ + 1 < frameCount()
+            ? bridge_->TimeAtFrame(current_frame_ + 1)
+            : start_ms + 40;
+        if (end_ms <= start_ms)
+            end_ms = start_ms + 40;
+        emit frameStepped(start_ms, end_ms);
+    }
 }
 
 void VideoViewModel::stepFrameLarge(int direction) {
@@ -1607,6 +1629,34 @@ void VideoViewModel::setAudioViewModel(AudioViewModel *audio) {
             this, &VideoViewModel::onAudioLinePlaybackStarted);
 }
 
+void VideoViewModel::setResampleViewModel(ResampleViewModel *resample) {
+    resample_vm_ = resample;
+}
+
+bool VideoViewModel::setScriptResolutionToVideo() {
+    if (!file_ || !hasVideo() || videoWidth() <= 0 || videoHeight() <= 0)
+        return false;
+    const int vx = videoWidth();
+    const int vy = videoHeight();
+    if (file_->GetScriptInfoAsInt("PlayResX") == vx &&
+        file_->GetScriptInfoAsInt("PlayResY") == vy)
+        return true;
+    file_->SetScriptInfo("PlayResX", std::to_string(vx));
+    file_->SetScriptInfo("PlayResY", std::to_string(vy));
+    aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
+    reloadSubtitlesAndRedraw();
+    return true;
+}
+
+bool VideoViewModel::resampleScriptToVideo() {
+    if (!resample_vm_ || !hasVideo() || videoWidth() <= 0 || videoHeight() <= 0)
+        return false;
+    const bool ok = resample_vm_->apply(QString::number(videoWidth()), QString::number(videoHeight()));
+    if (ok)
+        reloadSubtitlesAndRedraw();
+    return ok;
+}
+
 int VideoViewModel::frameAtTimeMs(int ms, bool end) const {
     if (!hasVideo())
         return 0;
@@ -1625,31 +1675,60 @@ void VideoViewModel::handleDocumentReload() {
     reloadSubtitlesAndRedraw();
 }
 
-void VideoViewModel::onVideoOpened(const QString &name) {
+void VideoViewModel::onVideoOpened(const QString &name, bool allowMismatchPrompt) {
     video_name_ = name;
     resetError();
     resetPan();
 
-    // Video/Default Zoom is a 12.5% step index in the original dialog. The Qt
-    // zoom property is integral, so odd steps are rounded to the nearest 1%.
+    // Video/Default Zoom is a 12.5% step index in the original dialog. The wx
+    // default (index 7, "100%") is mapped to Qt's Fit mode so opening a video
+    // never renders it at native size and crops it in a smaller panel. Other
+    // explicit steps still apply native 12.5%-300% zoom.
     if (config::opt) {
         const int default_zoom = std::clamp<int>(int(OPT_GET("Video/Default Zoom")->GetInt()), 0, 23);
-        setZoomPercent(int(std::lround((default_zoom + 1) * 12.5)));
+        if (default_zoom == 7)
+            setZoomPercent(0);
+        else
+            setZoomPercent(int(std::lround((default_zoom + 1) * 12.5)));
     }
 
     stopPlayback();
     current_frame_ = -1;
     pending_track_path_.clear();
 
+    bool check_mismatch = false;
+    int mismatch_sx = 0;
+    int mismatch_sy = 0;
     if (file_ && !file_path_.isEmpty() && config::opt &&
-        OPT_GET("Subtitle/Default Resolution/Auto")->GetBool() &&
         videoWidth() > 0 && videoHeight() > 0) {
-        const bool missingX = file_->GetScriptInfoAsInt("PlayResX") <= 0;
-        const bool missingY = file_->GetScriptInfoAsInt("PlayResY") <= 0;
-        if (missingX) file_->SetScriptInfo("PlayResX", std::to_string(videoWidth()));
-        if (missingY) file_->SetScriptInfo("PlayResY", std::to_string(videoHeight()));
-        if (missingX || missingY)
+        const int sx = file_->GetScriptInfoAsInt("PlayResX");
+        const int sy = file_->GetScriptInfoAsInt("PlayResY");
+        const int vx = videoWidth();
+        const int vy = videoHeight();
+        if (sx <= 0 && sy <= 0) {
+            if (OPT_GET("Subtitle/Default Resolution/Auto")->GetBool()) {
+                file_->SetScriptInfo("PlayResX", std::to_string(vx));
+                file_->SetScriptInfo("PlayResY", std::to_string(vy));
+                aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
+            }
+        } else if ((sx <= 0 || sy <= 0) && OPT_GET("Subtitle/Default Resolution/Auto")->GetBool()) {
+            if (sx <= 0) file_->SetScriptInfo("PlayResX", std::to_string(vx));
+            if (sy <= 0) file_->SetScriptInfo("PlayResY", std::to_string(vy));
             aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
+        } else if (sx > 0 && sy > 0 && !(sx % vx == 0 && sy % vy == 0)) {
+            const int mode = std::clamp<int>(int(OPT_GET("Video/Script Resolution Mismatch")->GetInt()), 0, 3);
+            if (mode == 2) {
+                file_->SetScriptInfo("PlayResX", std::to_string(vx));
+                file_->SetScriptInfo("PlayResY", std::to_string(vy));
+                aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
+            } else if (mode == 3 && resample_vm_) {
+                resample_vm_->apply(QString::number(vx), QString::number(vy));
+            } else if (mode == 1 && allowMismatchPrompt) {
+                check_mismatch = true;
+                mismatch_sx = sx;
+                mismatch_sy = sy;
+            }
+        }
     }
     subtitle_reload_timer_.stop();
     visual_reload_pending_ = false;
@@ -1673,6 +1752,9 @@ void VideoViewModel::onVideoOpened(const QString &name) {
         seekFrame(bridge_->FrameAtTimeStart(start_ms));
     else
         seekFrame(0);
+
+    if (check_mismatch)
+        emit resolutionMismatchDetected(mismatch_sx, mismatch_sy, videoWidth(), videoHeight());
 }
 
 void VideoViewModel::setCurrentFrame(int frame, bool redraw) {

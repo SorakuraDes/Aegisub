@@ -40,10 +40,11 @@ int runStage31BIntegrationTest(QQmlApplicationEngine &engine) {
           !audio->drawCursorTime() && !audio->drawVideoPosition() && !audio->drawSeconds(),
           "audio view model did not adopt waveform options");
 
-    // Video/Default Zoom is applied on every open (index 7 = 100%, index 23 = 300%).
+    // Video/Default Zoom index 7 is the wx "100%" default, mapped to Qt Fit so
+    // a smaller panel does not crop the frame; other steps stay native zoom.
     CHECK(prefs->setOption(QStringLiteral("Video/Default Zoom"), 7) &&
           video->openDummyVideo(640, 360, 25, 200), "cannot open dummy video at default zoom");
-    CHECK(video->zoomPercent() == 100, "default zoom 100% not applied:" << video->zoomPercent());
+    CHECK(video->zoomPercent() == 0, "default zoom did not map to Fit:" << video->zoomPercent());
     CHECK(prefs->setOption(QStringLiteral("Video/Default Zoom"), 23) &&
           video->openDummyVideo(640, 360, 25, 200), "cannot reopen dummy video at 300%");
     CHECK(video->zoomPercent() == 300, "default zoom 300% not applied:" << video->zoomPercent());
@@ -92,3 +93,12 @@ int runStage31BIntegrationTest(QQmlApplicationEngine &engine) {
     qInfo() << "Stage 31B passed";
     return 0;
 }
+
+#undef CHECK
+#include "stage31c1_integration_test.cpp"
+#undef CHECK
+#include "stage31c2_integration_test.cpp"
+#undef CHECK
+#include "stage31c3_integration_test.cpp"
+#undef CHECK
+#include "stage31c4_integration_test.cpp"

@@ -352,9 +352,12 @@ Item {
                     when: root.presentationActive
                 }
                 WheelHandler {
-                    enabled: root.detached && root.presentationActive
+                    enabled: videoVM.hasVideo && root.presentationActive
                     blocking: false
-                    onWheel: event => event.accepted = videoVM.detachedWheelZoom(event.angleDelta.y)
+                    onWheel: event => event.accepted = videoVM.wheelZoom(
+                        event.angleDelta.y,
+                        (event.modifiers & Qt.ControlModifier) !== 0,
+                        root.detached)
                 }
                 zoomPercent: videoVM.zoomPercent
                 aspectRatio: videoVM.displayAspectRatio

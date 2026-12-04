@@ -15,6 +15,7 @@ class AssSyntaxHighlighter : public QSyntaxHighlighter {
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
     Q_PROPERTY(SpellService *spellService READ spellService WRITE setSpellService)
     Q_PROPERTY(bool templateLine READ templateLine WRITE setTemplateLine)
+    Q_PROPERTY(bool underlineDrawingEndpoints READ underlineDrawingEndpoints WRITE setUnderlineDrawingEndpoints NOTIFY underlineDrawingEndpointsChanged)
     Q_PROPERTY(QVariantMap colors READ colors WRITE setColors NOTIFY colorsChanged)
 
 public:
@@ -25,6 +26,8 @@ public:
     void setSpellService(SpellService *service);
     bool templateLine() const { return template_line_; }
     void setTemplateLine(bool value);
+    bool underlineDrawingEndpoints() const { return underline_drawing_endpoints_; }
+    void setUnderlineDrawingEndpoints(bool value);
     QColor primary() const { return primary_; }
     void setPrimary(const QColor &color);
     bool darkMode() const { return dark_; }
@@ -37,6 +40,7 @@ signals:
     void primaryChanged();
     void darkModeChanged();
     void colorsChanged();
+    void underlineDrawingEndpointsChanged();
 
 protected:
     void highlightBlock(const QString &text) override;
@@ -46,6 +50,7 @@ private:
     QPointer<QQuickTextDocument> target_;
     QPointer<SpellService> spell_service_;
     bool template_line_ = false;
+    bool underline_drawing_endpoints_ = true;
     QVariantMap colors_;
     QColor primary_{0x80, 0xde, 0xea};
     bool dark_ = true;

@@ -61,11 +61,45 @@ SubtitleGridModel::SubtitleGridModel(AssFile *file, UndoManager *undoManager, QO
     if (undo_manager_)
         connect(undo_manager_, &UndoManager::restored, this, &SubtitleGridModel::onRestored);
 
+    if (config::opt) {
+        highlight_in_frame_ = OPT_GET("Subtitle/Grid/Highlight Subtitles in Frame")->GetBool();
+        highlight_in_frame_connection_ = OPT_SUB("Subtitle/Grid/Highlight Subtitles in Frame", [this] {
+            const bool enabled = OPT_GET("Subtitle/Grid/Highlight Subtitles in Frame")->GetBool();
+            if (enabled == highlight_in_frame_)
+                return;
+            highlight_in_frame_ = enabled;
+            notifyInFrameChanged();
+        });
+    }
+
     refresh();
 }
 
 void SubtitleGridModel::setVideoViewModel(VideoViewModel *video) {
+    if (video_vm_ == video)
+        return;
+    if (video_vm_)
+        disconnect(video_vm_, nullptr, this, nullptr);
     video_vm_ = video;
+    if (video_vm_) {
+        connect(video_vm_, &VideoViewModel::currentFrameChanged,
+                this, &SubtitleGridModel::notifyInFrameChanged);
+        connect(video_vm_, &VideoViewModel::hasVideoChanged,
+                this, &SubtitleGridModel::notifyInFrameChanged);
+        connect(video_vm_, &VideoViewModel::timecodesChanged,
+                this, &SubtitleGridModel::notifyInFrameChanged);
+    }
+    notifyInFrameChanged();
+}
+
+void SubtitleGridModel::notifyInFrameChanged() {
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {InFrameRole});
+}
+
+void SubtitleGridModel::notifyCollisionChanged() {
+    if (rowCount() > 0)
+        emit dataChanged(index(0), index(rowCount() - 1), {CollisionRole});
 }
 
 void SubtitleGridModel::setCpsIgnoreOptions(bool whitespace, bool punctuation) {
@@ -130,6 +164,7 @@ void SubtitleGridModel::emitActiveChanged(int previous) {
         if (visible >= 0)
             emit dataChanged(index(visible), index(visible), {ActiveRole});
     }
+    notifyCollisionChanged();
     emit activeRowChanged();
 }
 
@@ -255,6 +290,8 @@ void SubtitleGridModel::onFileCommitted(int type, const AssDialogue *single_line
 
         if (row >= 0) {
             notifyRowUpdated(row);
+            if ((type & AssFile::COMMIT_DIAG_TIME) != 0 && row == active_row_)
+                notifyCollisionChanged();
             return;
         }
     }
@@ -652,6 +689,19 @@ QVariant SubtitleGridModel::data(const QModelIndex &index, int role) const {
             return line->Comment;
         case SelectedRole:
             return selected_rows_.contains(doc);
+        case InFrameRole: {
+            if (!highlight_in_frame_ || !video_vm_ || !video_vm_->hasVideo())
+                return false;
+            const int frame = video_vm_->currentFrame();
+            if (frame < 0)
+                return false;
+            return video_vm_->frameAtTimeMs(int(line->Start), false) <= frame
+                && video_vm_->frameAtTimeMs(int(line->End), true) >= frame;
+        }
+        case CollisionRole: {
+            const AssDialogue *active = dialogueAt(active_row_);
+            return active && line != active && line->CollidesWith(active);
+        }
         default:
             return {};
     }
@@ -676,6 +726,8 @@ QHash<int, QByteArray> SubtitleGridModel::roleNames() const {
         { FoldDepthRole, "foldDepth" },
         { FoldedHiddenCountRole, "foldedHiddenCount" },
         { CpsRole, "cps" },
+        { InFrameRole, "inFrame" },
+        { CollisionRole, "isCollision" },
     };
 }
 

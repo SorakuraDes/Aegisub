@@ -41,6 +41,7 @@ constexpr Setting settings[] = {
     {"App/Auto/Load Linked Files", 0, 2}, {"App/Dark Mode"}, {"Tool/Preferences/Page", 0, lastPreferencePage},
     {"Timing/Default Duration", 0, 36000}, {"Audio/Lock Scroll on Cursor"}, {"Audio/Snap/Enable"},
     {"Audio/Snap/Distance", 0, 25}, {"Audio/Wheel Default to Zoom"}, {"Audio/Medusa Timing Hotkeys"},
+    {"App/Call Tips"}, {"Subtitle/Time Edit/Insert Mode"},
     {"Subtitle/Edit Box/Soft Line Break"},
     {"Video/Subtitle Sync"}, {"Video/Open Audio"},
     {"Subtitle/Default Resolution/Auto"}, {"Subtitle/Default Resolution/Width", 1, 32768}, {"Subtitle/Default Resolution/Height", 1, 32768},
@@ -62,8 +63,14 @@ constexpr Setting settings[] = {
     {"Audio/Display/Draw/Keyframes in Karaoke Mode"},
     {"Audio/Display/Draw/Cursor Time"}, {"Audio/Display/Draw/Video Position"},
     {"Audio/Display/Draw/Seconds"},
+    {"Audio/Auto/Focus"}, {"Audio/Plays When Stepping Video"},
+    {"Audio/Inactive Lines Display Mode", 0, 3}, {"Audio/Display/Draw/Inactive Comments"},
+    {"Audio/Display/Waveform Style", 0, 1},
     {"Video/Default Zoom", 0, 23},
-    {"Subtitle/Grid/Focus Allow"}, {"Tool/Visual/Shape Handle Size", 1, 15},
+    {"Tool/Visual/Autohide"}, {"Video/Default to Video Zoom"},
+    {"Video/Script Resolution Mismatch", 0, 3},
+    {"Subtitle/Grid/Focus Allow"}, {"Subtitle/Grid/Highlight Subtitles in Frame"},
+    {"Tool/Visual/Shape Handle Size", 1, 15},
     {"Colour/Visual Tools/Lines Secondary"}, {"Colour/Visual Tools/Highlight Secondary"},
     {"Path/Dictionary"}, {"Path/Screenshot"},
     {"Video/Disable Scroll Zoom"}, {"Video/Reverse Zoom"},
@@ -74,18 +81,30 @@ constexpr Setting settings[] = {
     {"Subtitle/Character Counter/CPS Warning Threshold", 0, 1000},
     {"Subtitle/Character Counter/CPS Error Threshold", 0, 1000},
     {"Subtitle/Character Counter/Ignore Whitespace"}, {"Subtitle/Character Counter/Ignore Punctuation"},
-    {"Path/Automation/Include"}, {"Path/Automation/Autoload"}, {"Automation/Trace Level", 0, 5},
+    {"Path/Automation/Base"}, {"Path/Automation/Include"}, {"Path/Automation/Autoload"}, {"Automation/Trace Level", 0, 5},
     {"Colour/Audio Display/Play Cursor"}, {"Colour/Audio Display/Line boundary Start"},
-    {"Colour/Audio Display/Line boundary End"}, {"Colour/Audio Display/Keyframe"},
-    {"Colour/Audio Display/Syllable Boundaries"},
-    {"Colour/Subtitle/Syntax/Normal"}, {"Colour/Subtitle/Syntax/Brackets"},
+    {"Colour/Audio Display/Line boundary End"}, {"Colour/Audio Display/Line Boundary Inactive Line"},
+    {"Colour/Audio Display/Keyframe"},
+    {"Colour/Audio Display/Syllable Boundaries"}, {"Colour/Audio Display/Seconds Line"},
+    {"Colour/Subtitle/Background"},
+    {"Colour/Subtitle/Syntax/Normal"}, {"Colour/Subtitle/Syntax/Comment"},
+    {"Colour/Subtitle/Syntax/Drawing Command"}, {"Colour/Subtitle/Syntax/Drawing X"},
+    {"Colour/Subtitle/Syntax/Drawing Y"}, {"Colour/Subtitle/Syntax/Underline/Drawing Endpoint"},
+    {"Colour/Subtitle/Syntax/Brackets"}, {"Colour/Subtitle/Syntax/Slashes"},
     {"Colour/Subtitle/Syntax/Tags"}, {"Colour/Subtitle/Syntax/Parameters"},
-    {"Colour/Subtitle/Syntax/Error"}, {"Colour/Subtitle/Syntax/Line Break"},
+    {"Colour/Subtitle/Syntax/Error"}, {"Colour/Subtitle/Syntax/Background/Error"},
+    {"Colour/Subtitle/Syntax/Line Break"},
+    {"Colour/Subtitle/Syntax/Karaoke Template"}, {"Colour/Subtitle/Syntax/Karaoke Variable"},
     {"Colour/Subtitle Grid/Standard"}, {"Colour/Subtitle Grid/Selection"},
+    {"Colour/Subtitle Grid/Collision"},
     {"Colour/Subtitle Grid/Active Border"}, {"Colour/Subtitle Grid/CPS Error"},
     {"Colour/Subtitle Grid/Background/Background"}, {"Colour/Subtitle Grid/Background/Selection"},
-    {"Colour/Subtitle Grid/Background/Comment"}, {"Colour/Subtitle Grid/Background/Open Fold"},
-    {"Colour/Subtitle Grid/Background/Closed Fold"}, {"Colour/Visual Tools/Lines Primary"},
+    {"Colour/Subtitle Grid/Background/Inframe"},
+    {"Colour/Subtitle Grid/Background/Comment"}, {"Colour/Subtitle Grid/Background/Selected Comment"},
+    {"Colour/Subtitle Grid/Background/Open Fold"}, {"Colour/Subtitle Grid/Background/Closed Fold"},
+    {"Colour/Subtitle Grid/Header"}, {"Colour/Subtitle Grid/Left Column"},
+    {"Colour/Subtitle Grid/Lines"},
+    {"Colour/Visual Tools/Lines Primary"},
     {"Colour/Visual Tools/Highlight Primary"}, {"Colour/Visual Tools/Shaded Area Alpha", 0, 1},
 };
 
@@ -320,6 +339,11 @@ QVariantMap PreferencesViewModel::groupColors(const QString &group) const {
     const QString prefix = QString::fromLatin1(info->prefix);
     for (auto it = values_.lowerBound(prefix); it != values_.cend() && it.key().startsWith(prefix); ++it)
         colors.insert(it.key().mid(prefix.size()), it.value());
+    if (group == QLatin1String("syntax")) {
+        const QString bgKey = QStringLiteral("Colour/Subtitle/Background");
+        if (values_.contains(bgKey))
+            colors.insert(QStringLiteral("Background"), values_.value(bgKey));
+    }
     return colors;
 }
 
@@ -338,7 +362,7 @@ QColor PreferencesViewModel::effectiveColor(const QString &group, const QString 
 bool PreferencesViewModel::setColorOverride(const QString &group, const QString &key, const QColor &color) {
     const auto *info = colorGroup(group);
     if (!info) return false;
-    const QString fullKey = QString::fromLatin1(info->prefix) + key;
+    const QString fullKey = key.startsWith(QLatin1String("Colour/")) ? key : QString::fromLatin1(info->prefix) + key;
     if (option(fullKey).metaType() != QMetaType::fromType<QColor>()) return false;
     return setOption(fullKey, color);
 }
@@ -346,7 +370,7 @@ bool PreferencesViewModel::setColorOverride(const QString &group, const QString 
 bool PreferencesViewModel::clearColorOverride(const QString &group, const QString &key) {
     const auto *info = colorGroup(group);
     if (!config::opt || !info) return false;
-    const QString fullKey = QString::fromLatin1(info->prefix) + key;
+    const QString fullKey = key.startsWith(QLatin1String("Colour/")) ? key : QString::fromLatin1(info->prefix) + key;
     if (!values_.contains(fullKey)) return false;
     auto *opt = config::opt->Get(fullKey.toStdString());
     if (opt->IsDefault()) return retrySave();
@@ -357,6 +381,9 @@ bool PreferencesViewModel::clearColorOverride(const QString &group, const QStrin
 bool PreferencesViewModel::autoSave() const { return option("App/Auto/Save").toBool(); }
 void PreferencesViewModel::setAutoSave(bool value) { setOption(QStringLiteral("App/Auto/Save"), value); }
 bool PreferencesViewModel::syntaxHighlighting() const { return option("Subtitle/Highlight/Syntax").toBool(); }
+bool PreferencesViewModel::underlineDrawingEndpoints() const {
+    return option("Colour/Subtitle/Syntax/Underline/Drawing Endpoint").toBool();
+}
 int PreferencesViewModel::editFontSize() const { return std::clamp(option("Subtitle/Edit Box/Font Size").toInt(), 3, 42); }
 int PreferencesViewModel::gridFontSize() const { return std::clamp(option("Subtitle/Grid/Font Size").toInt(), 3, 42); }
 QString PreferencesViewModel::hideOverridesChar() const { return option("Subtitle/Grid/Hide Overrides Char").toString(); }

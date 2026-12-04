@@ -57,11 +57,12 @@ public:
     int64_t SampleCount() const;
     int DurationMs() const;
 
-    /// min/max amplitude in [-1, 1] for `width` columns covering
-    /// [start_sample, end_sample). Out-of-range or not-yet-decoded samples
-    /// become 0; this never throws.
+    /// min/max amplitude in [-1, 1] and optional RMS average in [0, 1] for
+    /// `width` columns covering [start_sample, end_sample). Out-of-range or
+    /// not-yet-decoded samples become 0; this never throws.
     void ComputePeaks(int64_t start_sample, int64_t end_sample, int width,
-                      std::vector<float> &out_min, std::vector<float> &out_max) const;
+                      std::vector<float> &out_min, std::vector<float> &out_max,
+                      std::vector<float> *out_rms = nullptr) const;
 
     /// Column-major normalized dB levels; bin 0 is DC, bin 256 is Nyquist.
     static constexpr int spectrumBins = 257;

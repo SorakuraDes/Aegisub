@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QHoverEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
@@ -50,6 +51,7 @@ AudioWaveformItem::AudioWaveformItem(QQuickItem *parent)
 {
     setOpaquePainting(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
+    setAcceptHoverEvents(true);
 }
 
 QObject *AudioWaveformItem::karaokeViewModel() const { return karaoke_; }
@@ -302,7 +304,7 @@ void AudioWaveformItem::refreshPeaks() {
 
     const int end_ms = view_start + visibleMs();
     vm_->computePeaks(vm_->msToSample(view_start), vm_->msToSample(end_ms), columns,
-                      peak_min_, peak_max_);
+                      peak_min_, peak_max_, &peak_rms_);
     peaks_valid_ = true;
     peaks_width_ = columns;
     peaks_view_start_ = view_start;
@@ -403,11 +405,17 @@ void AudioWaveformItem::paint(QPainter *painter) {
 
     if (!show_spectrum && peaks_valid_) {
         const int columns = std::min<int>(peaks_width_, int(peak_min_.size()));
+        const bool show_average = vm_->waveformStyle() == 1;
         QPen outside_pen(kWaveOutside);
         outside_pen.setWidthF(1.0);
         QPen inside_pen(kWaveInside);
         inside_pen.setWidthF(1.0);
+        QPen rms_outside_pen(kWaveOutside.lighter(135));
+        rms_outside_pen.setWidthF(1.0);
+        QPen rms_inside_pen(kWaveInside.lighter(135));
+        rms_inside_pen.setWidthF(1.0);
         bool inside = false;
+        painter->setPen(outside_pen);
         for (int x = 0; x < columns; ++x) {
             const double column_x = x + 0.5;
             const bool selected = column_x >= sel_left && column_x < sel_right;
@@ -421,7 +429,42 @@ void AudioWaveformItem::paint(QPainter *painter) {
             double y_bottom = center_y - low * amplitude;
             if (y_bottom - y_top < 1.0)
                 y_bottom = y_top + 1.0;
-            painter->drawLine(QPointF(x + 0.5, y_top), QPointF(x + 0.5, y_bottom));
+            painter->drawLine(QPointF(column_x, y_top), QPointF(column_x, y_bottom));
+            if (show_average && size_t(x) < peak_rms_.size()) {
+                const double rms = std::clamp(double(peak_rms_[size_t(x)]), 0.0, 1.0);
+                if (rms > 0.0) {
+                    const double rms_top = center_y - rms * amplitude;
+                    const double rms_bottom = std::max(rms_top + 1.0, center_y + rms * amplitude);
+                    painter->setPen(selected ? rms_inside_pen : rms_outside_pen);
+                    painter->drawLine(QPointF(column_x, rms_top), QPointF(column_x, rms_bottom));
+                    painter->setPen(selected ? inside_pen : outside_pen);
+                }
+            }
+        }
+    }
+
+    // ---- Inactive lines --------------------------------------------------
+    const auto inactive_ranges = vm_->inactiveLineRanges(int(view_start),
+                                                         int(view_start + seconds_visible));
+    if (!inactive_ranges.empty()) {
+        const auto kInactiveLine = color("inactive").isValid() ? color("inactive") : kTickMajor;
+        QColor inactive_fill = kInactiveLine;
+        inactive_fill.setAlpha(24);
+        QPen inactive_pen(kInactiveLine);
+        inactive_pen.setWidthF(line_width);
+        for (const auto &range : inactive_ranges) {
+            const double rx1 = msToX(range.start_ms);
+            const double rx2 = msToX(range.end_ms);
+            const double fill_left = std::clamp(rx1, 0.0, w);
+            const double fill_right = std::clamp(rx2, 0.0, w);
+            if (fill_right > fill_left)
+                painter->fillRect(QRectF(fill_left, wave_top, fill_right - fill_left, wave_height),
+                                  inactive_fill);
+            painter->setPen(inactive_pen);
+            if (rx1 >= 0.0 && rx1 <= w)
+                painter->drawLine(QPointF(rx1, wave_top), QPointF(rx1, h));
+            if (rx2 >= 0.0 && rx2 <= w)
+                painter->drawLine(QPointF(rx2, wave_top), QPointF(rx2, h));
         }
     }
 
@@ -466,8 +509,10 @@ void AudioWaveformItem::paint(QPainter *painter) {
 
     // ---- Seconds boundaries ---------------------------------------------
     if (vm_->drawSeconds()) {
-        QColor tick = kTickMajor;
-        tick.setAlpha(110);
+        const auto custom_seconds = color("seconds");
+        QColor tick = custom_seconds.isValid() ? custom_seconds : kTickMajor;
+        if (!custom_seconds.isValid())
+            tick.setAlpha(110);
         QPen seconds_pen(tick, 1.0, Qt::DotLine);
         painter->setPen(seconds_pen);
         const double view_end = view_start + seconds_visible;
@@ -552,6 +597,12 @@ void AudioWaveformItem::paint(QPainter *painter) {
     if (end_x >= 0 && end_x <= w)
         painter->drawLine(QPointF(end_x, kRulerHeight), QPointF(end_x, h));
 
+}
+
+void AudioWaveformItem::hoverEnterEvent(QHoverEvent *event) {
+    if (vm_ && vm_->autoFocus())
+        forceActiveFocus(Qt::MouseFocusReason);
+    QQuickPaintedItem::hoverEnterEvent(event);
 }
 
 void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {

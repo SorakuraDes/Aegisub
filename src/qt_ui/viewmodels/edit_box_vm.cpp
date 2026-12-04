@@ -15,7 +15,9 @@
 #include "../../ass_dialogue.h"
 #include "../../ass_style.h"
 
+#include <libaegisub/ass/dialogue_parser.h>
 #include <libaegisub/ass/time.h>
+#include <libaegisub/calltip_provider.h>
 #include <libaegisub/vfr.h>
 
 #include <algorithm>
@@ -235,8 +237,21 @@ EditBoxViewModel::EditBoxViewModel(SubtitleGridModel *model, AssFile *file,
         });
     }
 
-    if (config::opt)
+    if (config::opt) {
         show_original_ = OPT_GET("Subtitle/Show Original")->GetBool();
+        call_tips_enabled_ = OPT_GET("App/Call Tips")->GetBool();
+        call_tips_connection_ = OPT_SUB("App/Call Tips", [this](agi::OptionValue const &opt) {
+            if (call_tips_enabled_ == opt.GetBool()) return;
+            call_tips_enabled_ = opt.GetBool();
+            emit callTipsEnabledChanged();
+        });
+        time_edit_overwrite_ = OPT_GET("Subtitle/Time Edit/Insert Mode")->GetBool();
+        time_insert_connection_ = OPT_SUB("Subtitle/Time Edit/Insert Mode", [this](agi::OptionValue const &opt) {
+            if (time_edit_overwrite_ == opt.GetBool()) return;
+            time_edit_overwrite_ = opt.GetBool();
+            emit timeEditOverwriteChanged();
+        });
+    }
 
     refreshAvailableStyles();
     captureOriginalText(true);
@@ -995,4 +1010,26 @@ void EditBoxViewModel::editActiveStyle() {
         return;
     styles_vm_->setCurrentIndex(index);
     emit styleEditorRequested(style_name);
+}
+
+QVariantMap EditBoxViewModel::calltipAt(const QString &text, int cursorPosition) const {
+    if (!call_tips_enabled_ || text.isEmpty())
+        return {{QStringLiteral("visible"), false}};
+    const std::string bytes = toStdString(text);
+    const int bytePos = utf16ToByteOffset(text, cursorPosition);
+    const auto tokens = agi::ass::TokenizeDialogueBody(bytes, spellTemplateLine());
+    const agi::Calltip tip = agi::GetCalltip(tokens, bytes, static_cast<size_t>(bytePos));
+    if (!tip.text)
+        return {{QStringLiteral("visible"), false}};
+    return {
+        {QStringLiteral("visible"), true},
+        {QStringLiteral("text"), QString::fromUtf8(tip.text)},
+        {QStringLiteral("highlightStart"), static_cast<int>(tip.highlight_start)},
+        {QStringLiteral("highlightEnd"), static_cast<int>(tip.highlight_end)},
+        {QStringLiteral("tagPosition"), byteOffsetToUtf16(text, static_cast<int>(tip.tag_position))},
+    };
+}
+
+QString EditBoxViewModel::normalizeTimeText(const QString &value) const {
+    return toQString(agi::Time(toStdString(value)).GetAssFormatted());
 }

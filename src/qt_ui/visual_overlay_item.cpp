@@ -383,6 +383,16 @@ VisualOverlayItem::VisualOverlayItem(QQuickItem *parent)
             update();
             emit handleRadiusChanged();
         });
+        autohide_ = OPT_GET("Tool/Visual/Autohide")->GetBool();
+        last_tools_visible_ = toolsVisible();
+        autohide_connection_ = OPT_SUB("Tool/Visual/Autohide", [this] {
+            const bool next = OPT_GET("Tool/Visual/Autohide")->GetBool();
+            if (next == autohide_) return;
+            autohide_ = next;
+            emit autohideChanged();
+            updateToolsVisibility();
+            update();
+        });
     }
 }
 
@@ -506,7 +516,21 @@ QRectF VisualOverlayItem::scriptClip() const {
                   QPointF(vm_->clipX2(), vm_->clipY2())).normalized();
 }
 
+bool VisualOverlayItem::toolsVisible() const {
+    return !autohide_ || pointer_.has_value() || drag_ != Drag::None;
+}
+
+void VisualOverlayItem::updateToolsVisibility() {
+    const bool now = toolsVisible();
+    if (now == last_tools_visible_)
+        return;
+    last_tools_visible_ = now;
+    emit toolsVisibleChanged();
+}
+
 void VisualOverlayItem::paint(QPainter *painter) {
+    if (!toolsVisible())
+        return;
     const QRectF video = videoRect();
     const QSize res = playRes();
     if (!vm_ || !vm_->hasActiveLine() || video.isEmpty() || res.isEmpty())
@@ -837,6 +861,7 @@ void VisualOverlayItem::geometryInvalidated() {
 void VisualOverlayItem::setPointerPosition(std::optional<QPointF> point) {
     pointer_ = point;
     refreshHover();
+    updateToolsVisibility();
     update();
 }
 
@@ -1269,6 +1294,7 @@ void VisualOverlayItem::clearDrag() {
     drag_ = Drag::None;
     setKeepMouseGrab(false);
     ungrabMouse();
+    updateToolsVisibility();
     update();
 }
 

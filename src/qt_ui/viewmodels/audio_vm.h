@@ -61,7 +61,7 @@ class AudioViewModel final : public QObject {
                    NOTIFY snapToKeyframesChanged)
     /// Number of keyframe times received from the video view model.
     Q_PROPERTY(int keyframeCount READ keyframeCount NOTIFY keyframeTimesChanged)
-    /// Waveform rendering options (Stage 31B).
+    /// Waveform rendering options (Stage 31B / 31C-1).
     Q_PROPERTY(int lineThickness READ lineThickness NOTIFY renderOptionsChanged)
     Q_PROPERTY(int dragSensitivityPx READ dragSensitivityPx NOTIFY renderOptionsChanged)
     Q_PROPERTY(bool dragMovesEnd READ dragMovesEnd NOTIFY renderOptionsChanged)
@@ -70,6 +70,11 @@ class AudioViewModel final : public QObject {
     Q_PROPERTY(bool drawCursorTime READ drawCursorTime NOTIFY renderOptionsChanged)
     Q_PROPERTY(bool drawVideoPosition READ drawVideoPosition NOTIFY renderOptionsChanged)
     Q_PROPERTY(bool drawSeconds READ drawSeconds NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool autoFocus READ autoFocus NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool playsWhenSteppingVideo READ playsWhenSteppingVideo NOTIFY renderOptionsChanged)
+    Q_PROPERTY(int inactiveLinesMode READ inactiveLinesMode NOTIFY renderOptionsChanged)
+    Q_PROPERTY(bool drawInactiveComments READ drawInactiveComments NOTIFY renderOptionsChanged)
+    Q_PROPERTY(int waveformStyle READ waveformStyle NOTIFY renderOptionsChanged)
     Q_PROPERTY(int videoTimeMs READ videoTimeMs WRITE setVideoTimeMs NOTIFY videoTimeChanged)
 
 public:
@@ -115,8 +120,21 @@ public:
     bool drawCursorTime() const { return draw_cursor_time_; }
     bool drawVideoPosition() const { return draw_video_position_; }
     bool drawSeconds() const { return draw_seconds_; }
+    bool autoFocus() const { return auto_focus_; }
+    bool playsWhenSteppingVideo() const { return plays_when_stepping_video_; }
+    int inactiveLinesMode() const { return inactive_lines_mode_; }
+    bool drawInactiveComments() const { return draw_inactive_comments_; }
+    int waveformStyle() const { return waveform_style_; }
     int videoTimeMs() const { return video_time_ms_; }
     void setVideoTimeMs(int ms);
+
+    struct InactiveLineRange {
+        int start_ms = 0;
+        int end_ms = 0;
+    };
+    /// Inactive subtitle line ranges visible in [view_start_ms, view_end_ms]
+    /// according to Audio/Inactive Lines Display Mode and Inactive Comments.
+    std::vector<InactiveLineRange> inactiveLineRanges(int view_start_ms, int view_end_ms) const;
 
     /// Keyframe start times (ms, ascending) from the open video.
     void setKeyframeTimesMs(const std::vector<int> &times);
@@ -184,7 +202,8 @@ public:
 
     /// Peak extraction for AudioWaveformItem (not exposed to QML).
     void computePeaks(int64_t start_sample, int64_t end_sample, int width,
-                      std::vector<float> &out_min, std::vector<float> &out_max) const;
+                      std::vector<float> &out_min, std::vector<float> &out_max,
+                      std::vector<float> *out_rms = nullptr) const;
     int64_t msToSample(int ms) const;
     int sampleToMs(int64_t sample) const;
 
@@ -269,6 +288,11 @@ private:
     bool draw_cursor_time_ = true;
     bool draw_video_position_ = true;
     bool draw_seconds_ = true;
+    bool auto_focus_ = false;
+    bool plays_when_stepping_video_ = false;
+    int inactive_lines_mode_ = 3;
+    bool draw_inactive_comments_ = false;
+    int waveform_style_ = 0;
     int video_time_ms_ = -1;
     std::vector<agi::signal::Connection> render_option_connections_;
 

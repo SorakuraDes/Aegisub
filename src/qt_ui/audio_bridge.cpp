@@ -278,10 +278,13 @@ int AudioBridge::DurationMs() const {
 }
 
 void AudioBridge::ComputePeaks(int64_t start_sample, int64_t end_sample, int width,
-                               std::vector<float> &out_min, std::vector<float> &out_max) const {
+                               std::vector<float> &out_min, std::vector<float> &out_max,
+                               std::vector<float> *out_rms) const {
     const int columns = std::max(0, width);
     out_min.assign(size_t(columns), 0.0f);
     out_max.assign(size_t(columns), 0.0f);
+    if (out_rms)
+        out_rms->assign(size_t(columns), 0.0f);
     if (!impl_->provider || columns == 0)
         return;
 
@@ -321,13 +324,18 @@ void AudioBridge::ComputePeaks(int64_t start_sample, int64_t end_sample, int wid
 
             float minimum = 0.0f;
             float maximum = 0.0f;
+            double sum_sq = 0.0;
             for (int64_t i = first; i < last; ++i) {
                 const float value = float(samples[size_t(i - read_start)]) / 32768.0f;
                 minimum = std::min(minimum, value);
                 maximum = std::max(maximum, value);
+                if (out_rms)
+                    sum_sq += double(value) * double(value);
             }
             out_min[size_t(x)] = minimum;
             out_max[size_t(x)] = maximum;
+            if (out_rms && last > first)
+                (*out_rms)[size_t(x)] = float(std::sqrt(sum_sq / double(last - first)));
         }
     } catch (...) {
         // A decode failure on a partially cached region must not crash the UI;

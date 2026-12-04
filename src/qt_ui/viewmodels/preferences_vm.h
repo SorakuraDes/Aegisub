@@ -26,6 +26,7 @@ class PreferencesViewModel final : public QObject {
     Q_PROPERTY(bool ignorePunctuation READ ignorePunctuation NOTIFY optionsChanged)
     Q_PROPERTY(QVariantMap audioColors READ audioColors NOTIFY colorsChanged)
     Q_PROPERTY(QVariantMap syntaxColors READ syntaxColors NOTIFY colorsChanged)
+    Q_PROPERTY(bool underlineDrawingEndpoints READ underlineDrawingEndpoints NOTIFY optionsChanged)
     Q_PROPERTY(QVariantMap gridColors READ gridColors NOTIFY colorsChanged)
     Q_PROPERTY(QVariantMap visualColors READ visualColors NOTIFY colorsChanged)
     Q_PROPERTY(quint32 colorRevision READ colorRevision NOTIFY colorsChanged)
@@ -43,6 +44,7 @@ public:
     bool autoSave() const;
     void setAutoSave(bool value);
     bool syntaxHighlighting() const;
+    bool underlineDrawingEndpoints() const;
     int editFontSize() const;
     int gridFontSize() const;
     QString editFontFace() const;

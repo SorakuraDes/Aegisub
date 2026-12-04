@@ -21,6 +21,8 @@ class VisualOverlayItem : public QQuickPaintedItem {
     Q_PROPERTY(QColor secondaryHighlightColor READ secondaryHighlightColor WRITE setSecondaryHighlightColor NOTIFY colorsChanged)
     Q_PROPERTY(qreal shadedAreaAlpha READ shadedAreaAlpha WRITE setShadedAreaAlpha NOTIFY colorsChanged)
     Q_PROPERTY(qreal handleRadius READ handleRadius NOTIFY handleRadiusChanged)
+    Q_PROPERTY(bool autohide READ autohide NOTIFY autohideChanged)
+    Q_PROPERTY(bool toolsVisible READ toolsVisible NOTIFY toolsVisibleChanged)
 
 public:
     Q_INVOKABLE void finishInteraction();
@@ -40,6 +42,8 @@ public:
     QColor secondaryHighlightColor() const { return secondary_highlight_color_; }
     void setSecondaryHighlightColor(const QColor &color);
     qreal handleRadius() const { return handle_radius_; }
+    bool autohide() const { return autohide_; }
+    bool toolsVisible() const;
     qreal shadedAreaAlpha() const { return shaded_area_alpha_; }
     void setShadedAreaAlpha(qreal alpha);
     void paint(QPainter *painter) override;
@@ -49,6 +53,8 @@ signals:
     void viewModelChanged();
     void colorsChanged();
     void handleRadiusChanged();
+    void autohideChanged();
+    void toolsVisibleChanged();
 
 protected:
     void geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) override;
@@ -104,6 +110,10 @@ private:
     QColor secondary_highlight_color_{"#b4ecff"};
     qreal handle_radius_ = 3.5;
     agi::signal::Connection handle_size_connection_;
+    bool autohide_ = false;
+    bool last_tools_visible_ = true;
+    agi::signal::Connection autohide_connection_;
+    void updateToolsVisibility();
     qreal shaded_area_alpha_ = 115.0 / 255;
     int resize_x_ = 0;
     int resize_y_ = 0;

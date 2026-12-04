@@ -145,86 +145,97 @@ Rectangle {
         spacing: 4
 
         // Header
-        RowLayout {
+        Rectangle {
+            objectName: "subtitleGridHeader"
             Layout.fillWidth: true
-            spacing: 8
+            Layout.preferredHeight: headerRow.implicitHeight + 4
+            color: grid.gridColors["Header"] || "transparent"
 
-            Item {
-                Layout.minimumWidth: grid.colFold
-                Layout.maximumWidth: grid.colFold
-            }
-            Label {
-                text: "#"
-                Layout.minimumWidth: grid.colRow
-                Layout.maximumWidth: grid.colRow
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Start")
-                Layout.preferredWidth: grid.colTime
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("End")
-                Layout.preferredWidth: grid.colTime
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Layer")
-                Layout.preferredWidth: grid.colLayer
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Style")
-                Layout.preferredWidth: grid.colStyle
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Actor")
-                Layout.preferredWidth: grid.colActor
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Effect")
-                Layout.preferredWidth: grid.colEffect
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("CPS")
-                Layout.minimumWidth: grid.colCps
-                Layout.maximumWidth: grid.colCps
-                font.pixelSize: 11
-                font.bold: true
-                horizontalAlignment: Text.AlignHCenter
-                color: themeVM.onSurfaceVariant
-            }
-            Label {
-                text: i18n.t("Text")
-                Layout.fillWidth: true
-                font.pixelSize: 11
-                font.bold: true
-                color: themeVM.onSurfaceVariant
+            RowLayout {
+                id: headerRow
+                anchors.fill: parent
+                anchors.topMargin: 2
+                anchors.bottomMargin: 2
+                spacing: 8
+
+                Item {
+                    Layout.minimumWidth: grid.colFold
+                    Layout.maximumWidth: grid.colFold
+                }
+                Label {
+                    text: "#"
+                    Layout.minimumWidth: grid.colRow
+                    Layout.maximumWidth: grid.colRow
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Start")
+                    Layout.preferredWidth: grid.colTime
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("End")
+                    Layout.preferredWidth: grid.colTime
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Layer")
+                    Layout.preferredWidth: grid.colLayer
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Style")
+                    Layout.preferredWidth: grid.colStyle
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Actor")
+                    Layout.preferredWidth: grid.colActor
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Effect")
+                    Layout.preferredWidth: grid.colEffect
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("CPS")
+                    Layout.minimumWidth: grid.colCps
+                    Layout.maximumWidth: grid.colCps
+                    font.pixelSize: 11
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
+                Label {
+                    text: i18n.t("Text")
+                    Layout.fillWidth: true
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
+                }
             }
         }
 
         Rectangle {
+            objectName: "subtitleGridHeaderLine"
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: themeVM.outlineVariant
+            color: grid.gridColors["Lines"] || themeVM.outlineVariant
         }
 
         ListView {
@@ -296,16 +307,46 @@ Rectangle {
                 readonly property int docRow: model.docRow
                 readonly property bool isActive: model.isActive
                 readonly property bool isSelected: model.isSelected
+                readonly property bool inFrame: !!model.inFrame
+                readonly property bool isCollision: !!model.isCollision
                 readonly property bool foldClosed: model.foldRole === grid.closedFoldStart
                 readonly property bool foldStart: model.foldRole === grid.openFoldStart || foldClosed
                 readonly property bool foldEnd: model.foldRole === grid.foldEnd
-                readonly property color defaultBackground: isActive ? themeVM.rowActive : isSelected ? themeVM.rowSelected
-                                                           : (index % 2 === 0 ? themeVM.surfaceContainerLow : themeVM.rowAlt)
-                readonly property var foregroundOverride: grid.gridColors[isSelected ? "Selection" : "Standard"]
-                color: (isSelected ? grid.gridColors["Background/Selection"]
-                                  : model.isComment ? grid.gridColors["Background/Comment"]
-                                                    : grid.gridColors["Background/Background"])
+                readonly property color baseAltBackground: index % 2 === 0 ? themeVM.surfaceContainerLow : themeVM.rowAlt
+                readonly property color defaultBackground: isActive ? themeVM.rowActive
+                                                           : isSelected ? themeVM.rowSelected
+                                                           : inFrame ? Qt.tint(baseAltBackground, Qt.rgba(themeVM.primary.r, themeVM.primary.g, themeVM.primary.b, 0.14))
+                                                           : baseAltBackground
+                readonly property var foregroundOverride: isCollision
+                                                          ? (grid.gridColors["Collision"] || themeVM.danger)
+                                                          : grid.gridColors[isSelected ? "Selection" : "Standard"]
+                color: (isSelected && model.isComment
+                            ? (grid.gridColors["Background/Selected Comment"] || grid.gridColors["Background/Selection"])
+                        : isSelected ? grid.gridColors["Background/Selection"]
+                        : model.isComment ? grid.gridColors["Background/Comment"]
+                        : inFrame ? grid.gridColors["Background/Inframe"]
+                        : grid.gridColors["Background/Background"])
                        || defaultBackground
+
+                Rectangle {
+                    objectName: "subtitleGridLeftColumn"
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: grid.colFold + grid.colRow + 8
+                    visible: grid.gridColors["Left Column"] !== undefined
+                    color: grid.gridColors["Left Column"] || "transparent"
+                }
+
+                Rectangle {
+                    objectName: "subtitleGridRowLine"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    visible: grid.gridColors["Lines"] !== undefined
+                    color: grid.gridColors["Lines"] || "transparent"
+                }
 
                 Rectangle {
                     anchors.fill: parent

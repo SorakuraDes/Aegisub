@@ -43,7 +43,8 @@ Window {
     readonly property int page: preferencesVM.preferencePage
     readonly property int hotkeysPageIndex: 9
     readonly property var pageNames: ["General", "Appearance", "Audio", "Video", "Interface", "Backup", "Advanced", "Automation", "Colors", "Hotkeys"]
-    readonly property var zoomStepLabels: Array.from({ length: 24 }, (_, i) => ((i + 1) * 12.5) + "%")
+    readonly property var zoomStepLabels: Array.from({ length: 24 }, (_, i) =>
+        i === 7 ? i18n.t("Fit") : ((i + 1) * 12.5) + "%")
     readonly property var zoomStepValues: Array.from({ length: 24 }, (_, i) => i)
     readonly property var fields: [
         [["Save UI state in subtitles files", "App/Save UI State"], ["Undo Levels", "Limits/Undo Levels", 2, 10000],
@@ -55,30 +56,40 @@ Window {
         [["Default timing length (ms)", "Timing/Default Duration", 0, 36000], ["Default lead-in length (ms)", "Audio/Lead/IN", 0, 36000], ["Default lead-out length (ms)", "Audio/Lead/OUT", 0, 36000], ["Lock scroll on cursor", "Audio/Lock Scroll on Cursor"],
          ["Snap markers by default", "Audio/Snap/Enable"], ["Maximum snap distance (px)", "Audio/Snap/Distance", 0, 25],
          ["Default mouse wheel to zoom", "Audio/Wheel Default to Zoom"],
+         ["Auto-focus on mouse over", "Audio/Auto/Focus"],
+         ["Play audio when stepping in video", "Audio/Plays When Stepping Video"],
          ["Left-click-drag moves end marker", "Audio/Drag Timing"],
          ["Marker drag-start sensitivity (px)", "Audio/Start Drag Sensitivity", 1, 15],
          ["Line boundary thickness (px)", "Audio/Line Boundaries Thickness", 1, 5],
+         ["Show inactive lines", "Audio/Inactive Lines Display Mode", ["Don't show", "Show previous", "Show previous and next", "Show all"], [0, 1, 2, 3]],
+         ["Include commented inactive lines", "Audio/Display/Draw/Inactive Comments"],
          ["Display", "", "section"],
          ["Keyframes in dialogue mode", "Audio/Display/Draw/Keyframes in Dialogue Mode"],
          ["Keyframes in karaoke mode", "Audio/Display/Draw/Keyframes in Karaoke Mode"],
          ["Cursor time", "Audio/Display/Draw/Cursor Time"],
          ["Video position", "Audio/Display/Draw/Video Position"],
          ["Seconds boundaries", "Audio/Display/Draw/Seconds"],
+         ["Waveform Style", "Audio/Display/Waveform Style", ["Maximum", "Maximum + Average"], [0, 1]],
          ["Audio labels", "", "section"],
          ["Font Face", "Audio/Karaoke/Font Face", "font"],
          ["Font Size", "Audio/Karaoke/Font Size", 3, 42]],
         [["Seek video to line start on selection change", "Video/Subtitle Sync"], ["Fast jump step in frames", "Video/Slider/Fast Jump Step", 1, 1000], ["Automatically open audio when opening video", "Video/Open Audio"],
          ["Show keyframes in slider", "Video/Slider/Show Keyframes"],
+         ["Only show visual tools when mouse is over video", "Tool/Visual/Autohide"],
          ["Default Zoom", "Video/Default Zoom", zoomStepLabels, zoomStepValues],
          ["Automatic subtitle resolution", "Subtitle/Default Resolution/Auto"],
          ["Default subtitle width", "Subtitle/Default Resolution/Width", 1, 32768], ["Default subtitle height", "Subtitle/Default Resolution/Height", 1, 32768],
+         ["Match video resolution on open", "Video/Script Resolution Mismatch", ["Never", "Ask", "Always set", "Always resample"], [0, 1, 2, 3]],
          ["Screenshot save path", "Path/Screenshot", ["?video", "?script", "."], ["?video", "?script", "."]],
+         ["Default to Video Zoom", "Video/Default to Video Zoom"],
          ["Disable zooming with scroll bar", "Video/Disable Scroll Zoom"],
          ["Reverse zoom direction", "Video/Reverse Zoom"]],
-        [["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],
+        [["Enable call tips", "App/Call Tips"], ["Overwrite in time boxes", "Subtitle/Time Edit/Insert Mode"],
+         ["Enable syntax highlighting", "Subtitle/Highlight/Syntax"], ["Shift+Enter adds \\n", "Subtitle/Edit Box/Soft Line Break"],
          ["Edit box font face", "Subtitle/Edit Box/Font Face", "font"], ["Edit box font size", "Subtitle/Edit Box/Font Size", 3, 42],
          ["Dictionaries path", "Path/Dictionary", "dir"],
          ["Focus grid on click", "Subtitle/Grid/Focus Allow"],
+         ["Highlight visible subtitles", "Subtitle/Grid/Highlight Subtitles in Frame"],
          ["Shape handle size", "Tool/Visual/Shape Handle Size", 1, 15],
          ["Subtitle grid font face", "Subtitle/Grid/Font Face", "font"], ["Subtitle grid font size", "Subtitle/Grid/Font Size", 3, 42], ["Replace override tags with", "Subtitle/Grid/Hide Overrides Char", "text"],
          ["Maximum characters per line", "Subtitle/Character Limit", 0, 1000], ["CPS warning threshold", "Subtitle/Character Counter/CPS Warning Threshold", 0, 1000],
@@ -96,7 +107,7 @@ Window {
          ["Debug log verbosity", "Provider/FFmpegSource/Log Level", ["Quiet", "Panic", "Fatal", "Error", "Warning", "Info", "Verbose", "Debug", "Trace"],
           ["quiet", "panic", "fatal", "error", "warning", "info", "verbose", "debug", "trace"]],
          ["Decoding threads", "Provider/Video/FFmpegSource/Decoding Threads", -1, 256], ["Enable unsafe seeking", "Provider/Video/FFmpegSource/Unsafe Seeking"]],
-        [["Include path", "Path/Automation/Include", "text"], ["Auto-load path", "Path/Automation/Autoload", "text"],
+        [["Base path", "Path/Automation/Base", "dir"], ["Include path", "Path/Automation/Include", "text"], ["Auto-load path", "Path/Automation/Autoload", "text"],
          ["Trace level", "Automation/Trace Level", ["0: Fatal", "1: Error", "2: Warning", "3: Hint", "4: Debug", "5: Trace"], [0, 1, 2, 3, 4, 5]]],
         [], []
     ]
@@ -783,9 +794,9 @@ Window {
         ColumnLayout {
             Repeater {
                 model: [
-                    ["audio", "Audio Display", "Colour/Audio Display/", ["Play Cursor", "Line boundary Start", "Line boundary End", "Keyframe", "Syllable Boundaries"]],
-                    ["syntax", "Syntax Highlighting", "Colour/Subtitle/Syntax/", ["Normal", "Brackets", "Tags", "Parameters", "Error", "Line Break"]],
-                    ["grid", "Subtitle Grid", "Colour/Subtitle Grid/", ["Standard", "Selection", "Active Border", "CPS Error", "Background/Background", "Background/Selection", "Background/Comment", "Background/Open Fold", "Background/Closed Fold"]],
+                    ["audio", "Audio Display", "Colour/Audio Display/", ["Play Cursor", "Line boundary Start", "Line boundary End", "Line Boundary Inactive Line", "Keyframe", "Syllable Boundaries", "Seconds Line"]],
+                    ["syntax", "Syntax Highlighting", "Colour/Subtitle/Syntax/", ["Colour/Subtitle/Background", "Normal", "Comment", "Drawing Command", "Drawing X", "Drawing Y", "Underline/Drawing Endpoint", "Brackets", "Slashes", "Tags", "Parameters", "Error", "Background/Error", "Line Break", "Karaoke Template", "Karaoke Variable"]],
+                    ["grid", "Subtitle Grid", "Colour/Subtitle Grid/", ["Standard", "Selection", "Collision", "Active Border", "CPS Error", "Background/Background", "Background/Selection", "Background/Inframe", "Background/Comment", "Background/Selected Comment", "Background/Open Fold", "Background/Closed Fold", "Header", "Left Column", "Lines"]],
                     ["visual", "Visual Tools", "Colour/Visual Tools/", ["Lines Primary", "Lines Secondary", "Highlight Primary", "Highlight Secondary", "Shaded Area Alpha"]]
                 ]
                 delegate: ColumnLayout {
@@ -820,19 +831,24 @@ Window {
                         delegate: RowLayout {
                             id: colorRow
                             required property string modelData
-                            readonly property string key: group.prefix + modelData
+                            readonly property string key: modelData.startsWith("Colour/") ? modelData : (group.prefix + modelData)
                             readonly property bool alpha: modelData === "Shaded Area Alpha"
+                            readonly property bool toggle: modelData === "Underline/Drawing Endpoint"
                             readonly property var value: preferencesVM.optionValues[key]
-                            readonly property string label: i18n.t(modelData.startsWith("Background/") ? modelData.substring(11) + " background" : modelData)
+                            readonly property string label: i18n.t(
+                                modelData === "Colour/Subtitle/Background" ? "Background"
+                                : modelData === "Underline/Drawing Endpoint" ? "Underline Spline Endpoints"
+                                : modelData === "Background/Error" ? "Error background"
+                                : modelData.startsWith("Background/") ? modelData.substring(11) + " background" : modelData)
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: colorRow.label; color: themeVM.onSurface; wrapMode: Text.Wrap }
                             Rectangle {
                                 objectName: "colorSwatch/" + colorRow.key
-                                visible: !colorRow.alpha
+                                visible: !colorRow.alpha && !colorRow.toggle
                                 Layout.preferredWidth: 24
                                 Layout.preferredHeight: 24
                                 radius: 4
-                                color: colorRow.alpha ? "transparent" : colorRow.value
+                                color: colorRow.alpha || colorRow.toggle ? "transparent" : colorRow.value
                                 border.color: themeVM.outline
                                 MouseArea {
                                     anchors.fill: parent
@@ -842,7 +858,16 @@ Window {
                                 }
                             }
                             Loader {
-                                sourceComponent: colorRow.alpha ? alphaSpin : rgbInput
+                                sourceComponent: colorRow.alpha ? alphaSpin : colorRow.toggle ? boolToggle : rgbInput
+                            }
+                            Component {
+                                id: boolToggle
+                                Switch {
+                                    objectName: colorRow.key
+                                    Accessible.name: colorRow.label
+                                    checked: !!colorRow.value
+                                    onToggled: preferencesVM.setOption(colorRow.key, checked)
+                                }
                             }
                             Component {
                                 id: rgbInput

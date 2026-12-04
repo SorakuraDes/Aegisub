@@ -109,6 +109,19 @@ QStringList configuredDirectories(const char *key) {
     return paths;
 }
 
+QString automationBaseDirectory() {
+    if (!config::opt || !config::path) return {};
+    const auto raw = QString::fromStdString(OPT_GET("Path/Automation/Base")->GetString()).trimmed();
+    if (raw.isEmpty()) return {};
+    QString dir = pathString(config::path->Decode(raw.toStdString()));
+    if (raw.startsWith(QStringLiteral("?data/")) && !QFileInfo(dir).isDir()) {
+        const QString devData = developmentData();
+        if (!devData.isEmpty())
+            dir = QDir(devData).filePath(raw.mid(6));
+    }
+    return QDir::isAbsolutePath(dir) ? QDir::cleanPath(dir) : QString{};
+}
+
 struct MenuNode {
     QString title;
     QString description;
@@ -337,6 +350,37 @@ struct AutomationViewModel::Impl {
         for (int &row : rows) row += offset + 1;
         return rows;
     }
+
+    void saveLocalScripts() {
+        const QString baseDir = automationBaseDirectory();
+        const QString scriptDir = document.filePath().isEmpty()
+            ? QString() : QFileInfo(document.filePath()).absolutePath();
+        QStringList encoded;
+        for (const auto &entry : entries) {
+            if (entry.autoload) continue;
+            const QString absPath = QDir::fromNativeSeparators(QFileInfo(entry.path).absoluteFilePath());
+            QString baseRel;
+            if (!baseDir.isEmpty()) {
+                const QString rel = QDir::fromNativeSeparators(QDir(baseDir).relativeFilePath(absPath));
+                if (!QDir::isAbsolutePath(rel)) baseRel = rel;
+            }
+            QString scriptRel;
+            if (!scriptDir.isEmpty()) {
+                const QString rel = QDir::fromNativeSeparators(QDir(scriptDir).relativeFilePath(absPath));
+                if (!QDir::isAbsolutePath(rel)) scriptRel = rel;
+            }
+            if (!baseRel.isEmpty() && baseRel.size() <= absPath.size()
+                    && (scriptRel.isEmpty() || baseRel.size() <= scriptRel.size())) {
+                encoded << (QStringLiteral("$") + baseRel);
+            } else if (!scriptRel.isEmpty() && scriptRel.size() <= absPath.size()
+                    && (baseRel.isEmpty() || scriptRel.size() <= baseRel.size())) {
+                encoded << (QStringLiteral("~") + scriptRel);
+            } else {
+                encoded << (QStringLiteral("/") + absPath);
+            }
+        }
+        file.Properties.automation_scripts = encoded.join(u'|').toStdString();
+    }
 };
 
 AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid, DocumentViewModel &document,
@@ -351,6 +395,7 @@ AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid,
     impl_->pollTimer.setInterval(16);
     connect(&impl_->pollTimer, &QTimer::timeout, this, &AutomationViewModel::pollOperation);
     connect(&document, &DocumentViewModel::filePathChanged, this, invalidate);
+    connect(&document, &DocumentViewModel::documentReloaded, this, &AutomationViewModel::reloadLocalScripts);
     connect(&video, &VideoViewModel::videoInfoChanged, this, invalidate);
     connect(&audio, &AudioViewModel::audioChanged, this, invalidate);
     connect(&i18n, &TranslationService::languageChanged, this, [this] {
@@ -532,6 +577,59 @@ void AutomationViewModel::reloadAutoload() {
     refresh();
 }
 
+void AutomationViewModel::reloadLocalScripts() {
+    if (impl_->busy) return;
+    {
+        QScopedValueRollback guard(impl_->busy, true);
+        auto &entries = impl_->entries;
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [this](const Impl::Entry &e) {
+            if (e.autoload) return false;
+            for (int id : e.ids) impl_->validationErrors.remove(id);
+            return true;
+        }), entries.end());
+
+        const QString raw = QString::fromStdString(impl_->file.Properties.automation_scripts);
+        if (!raw.isEmpty()) {
+            const QString baseDir = automationBaseDirectory();
+            const QString scriptDir = impl_->document.filePath().isEmpty()
+                ? QString() : QFileInfo(impl_->document.filePath()).absolutePath();
+            for (const auto &part : raw.split(u'|', Qt::SkipEmptyParts)) {
+                const QString tok = part.trimmed();
+                if (tok.isEmpty()) continue;
+                const QChar prefix = tok.at(0);
+                const QString rest = tok.mid(1);
+                QString resolved;
+                if (prefix == u'~') {
+                    if (scriptDir.isEmpty()) {
+                        logMessage(1, QStringLiteral("Automation script '%1' skipped: unsaved script path").arg(tok));
+                        continue;
+                    }
+                    resolved = QDir(scriptDir).filePath(rest);
+                } else if (prefix == u'$') {
+                    if (baseDir.isEmpty()) {
+                        logMessage(1, QStringLiteral("Automation script '%1' skipped: empty Automation base path").arg(tok));
+                        continue;
+                    }
+                    resolved = QDir(baseDir).filePath(rest);
+                } else if (prefix == u'/') {
+                    resolved = rest;
+                } else {
+                    logMessage(1, QStringLiteral("Automation script '%1' has unknown location specifier").arg(tok));
+                    continue;
+                }
+                const QFileInfo info(QDir::cleanPath(resolved));
+                if (info.isFile()) {
+                    try { impl_->append(info.absoluteFilePath(), false); }
+                    catch (...) { logMessage(1, exceptionMessage()); }
+                } else {
+                    logMessage(1, QStringLiteral("Automation script not found: %1 (%2)").arg(tok, resolved));
+                }
+            }
+        }
+    }
+    refresh();
+}
+
 void AutomationViewModel::addScripts(const QList<QUrl> &urls) {
     if (impl_->busy) return;
     {
@@ -546,6 +644,7 @@ void AutomationViewModel::addScripts(const QList<QUrl> &urls) {
             } catch (...) { logMessage(1, exceptionMessage()); }
         }
     }
+    impl_->saveLocalScripts();
     refresh();
 }
 
@@ -554,6 +653,7 @@ void AutomationViewModel::removeScript(int index) {
     if (impl_->busy || index < 0 || size_t(index) >= entries.size() || entries[index].autoload) return;
     for (int id : entries[index].ids) impl_->validationErrors.remove(id);
     entries.erase(entries.begin() + index);
+    impl_->saveLocalScripts();
     refresh();
 }
 

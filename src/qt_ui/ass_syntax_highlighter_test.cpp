@@ -1,5 +1,8 @@
 #include "ass_syntax_highlighter.h"
 
+#include <boost/locale/generator.hpp>
+#include <locale>
+
 #include <QDebug>
 #include <QGuiApplication>
 #include <QTextBlock>
@@ -23,6 +26,7 @@ QTextCharFormat styleAt(const QTextDocument &doc, int position) {
 }
 
 int main(int argc, char **argv) {
+    std::locale::global(boost::locale::generator().generate("en_US.UTF-8"));
 #ifndef Q_OS_WIN
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
 #endif

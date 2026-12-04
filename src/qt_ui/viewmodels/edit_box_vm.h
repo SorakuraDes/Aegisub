@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantMap>
 
 class AssDialogue;
 class AssFile;
@@ -64,6 +65,8 @@ class EditBoxViewModel final : public QObject {
     /// keeps this up to date so hotkey commands can insert tags at the caret.
     Q_PROPERTY(int editorCursorPosition READ editorCursorPosition WRITE
                    setEditorCursorPosition NOTIFY editorCursorPositionChanged)
+    Q_PROPERTY(bool callTipsEnabled READ callTipsEnabled NOTIFY callTipsEnabledChanged)
+    Q_PROPERTY(bool timeEditOverwrite READ timeEditOverwrite NOTIFY timeEditOverwriteChanged)
 
 public:
     EditBoxViewModel(SubtitleGridModel *model, AssFile *file, UndoManager *undoManager,
@@ -146,6 +149,10 @@ public:
     /// Move to the next line, creating one after the current line when the
     /// active line is the last one (keeps the typing flow going).
     Q_INVOKABLE void commitAndNextLine();
+    Q_INVOKABLE QVariantMap calltipAt(const QString &text, int cursorPosition) const;
+    Q_INVOKABLE QString normalizeTimeText(const QString &value) const;
+    bool callTipsEnabled() const { return call_tips_enabled_; }
+    bool timeEditOverwrite() const { return time_edit_overwrite_; }
 
     /// Enter / Shift+Enter from the body editor.
     ///
@@ -178,6 +185,8 @@ signals:
     void styleEditorRequested(const QString &styleName);
     void availableStylesChanged();
     void editorCursorPositionChanged();
+    void callTipsEnabledChanged();
+    void timeEditOverwriteChanged();
     /// The colour tag edit wrote `text`; the body editor should reload it and
     /// put the caret at `cursorPosition` (UTF-16 code units).
     void colorTagInserted(const QString &text, int cursorPosition);
@@ -251,6 +260,10 @@ private:
     QString original_text_;
     int original_line_id_ = -1;
     bool show_original_ = false;
+    bool call_tips_enabled_ = false;
+    bool time_edit_overwrite_ = true;
 
     agi::signal::Connection commit_connection_;
+    agi::signal::Connection call_tips_connection_;
+    agi::signal::Connection time_insert_connection_;
 };

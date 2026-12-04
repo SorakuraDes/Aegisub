@@ -408,6 +408,8 @@ int runStage16AIntegrationTest(QQmlApplicationEngine &engine) {
           "menu did not revalidate after a content-only commit" << validations());
 
     CHECK(document->openLocalPath(assPath), document->lastError());
+    CHECK(QMetaObject::invokeMethod(automation, "addScripts", Q_ARG(QList<QUrl>, QList<QUrl>{QUrl::fromLocalFile(scriptPath)})),
+          "cannot re-add local script after reload");
     grid->selectSingle(0);
     CHECK(runMacro(automation, macro(automation, QStringLiteral("Add edgeblur")), true), "cannot seed undo history for rollback checks");
     undo->undo(); // A failed or empty commit must not destroy the existing redo entry.
@@ -444,6 +446,8 @@ int runStage16AIntegrationTest(QQmlApplicationEngine &engine) {
 
     CHECK(document->openLocalPath(assPath) && QMetaObject::invokeMethod(window, "openStyles"),
           "cannot open the production Styles Manager on the clean fixture");
+    CHECK(QMetaObject::invokeMethod(automation, "addScripts", Q_ARG(QList<QUrl>, QList<QUrl>{QUrl::fromLocalFile(scriptPath)})),
+          "cannot re-add local script after reload");
     auto *styles = vm(engine, "stylesVM");
     auto *styleWindow = qobject_cast<QQuickWindow *>(object(window->property("stylesWindow")));
     CHECK(styles && styleWindow && styleWindow->objectName() == QStringLiteral("automationStylesWindow") &&

@@ -32,9 +32,11 @@ Item {
                 outline: themeVM.outlineVariant,
                 start: root.audioColors["Line boundary Start"] || themeVM.danger,
                 end: root.audioColors["Line boundary End"] || themeVM.endLine,
+                inactive: root.audioColors["Line Boundary Inactive Line"] || "",
                 playhead: root.audioColors["Play Cursor"] || themeVM.onSurface,
                 keyframe: root.audioColors["Keyframe"] || themeVM.kfLine,
-                syllable: root.audioColors["Syllable Boundaries"] || themeVM.primary })
+                syllable: root.audioColors["Syllable Boundaries"] || themeVM.primary,
+                seconds: root.audioColors["Seconds Line"] || "" })
         }
         // Karaoke split bar: only expanded in karaoke mode. The syllable text is
         // rendered with the Audio/Karaoke font options; clicking a character

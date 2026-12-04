@@ -18,6 +18,7 @@ Rectangle {
         objectName: "assSyntaxHighlighter"
         spellService: spellingVM
         templateLine: editBoxVM.spellTemplateLine
+        underlineDrawingEndpoints: preferencesVM.underlineDrawingEndpoints
         colors: preferencesVM.syntaxColors
         target: preferencesVM.syntaxHighlighting ? textArea.textDocument : null
         primary: themeVM.primary
@@ -28,6 +29,7 @@ Rectangle {
     // background.
     AssSyntaxHighlighter {
         objectName: "originalSyntaxHighlighter"
+        underlineDrawingEndpoints: preferencesVM.underlineDrawingEndpoints
         colors: preferencesVM.syntaxColors
         target: editBoxVM.showOriginal && preferencesVM.syntaxHighlighting
                 ? originalArea.textDocument : null
@@ -131,6 +133,73 @@ Rectangle {
     Connections {
         target: spellCheckerVM
         function onHighlightRequested(start, end) { textArea.select(start, end) }
+    }
+
+    readonly property var calltip: {
+        if (!editBoxVM.callTipsEnabled || !textArea.activeFocus)
+            return ({ visible: false })
+        editBoxVM.spellTemplateLine
+        return editBoxVM.calltipAt(textArea.text, textArea.cursorPosition)
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+
+    function formatCalltipHtml(tip) {
+        if (!tip || !tip.visible || !tip.text) return ""
+        const t = String(tip.text)
+        const s = Math.max(0, Math.min(t.length, Number(tip.highlightStart || 0)))
+        const e = Math.max(s, Math.min(t.length, Number(tip.highlightEnd || 0)))
+        if (s >= e) return escapeHtml(t)
+        return escapeHtml(t.substring(0, s))
+            + "<b style='color:" + themeVM.primary + "'>" + escapeHtml(t.substring(s, e)) + "</b>"
+            + escapeHtml(t.substring(e))
+    }
+
+    function handleTimeKeyPress(field, event, setter) {
+        if (!editBoxVM.timeEditOverwrite || editBoxVM.byFrame) return
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (event.key === Qt.Key_Backspace) {
+            field.cursorPosition = Math.max(0, field.cursorPosition - 1)
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_Delete) {
+            event.accepted = true
+            return
+        }
+        const ch = event.text || ""
+        if (ch === ":" || ch === ";" || ch === "." || ch === ",") {
+            const pos = field.cursorPosition
+            if (pos < field.text.length) {
+                const cur = field.text[pos]
+                if (cur === ":" || cur === "." || cur === ",")
+                    field.cursorPosition = pos + 1
+            }
+            event.accepted = true
+            return
+        }
+        if (ch.length === 1 && ch >= "0" && ch <= "9") {
+            let pos = field.selectionStart !== field.selectionEnd ? field.selectionStart : field.cursorPosition
+            if (pos >= field.text.length) {
+                event.accepted = true
+                return
+            }
+            const cur = field.text[pos]
+            if (cur === ":" || cur === "." || cur === ",")
+                ++pos
+            if (pos >= field.text.length) {
+                event.accepted = true
+                return
+            }
+            const replaced = field.text.substring(0, pos) + ch + field.text.substring(pos + 1)
+            const normalized = editBoxVM.normalizeTimeText(replaced)
+            field.text = normalized
+            setter(normalized)
+            field.cursorPosition = Math.min(pos + 1, normalized.length)
+            event.accepted = true
+        }
     }
 
     // Shift+Enter: insert a literal ASS hard line break ("\N" in the file).
@@ -319,6 +388,7 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
+                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(startField, event, function(v) { editBoxVM.startTime = v }) }
                 onTextEdited: editBoxVM.startTime = text
                 onEditingFinished: loadSelection()
             }
@@ -344,6 +414,7 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
+                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(endField, event, function(v) { editBoxVM.endTime = v }) }
                 onTextEdited: editBoxVM.endTime = text
                 onEditingFinished: loadSelection()
             }
@@ -369,6 +440,7 @@ Rectangle {
                 font.pixelSize: 13
                 enabled: gridModel.activeRow >= 0
                 property bool isEditBoxField: true
+                Keys.onPressed: function(event) { editBox.handleTimeKeyPress(durationField, event, function(v) { editBoxVM.duration = v }) }
                 onTextEdited: editBoxVM.duration = text
                 onEditingFinished: loadSelection()
             }
@@ -541,7 +613,7 @@ Rectangle {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 background: Rectangle {
-                    color: themeVM.surfaceContainerLow
+                    color: preferencesVM.syntaxColors["Background"] || themeVM.surfaceContainerLow
                     radius: themeVM.radiusSmall
                     border.width: 1
                     border.color: themeVM.outlineVariant
@@ -585,7 +657,8 @@ Rectangle {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 background: Rectangle {
-                    color: themeVM.surfaceContainerHighest
+                    objectName: "editBoxTextBackground"
+                    color: preferencesVM.syntaxColors["Background"] || themeVM.surfaceContainerHighest
                     radius: themeVM.radiusSmall
                 }
 
@@ -739,6 +812,43 @@ Rectangle {
                         MenuItem { text: i18n.t("Split at cursor (at video frame)"); enabled: videoVM.hasVideo; onTriggered: editBoxVM.splitAtCursor(textArea.selectionStart, 2) }
                     }
                     background: null
+                }
+            }
+
+            Rectangle {
+                id: calltipBox
+                objectName: "editBoxCalltip"
+                z: 50
+                visible: !!editBox.calltip.visible
+                readonly property string calltipText: editBox.calltip.text || ""
+                readonly property int highlightStart: editBox.calltip.highlightStart || 0
+                readonly property int highlightEnd: editBox.calltip.highlightEnd || 0
+                readonly property rect tagRect: visible
+                    ? textArea.positionToRectangle(Math.max(0, Math.min(textArea.text.length, Number(editBox.calltip.tagPosition || 0))))
+                    : Qt.rect(0, 0, 0, 0)
+                readonly property point mappedTagPos: visible ? textArea.mapToItem(bodyArea, tagRect.x, tagRect.y) : Qt.point(0, 0)
+                width: Math.min(bodyArea.width - 8, calltipLabel.implicitWidth + 16)
+                height: calltipLabel.implicitHeight + 8
+                x: Math.max(4, Math.min(bodyArea.width - width - 4, mappedTagPos.x))
+                y: mappedTagPos.y - height - 4 >= 0
+                    ? mappedTagPos.y - height - 4
+                    : Math.min(bodyArea.height - height - 4, mappedTagPos.y + tagRect.height + 4)
+                radius: themeVM.radiusSmall
+                color: themeVM.surfaceContainerHigh
+                border.width: 1
+                border.color: themeVM.outlineVariant
+
+                Label {
+                    id: calltipLabel
+                    objectName: "editBoxCalltipLabel"
+                    anchors.centerIn: parent
+                    width: Math.min(bodyArea.width - 24, implicitWidth)
+                    textFormat: Text.RichText
+                    text: editBox.formatCalltipHtml(editBox.calltip)
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+                    color: themeVM.onSurface
+                    wrapMode: Text.Wrap
                 }
             }
         }

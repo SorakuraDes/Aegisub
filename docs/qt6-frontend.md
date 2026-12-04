@@ -6,17 +6,55 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 31C-4：自动化 Base 路径（1 项）
+
+基线：2026-12-04 31C-3 之后。修改限定 `src/qt_ui/` 与文档；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **本地脚本读写与 `$`/`~`/`/` 解析**：[automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp) 新增 `reloadLocalScripts()` 与 `saveLocalScripts()`，在 `documentReloaded` 时按原版 `LocalScriptManager` 规则解析 `file.Properties.automation_scripts` 的 `$`（`Path/Automation/Base`，含 `?data/` 开发目录回退）、`~`（脚本目录）与 `/`（绝对路径）并加载本地脚本；增删本地脚本时按最短相对路径编码回写 `Automation Scripts`。
+- **设置控件与 Manifest**：`Path/Automation/Base` 接入 Preferences → Automation 页，157 键 manifest 升为 **HAVE 121 / UI 0 / P1 0 / P2 0 / NA 36**，当前适用项 **121/121** 全部对齐。
+- **测试与验收**：新增 [stage31c4_integration_test.cpp](../src/qt_ui/stage31c4_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage31c4`）；同步调整 [stage16a_integration_test.cpp](../src/qt_ui/stage16a_integration_test.cpp) 在重载无脚本夹具后重新加载本地测试脚本。Qt 目标与全量双轨构建退出 0；`--stage31a`、`--stage31b`、`--stage31c1`–`31c4` 与 `--stage16a` 全部退出 0。
+
+## Stage 31C-3：编辑框高亮与调用提示（12 项）
+
+基线：2026-12-04 31C-2 之后。修改限定 `src/qt_ui/` 与文档；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **语法高亮迁移**：[ass_syntax_highlighter.cpp](../src/qt_ui/ass_syntax_highlighter.cpp) 改为复用 `agi::ass::SyntaxHighlight` / `agi::ass::SyntaxStyle`，保留 UTF-8 到 UTF-16 偏移换算与未闭合 `{` / 孤立 `}` 错误标红；补齐 `Comment`、`Drawing Command`、`Drawing X`、`Drawing Y`、`Slashes`、`Background/Error`、`Karaoke Template`、`Karaoke Variable` 颜色覆盖及 `Underline/Drawing Endpoint` 开关（`underlineDrawingEndpoints`）。[EditBox.qml](../src/qt_ui/EditBox.qml) 接入 `Colour/Subtitle/Background` 编辑框背景覆盖。
+- **光标处 Call Tips**：[edit_box_vm.cpp](../src/qt_ui/viewmodels/edit_box_vm.cpp) 订阅 `App/Call Tips` 并通过 `agi::GetCalltip` 计算光标处标签与当前参数高亮区间；[EditBox.qml](../src/qt_ui/EditBox.qml) 渲染 `editBoxCalltip` 浮层并高亮当前参数。
+- **时间框覆盖输入**：`EditBoxViewModel` 订阅 `Subtitle/Time Edit/Insert Mode`（默认 `true` 为覆盖模式），`EditBox.qml` 在非帧模式下拦截时间框（Start/End/Duration）数字与标点输入实现就地覆盖、`Backspace` 左移与 `Delete` 忽略。
+- **设置控件与 Manifest**：上述 12 键全部接入 Preferences（Interface 与 Colors 页，其中 `Underline/Drawing Endpoint` 走布尔开关），157 键 manifest 升为 **HAVE 120 / P2 1 / NA 36**（Interface 20/21、Colors 42/44 对齐，仅余 31C-4 的 `Path/Automation/Base`）。
+- **测试与验收**：新增 [stage31c3_integration_test.cpp](../src/qt_ui/stage31c3_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage31c3`）。Qt 目标与测试目标构建退出 0；全量双轨构建退出 0；`qt-ass-highlighter-test.exe` 与 `--stage31a`、`--stage31b`、`--stage31c1`、`--stage31c2`、`--stage31c3` 全部退出 0。
+
+## Stage 31C-2：网格与视频（10 项）
+
+基线：2026-12-04 31C-1 之后。修改限定 `src/qt_ui/` 与文档；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **字幕网格帧内高亮、碰撞与颜色**：`SubtitleGridModel` 订阅 `Subtitle/Grid/Highlight Subtitles in Frame`、视频当前帧/时间码变化及活动行时间提交，新增 `inFrame`（当前帧可见）与 `isCollision`（与活动行时间重叠的非活动行）角色；[SubtitleGrid.qml](../src/qt_ui/SubtitleGrid.qml) 接入 `Colour/Subtitle Grid/{Collision,Background/Inframe,Background/Selected Comment,Header,Left Column,Lines}` 颜色覆盖。
+- **视觉工具 Autohide 与滚轮缩放**：`VisualOverlayItem` 订阅 `Tool/Visual/Autohide`，新增 `autohide`/`toolsVisible` 属性，在悬停或拖拽期间显示覆盖层工具；[video_vm.cpp](../src/qt_ui/viewmodels/video_vm.cpp) 与 [VideoPanel.qml](../src/qt_ui/VideoPanel.qml) 统一 `wheelZoom()` 处理 `Video/Default to Video Zoom`、`Video/Disable Scroll Zoom` 与 `Video/Reverse Zoom`。
+- **脚本分辨率不匹配处理**：`VideoViewModel` 接入 `ResampleViewModel`，在打开视频时按 `Video/Script Resolution Mismatch`（0=Never / 1=Ask / 2=Always set / 3=Always resample）处理与视频分辨率不一致且非整倍缩放的脚本；交互打开且为 Ask 模式时弹出 [Main.qml](../src/qt_ui/Main.qml) 的 `resolutionMismatchDialog`。
+- **设置控件与 Manifest**：上述 10 键全部接入 Preferences（Video、Interface 与 Colors 页），157 键 manifest 升为 **HAVE 108 / P2 13 / NA 36**（Video 页 14/14 全部对齐）。
+- **测试与验收**：新增 [stage31c2_integration_test.cpp](../src/qt_ui/stage31c2_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage31c2`）。Qt 目标与测试目标构建退出 0；全量双轨 `ninja -C build` 退出 0；`--stage31a`、`--stage31b`、`--stage31c1`、`--stage31c2` 及 7 项 `meson test` Qt 回归全部通过。
+
+## Stage 31C-1：音频显示（7 项）
+
+基线：2026-12-04 31B 之后。修改限定 `src/qt_ui/` 与文档；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
+
+- **非活动行与波形样式**：`AudioBridge::ComputePeaks` 新增可选 `out_rms` 输出计算每列 RMS 均值；`AudioViewModel` 订阅 `Audio/Inactive Lines Display Mode`（0–3）、`Audio/Display/Draw/Inactive Comments` 与 `Audio/Display/Waveform Style`（0=Maximum / 1=Maximum + Average），并提供 `inactiveLineRanges()` 按模式、注释开关及视口范围返回非活动行区间；`AudioWaveformItem` 绘制非活动行半透明底色与边界线，并在样式 1 下叠加 RMS 均值带。
+- **颜色覆盖**：`PreferencesWindow.qml` 与 `AudioPanel.qml` 接入 `Colour/Audio Display/Line Boundary Inactive Line` 与 `Colour/Audio Display/Seconds Line`（未启用覆盖时秒线保持原主题刻度色，启用后使用自定义颜色）。
+- **悬停聚焦与视频步进试听**：`AudioWaveformItem` 开启悬停事件并在 `hoverEnterEvent` 按 `Audio/Auto/Focus` 聚焦波形；`VideoViewModel::stepFrame` 新增 `frameStepped(startMs, endMs)` 信号，在 `main.cpp` 按 `Audio/Plays When Stepping Video` 触发 `audioVM.playRangeMs()` 单帧试听。
+- **设置控件与 Manifest**：上述 7 键全部接入 Preferences（Audio 与 Colors 页），157 键 manifest 升为 **HAVE 98 / P2 23 / NA 36**（Audio 页 22/22 全部对齐）。
+- **测试与验收**：新增 [stage31c1_integration_test.cpp](../src/qt_ui/stage31c1_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage31c1`）。Qt 目标与测试目标构建退出 0；全量双轨 `ninja -C build` 退出 0；`--stage31a`、`--stage31b`、`--stage31c1` 及 `qt-stage18a*`/`qt-stage30b*` 回归全部通过。
+
 ## Stage 31B：设置页行为接线（P1）
 
 基线：2026-12-03 31A 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
 
 - **音频波形**：`Audio/Drag Timing`（空白处左拖默认改 End）、`Audio/Start Drag Sensitivity`（1–15 px 抓取阈值）、`Audio/Line Boundaries Thickness`（1–5 px 红/蓝/音节线宽）、对话/卡拉 OK 模式的关键帧显示开关、游标时间、视频位置标记、秒线。`AudioViewModel` 订阅这些选项并暴露属性，`AudioWaveformItem` 实时重绘；视频位置由 `main.cpp` 的 `currentFrameChanged`/`hasVideoChanged` 推给音频 VM。
-- **视频默认缩放**：打开真实或 Dummy 视频时应用 `Video/Default Zoom`（0–23 → 12.5%–300%；Qt 整百分比属性按最近 1% 取整）。
+- **视频默认缩放**：打开真实或 Dummy 视频时应用 `Video/Default Zoom`；索引 7（wx 默认 100%）映射为 Qt Fit，避免小窗口按原生分辨率裁切，其余档按 12.5%–300% 原生缩放（Qt 整百分比属性按最近 1% 取整）。
 - **网格与视觉工具**：`Subtitle/Grid/Focus Allow` 控制网格点击是否抢键盘焦点；`Tool/Visual/Shape Handle Size` 驱动覆盖层手柄半径；新增 `secondaryColor`/`secondaryHighlightColor` 属性，接入 `Lines Secondary`/`Highlight Secondary`（旋转网格次级线与拖拽高亮）。
 - **设置控件**：上述 13 个键全部进入 Preferences（Audio 的 Display 分组、Video 的 Default Zoom、Interface 的 Focus/Handle、Colors 的 Visual Tools 次级颜色），因此 31A 的 157 键 manifest 升为 **HAVE 91 / P2 30 / NA 36**。
-- **测试**：新增 [stage31b_integration_test.cpp](../src/qt_ui/stage31b_integration_test.cpp)，注册为 `qt-stage31b-preferences-behavior`。覆盖 8 个音频渲染选项实时生效、默认缩放 100%/300%、手柄大小、次级颜色、网格 Focus Allow 焦点行为。
+- **测试**：新增 [stage31b_integration_test.cpp](../src/qt_ui/stage31b_integration_test.cpp)，注册为 `qt-stage31b-preferences-behavior`。覆盖 8 个音频渲染选项实时生效、默认缩放 Fit/300%、手柄大小、次级颜色、网格 Focus Allow 焦点行为。
 - **验收**：Qt 目标与测试目标构建退出 0；全量双轨构建退出 0；`qt-stage31a-preferences-parity` 与 `qt-stage31b-preferences-behavior` 均通过；完整 `qt-*` **29/29** 通过（本机需可写 `TEMP/TMP/TMPDIR`）。
-- **已知差异**：`Video/Default Zoom` 的 12.5% 奇数档在 Qt 整百分比属性上按最近 1% 取整；音频游标时间使用播放头（停止时用活动行起点）而非鼠标位置；视频位置标记使用 Play Cursor 颜色，Seconds 线暂用主题刻度色（原版 Seconds Line 颜色属 31C 颜色补齐）。
+- **已知差异**：`Video/Default Zoom` 索引 7 显示为 Fit（保持 wx 100% 档的配置值），因此 Qt 默认打开视频始终适应窗口；其余 12.5% 奇数档在 Qt 整百分比属性上按最近 1% 取整；音频游标时间使用播放头（停止时用活动行起点）而非鼠标位置；视频位置标记使用 Play Cursor 颜色，Seconds 线暂用主题刻度色（原版 Seconds Line 颜色属 31C 颜色补齐）。
 
 ## Stage 31A：设置页补控件与全局恢复默认
 
@@ -761,31 +799,91 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 ## 6. 已知限制（下一步工作）
 
-- **设置页对齐**：原版 157 项中，31A/31B 已补 13 项控件并接线 13 项行为（当前 HAVE 91、UI/P1 0）；剩余 30 项缺功能、36 项对当前单 provider/Qt 架构不适用。逐项清单与 Stage 31C 执行步骤见 [preferences-parity.md](preferences-parity.md)。
+- **设置页对齐**：原版 157 项中，31A/31B/31C-1/31C-2/31C-3/31C-4 已完成全部 **121** 项适用设置（当前 HAVE 121、UI/P1/P2 0）；剩余 36 项对当前单 provider/Qt 架构不适用。逐项清单与 Stage 31C 记录见 [preferences-parity.md](preferences-parity.md)。
+- **缺失的原版菜单命令（9/130）**：原版 `default_menu.json` 共 130 个命令，Qt 侧已接入 121 个（91/91 默认热键全覆盖），尚缺 `subtitle/open/charset`、`subtitle/open/video`、`app/new_window`、`edit/line/split/by_karaoke`、`tool/time/kanji`、`audio/open/blank`、`audio/open/noise`、`app/toggle/toolbar`、`app/updates`。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
-- **Edit 菜单不显示快捷键文本**：Qt Quick Controls 的 `MenuItem` 不渲染 `Action.shortcut` 的文本（Qt Widgets 的 QMenu 才会），所以菜单里只有 `Undo` / `Redo <desc>`，看不到 `Ctrl+Z`/`Ctrl+Y` 提示；快捷键本身由 `main.cpp` 的事件过滤器实现并已验证（要提示得给两个菜单项写自定义 `contentItem`）。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
-- **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style 与多选 `<multiple>` 已在 Stage 21 补齐；仍没有原版的时间微调按钮（±10ms/±帧）与自动定位到视频时间，`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库），边距钳制为 `0..9999`（比 wx 窄），新增字段的 UI 文案还没进 po，实际显示英文。
-- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作（含 Undo/Redo），但拖拽框选、表头点击排序、跨行拖动都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
+- **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style、多选 `<multiple>`、完整语法高亮/背景色覆盖、Call Tips 与时间框覆盖输入已补齐；仍没有原版的时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典，边距钳制为 `0..9999`（比 wx 窄），`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）。
+- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作 / 行折叠（含 Undo/Redo），但拖拽框选、表头点击排序、跨行拖动以及当前帧可见高亮/碰撞标红都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
-- **样式管理器限制**：只编辑当前脚本的 `[V4+ Styles]`，不读写样式库/样式目录（`AssStyleStorage`）；未暴露 ScaleX/ScaleY、Spacing、Angle、Encoding；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但不能多选样式；预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
-- **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）。
+- **样式管理器限制**：Stage 29B 已实现样式库（`AssStyleStorage`）与当前脚本双栏及多选操作；仍未暴露 `ScaleX` / `ScaleY` / `Spacing` / `Angle` / `Encoding`；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
+- **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）；无独立主工具栏及 `app/new_window` 多窗口入口。
 - **大文件性能**：`ListView` 已复用 delegate，但尚无分页/滚动加载。
-- **没有最近文件列表 / 另存时的编码选择器**（当前保存固定 UTF-8，打开时自动检测）。
-- **未保存确认框**：`Save` 分支里如果用户取消了「另存为」系统对话框，原动作（New/Open/退出）会停住而不是继续/中止；没有「稍后再说」以外的记忆。
+- **打开/保存编码与格式限制**：不支持按指定编码打开（`subtitle/open/charset`）与另存编码选择器（保存固定 UTF-8）；仅支持 ASS/SSA/SRT，不含 MKV 内置字幕直接提取（`subtitle/open/video`）及 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等格式；内置 C++ 导出滤镜（`Fix Styles`、`Transform Framerate`）未接入。
+- **未保存确认框**：Stage 28A 已修复取消或写入失败时清除未命名文档后续动作；没有「稍后再说」以外的记忆。
 - **Properties 已补全**：8 个 Script Info 文本域、LayoutRes、YCbCr Matrix、WrapStyle、ScaledBorderAndShadow 与两个 From Video 均已接入；仍没有原版的 Help 按钮和“修改后立即生效”的逐字段提交（统一在 OK 时单次提交）。
-- **Autosave / Dummy / Video Details / ColorPicker 限制**：Autosave 只扫描 `Path/Auto/Save`，不含 Backup 与 recovered 目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
-- **视频预览（Stage 10A）限制**：索引视频与构建 libass 字体缓存走同步版 `QtBackgroundRunner`，**首次打开会短暂卡住 UI**（没有进度对话框/取消）；帧解码在 GUI 线程同步完成，4K/高码率播放可能掉帧；没有 DAR 非等比拉伸、缩放/裁切、旋转显示（旋转/翻转由原 ffms provider 处理）；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）；`Open Video...` 的 Windows 原生文件对话框已由 Stage 11B 的自动化覆盖（原生 `#32770`，控件 id 1148/1），多视频轨文件由 Qt `TrackPickerDialog` 选轨（见下条）。
+- **Dummy / Video Details / ColorPicker 限制**：Autosave 已在 Stage 29B 支持 `Path/Auto/Save`、`Path/Auto/Backup` 与 `?user/recovered` 三目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，ASS 输入框为只读预览，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
+- **视频预览（Stage 10A）限制**：索引视频与构建 libass 字体缓存走同步版 `QtBackgroundRunner`，**首次打开会短暂卡住 UI**（没有进度对话框/取消）；帧解码在 GUI 线程同步完成，4K/高码率播放可能掉帧；Override AR / Overscan / 缩放 / Pan 与 Detached Video 已接入，尚缺打开视频时的脚本分辨率不匹配处理（`Video/Script Resolution Mismatch`）及 `Default to Video Zoom`；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）。
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
-- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；没有“自动滚动跟随播放头”；播放只支持活动行区间，没有循环播放与速率控制；音频电平/波形颜色不可配置（固定配色）。
-- **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3）；但没有 Aegisub 的 audio lead-in/lead-out 与音视频偏移调节，也没有「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
-- **Karaoke 打轴（Stage 19B）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；`Audio/Auto/Commit` 自动提交开关未接，边界始终在松手时提交一次；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
+- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；自动滚动跟随播放头（Follow Playhead）及 31A/31B 的拖拽/线宽/颜色/开关选项已接通，仍缺非活动行显示、Maximum + Average 波形样式、鼠标悬停自动聚焦与秒线自定义颜色；播放只支持活动行区间，没有循环播放与速率控制；波形/频谱配色方案跟随 Monet 主题（不提供原版静态预设）。
+- **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3），并已接入 `time/lead/in`、`time/lead/out`；但没有音视频偏移调节、单帧步进试听（`Audio/Plays When Stepping Video`）及「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
+- **Karaoke 打轴（Stage 19B）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；`Audio/Auto/Commit` 自动提交开关、按音节拆分行（`edit/line/split/by_karaoke`）与 Kanji Timer（`tool/time/kanji`）未接；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
 - **纯 Qt 多轨选轨（Stage 11B）限制**：只对 ffms2 能枚举出多轨的容器生效（AVI/MKV/MP4 等）；每次 open 会多做一次轻量 `FFMS_Indexer` probe（只读头，成本低）；命令行 `--video/--audio` 与开视频自动加载音轨固定选第一条，暂不支持 `--audio-track N` 之类的参数；`Audio → Select Audio Track...` 会在当前文件上重新 probe 并重开（会停止播放、重解码/波形，不保留播放位置）；取消选轨会保留原来已打开的文件和面板状态，但不会把"已关闭的旧文件"恢复回来；选轨结果没有持久化（关闭/重开文件会回到第一条）；多轨标签只在音频面板较宽（>620px）时显示。
-- **关键帧显示/吸附（Stage 11B）限制**：关键帧完全来自 `VideoProvider::GetKeyFrames()`——Dummy 视频没有关键帧（紫线与吸附自然不可用），部分容器/编码没有关键帧信息时同样为空；不提供"按帧吸附"或"吸附到帧边界"，只吸附关键帧；吸附容差固定为 6 像素换算的毫秒数（缩放变化时容差随时间尺度变化，符合屏幕距离直觉），只支持 `Shift` 临时禁用，没有持久化开关（默认开）；关键帧只影响 Start/End 手动打轴，不影响视频跳转/定位逻辑；全关键帧素材（如未压缩 AVI）在波形上会呈现密集紫线（技术上是正确的，未做密度过滤）。
+- **关键帧显示/吸附（Stage 11B）限制**：关键帧完全来自 `VideoProvider::GetKeyFrames()`——Dummy 视频没有关键帧（紫线与吸附自然不可用），部分容器/编码没有关键帧信息时同样为空；不提供"按帧吸附"或"吸附到帧边界"，只吸附关键帧；吸附开关、距离（`Audio/Snap/Enable`、`Audio/Snap/Distance`）与对话/卡拉 OK 模式关键帧显示开关已接入设置页，按住 `Shift` 可临时禁用吸附；关键帧只影响 Start/End 手动打轴，不影响视频跳转/定位逻辑；全关键帧素材（如未压缩 AVI）在波形上会呈现密集紫线（技术上是正确的，未做密度过滤）。
 - **Shift Times（Stage 11A）限制**：只平移 Start/End（不动样式/文本/图层），没有原版的 `shift_history.json`（最近 50 条历史）；没有预览/试算；时间输入按厘秒取整（`agi::Time` 的 int 转换），亚厘秒会丢；`Selection onward` 以首个选中行起算（无选中时用活动行），与原版「从第一个命中行往后全部行」一致；帧模式完全依赖已打开视频的帧率/时间戳映射（VFR 用 `FrameAtTime`/`TimeAtFrame` 的 START/END 语义），没有视频时该选项禁用；`Apply` 不关闭窗口（原版 Apply 即关窗），可连续调整多次，每次都是一条独立 Undo。
 - **SRT 读写（Stage 11A）限制**：写出固定 UTF-8（没有编码选择器，读入时仍自动检测）；ASS→SRT 会按原版规则丢样式/注释行、拆分或合并重叠/相同行（样式全部落到 `Default`，SRT 本身没有样式）；`SRTSubtitleFormat::CanSave()` 只在 `GetWriter` 时代替不了——Qt 侧直接实例化写出，不兼容的脚本（附件/非 Default 样式/不支持的覆写标签）不会提前弹警告，只是内容有损；没有 SRT 专属导入/导出选项（帧率、编码、默认样式目录仍走 `agi::Options` 默认值）；SRT 的 `<font color=...>` 等标签按原版 `SrtTagParser` 能力处理，不支持全部 HTML。
-- **bestsource** 在本机构建中被禁用（子模块 `libp2p` 在 bitbucket 需要认证），视频源只有 ffms2。
-- **视频视觉工具（Stage 22）限制**：Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与环境平面，文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见；`video/play/line` 等 10 个默认命令仍未接入。
+- **跨平台与多引擎**：Fonts Collector 仅实现 Windows（GDI/DirectWrite），未接入 fontconfig / CoreText；音频输出仅接入 XAudio2；**bestsource** 在本机构建中被禁用（子模块 `libp2p` 在 bitbucket 需要认证），视频源只有 ffms2，不含 AviSynth / VapourSynth / YUV4MPEG。
+- **视频视觉工具（Stage 22/27B）限制**：Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与外部平面，文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见。
+
+### 6.1 后续功能完善计划（按需求度排序）
+
+> 按日常译制/打轴/特效工作流的使用频率与阻塞程度排序，共分 5 个优先级梯队；所有改动继续严格限定在 `src/qt_ui/` 与文档内，保持零 wx 依赖与双轨构建。
+
+#### P0 — 高频日常痛点与核心工作流（最优先）
+
+1. **异步视频索引与字体缓存进度弹窗**
+   - 替换同步 `QtBackgroundRunner`，为 FFMS2 建索引与 libass 字体索引提供可取消的进度对话框，消除打开大视频或首次加载字幕时的 UI 卡顿。
+2. **Stage 31C-2（网格与视频核心感知，10 项设置，已完成）**
+   - 已补齐字幕网格**当前帧可见行高亮**与**活动行时间碰撞标红**，以及表头/行号列/分隔线/选中注释背景色。
+   - 已接入打开视频时的**脚本分辨率不匹配处理**（`Video/Script Resolution Mismatch`：Never / Ask / Always set / Always resample，复用 `ResampleViewModel`）。
+   - 已接入视觉工具悬停自动隐藏（`Tool/Visual/Autohide`）与 `Video/Default to Video Zoom`。
+3. **Stage 31C-1（音频波形打轴体验，7 项设置，已完成）**
+   - 已补齐波形**非活动行边界**（含注释行开关与颜色）、**Maximum + Average 波形样式**、**秒线自定义颜色**、**鼠标悬停自动聚焦音频面板**（`Audio/Auto/Focus`）与**视频单帧步进试听音频**（`Audio/Plays When Stepping Video`）。
+4. **高频字幕文件 I/O 缺口**
+   - `subtitle/open/video`：接入原版 `subtitle_format_mkv.cpp`，支持直接从 MKV/MKA 容器提取内置字幕轨。
+   - `subtitle/open/charset` 与另存编码选择器：支持指定字符集打开和自定义编码写出；补充 SRT 导出有损预警告（`CanSave()`）。
+5. **Styles Manager 字段补齐**
+   - 补齐 `ScaleX`、`ScaleY`、`Spacing`、`Angle`、`Encoding` 五个常用 ASS 样式字段。
+
+#### P1 — 进阶排版、编辑效率与脚本生态
+
+6. **Stage 31C-3（EditBox 高亮、Call Tips 与时间框覆盖，12 项设置）**
+   - 将 [ass_syntax_highlighter.cpp](../src/qt_ui/ass_syntax_highlighter.cpp) 迁移至复用 `agi::ass::SyntaxHighlight` / `SyntaxStyle`，补齐注释、绘图命令/坐标、端点下划线、标点斜杠、错误背景与卡拉 OK 模板/变量高亮及 EditBox 背景色覆盖。
+   - 接入 `agi::GetCalltip` 光标处标签提示（`App/Call Tips`）与时间框覆盖输入模式（`Subtitle/Time Edit/Insert Mode`）。
+7. **字幕网格交互与大文件性能**
+   - 支持鼠标拖拽框选、表头点击排序、跨行拖动；将增删行从全量 `beginResetModel` 改为局部 `beginInsertRows` / `beginRemoveRows`（或区间刷新），降低长剧本重绘开销。
+8. **卡拉 OK 进阶工具**
+   - 接入按卡拉 OK 音节拆分行（`edit/line/split/by_karaoke`）、**Kanji Timer**（`tool/time/kanji`）以及 `Audio/Auto/Commit` 自动提交开关。
+9. **视频视觉工具高级模式**
+   - 补齐 Rotate XY `\org` 原点手柄、Vector Clip 手绘/平滑手绘/框选子工具、Perspective `nofax/keep` 与外部平面模式。
+10. **主工具栏与工作区入口**
+    - 补齐主窗口顶部可开关工具栏（`app/toggle/toolbar`），并同步接入 `App/Show Toolbar` 与 `App/Toolbar Icon Size` 设置项。
+11. **Stage 31C-4 与内置导出滤镜**
+    - 若实现脚本内本地脚本列表与 `$`/`~`/`/` 路径解析，则接入 `Path/Automation/Base`；迁移原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜。
+
+#### P2 — 中低频辅助工具与体验打磨
+
+12. **对话框与编辑细节打磨**
+    - Color Picker：屏幕取色器（Eyedropper；同步启用 `Tool/Colour Picker/Restrict to Window` 设置）、HSL 数值列、可编辑 ASS 颜色输入框、清空最近色按钮。
+    - Shift Times：`shift_history.json` 历史记录与试算预览。
+    - Styles Manager：改为 libass 真实渲染样式预览（还原阴影、描边与透明度混合）。
+    - EditBox：时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典（`thesaurus`）。
+13. **扩展字幕格式导入导出**
+    - 按需求接入 Plain Text 导入（`dialog_text_import`）、MicroDVD、TTXT、TranStation、Encore 与 EBU STL（`dialog_export_ebu3264`），同步启用 `Subtitle Format/{MicroDVD,TTXT,TXT}/Default Style Catalog` 设置。
+14. **多窗口与音视频便利性**
+    - `app/new_window` 新建独立窗口；菜单 `&` 助记符键盘导航（`Alt+F` 等）；超长音频多级 mipmap 峰值缓存、每文件音轨选择记忆、区间循环与变速播放。
+
+#### P3 — 跨平台与多引擎扩展（按需）
+
+15. **跨平台适配（Linux / macOS）**
+    - Fonts Collector 接入 `fontconfig` / `CoreText`；音频播放接入 PortAudio / PulseAudio / OpenAL（同步评估 `Player/Audio/*` 设置）。
+16. **多 Provider 与底层优化**
+    - 按环境支持 BestSource / VapourSynth / AviSynth / YUV4MPEG、音频 HD 缓存（`Audio/Cache/Type=2`）、`audio/open/blank` 与 `audio/open/noise`、增量 Undo 栈以降低超大文件内存占用；对应启用 `Audio/Cache/HD/Location`、Provider/Player 选择及 BestSource / VapourSynth / AviSynth / Spectrum 参数设置。
+
+#### 暂不计划（架构差异 / 已取代）
+
+- `app/updates` / `App/Auto/Check For Updates`（原版 3.2 更新检查服务器与规则不适用本 fork）。
+- 原版静态波形/频谱配色方案（`Colour/Audio Display/Spectrum`、`Colour/Audio Display/Waveform`）与原版死项（`Limits/Find Replace`、`Automation/Autoreload Mode`）。
 
 ## 7. 验证方式
 

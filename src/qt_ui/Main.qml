@@ -248,6 +248,13 @@ ApplicationWindow {
         function onTrackSelectionRequired(path, kind, tracks) {
             mainWindow.openTrackPicker(path, kind, tracks)
         }
+        function onResolutionMismatchDetected(scriptW, scriptH, videoW, videoH) {
+            resolutionMismatchDialog.scriptWidth = scriptW
+            resolutionMismatchDialog.scriptHeight = scriptH
+            resolutionMismatchDialog.videoWidth = videoW
+            resolutionMismatchDialog.videoHeight = videoH
+            resolutionMismatchDialog.open()
+        }
     }
 
     Connections {
@@ -334,6 +341,7 @@ ApplicationWindow {
     function closeChildWindows() {
         returnVideoToMain(false, false)
         resampleDialog.close()
+        resolutionMismatchDialog.close()
         jumpDialog.close()
         detailsDialog.close()
         dummyVideoDialog.close()
@@ -460,7 +468,7 @@ ApplicationWindow {
     // In-window dialogs share the main QQuickWindow.
     readonly property bool hotkeysBlocked: unsavedDialog.visible || linkedMediaDialog.visible
                                            || assistantNotice.visible || subtitleToolNotice.visible
-        || jumpDialog.visible || detailsDialog.visible || resampleDialog.visible
+        || jumpDialog.visible || detailsDialog.visible || resampleDialog.visible || resolutionMismatchDialog.visible
         || attachmentsDialog.visible || languageDialog.visible || exportSubtitlesDialog.visible
         || automationManagerDialog.visible || automationErrorDialog.visible || automationForm.visible
         || automationProgress.visible || openDialog.visible || saveAsDialog.visible
@@ -1192,6 +1200,50 @@ ApplicationWindow {
     }
 
     ResampleDialog { id: resampleDialog }
+
+    Dialog {
+        id: resolutionMismatchDialog
+        objectName: "resolutionMismatchDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(460, mainWindow.width - 32)
+        modal: true
+        title: i18n.t("Resolution mismatch")
+        property int scriptWidth: 0
+        property int scriptHeight: 0
+        property int videoWidth: 0
+        property int videoHeight: 0
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: mismatchSetRadio.checked = true
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: themeVM.onSurface
+                text: i18n.t("The resolution of the loaded video and the resolution specified for the subtitles don't match.")
+                    + "\n\n" + i18n.t("Video resolution:") + " " + resolutionMismatchDialog.videoWidth + " x " + resolutionMismatchDialog.videoHeight
+                    + "\n" + i18n.t("Script resolution:") + " " + resolutionMismatchDialog.scriptWidth + " x " + resolutionMismatchDialog.scriptHeight
+            }
+            RadioButton {
+                id: mismatchSetRadio
+                objectName: "resolutionMismatchSetRadio"
+                checked: true
+                text: i18n.t("Set to video resolution")
+            }
+            RadioButton {
+                id: mismatchResampleRadio
+                objectName: "resolutionMismatchResampleRadio"
+                text: i18n.t("Resample script")
+            }
+        }
+        onAccepted: {
+            if (mismatchResampleRadio.checked)
+                videoVM.resampleScriptToVideo()
+            else
+                videoVM.setScriptResolutionToVideo()
+        }
+    }
 
     FileDialog {
         id: saveAudioClipDialog

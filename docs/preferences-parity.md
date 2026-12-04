@@ -40,7 +40,7 @@
   - `P2`：Qt 尚无对应功能，补控件前要先补功能。
   - `NA`：当前单 provider/Qt 架构不适用，或原版也是死项。
 - 基线计数（31A/31B 前）：**HAVE 65 + UI 13 + P1 13 + P2 30 + NA 36 = 157**。UI 类即 31A 的 P0。
-- **当前实现（31A/31B 完成）**：HAVE **91**、UI **0**、P1 **0**、P2 30、NA 36；§3/§4 为当前状态，剩余跟踪见 §7。
+- **当前实现（31A/31B/31C-1/31C-2/31C-3/31C-4 全部完成）**：HAVE **121**、UI **0**、P1 **0**、P2 **0**、NA 36；§3/§4 为当前状态，记录见 §7。
 - Qt 专属项（不计入 157）：`App/Language`、主题强调色、`Audio/Medusa Timing Hotkeys`、`Colour/Audio Display/Keyframe`、4 个颜色组覆盖开关、窗口/分离视频几何。
 
 ## 3. 原版设置清单（157）
@@ -77,8 +77,8 @@
 | `Audio/Wheel Default to Zoom` | Default mouse wheel to zoom | `false` / bool | HAVE | 已有开关 |
 | `Audio/Lock Scroll on Cursor` | Lock scroll on cursor | `false` / bool | HAVE | 已有开关 |
 | `Audio/Snap/Enable` | Snap markers by default | `true` / bool | HAVE | 已有开关 |
-| `Audio/Auto/Focus` | Auto-focus on mouse over | `false` / bool | P2 | 悬停聚焦音频面板（热键上下文） |
-| `Audio/Plays When Stepping Video` | Play audio when stepping in video | `false` / bool | P2 | 视频单帧步进时试听该帧 |
+| `Audio/Auto/Focus` | Auto-focus on mouse over | `false` / bool | HAVE | 悬停聚焦音频面板（热键上下文） |
+| `Audio/Plays When Stepping Video` | Play audio when stepping in video | `false` / bool | HAVE | 视频单帧步进时试听该帧 |
 | `Audio/Drag Timing` | Left-click-drag moves end marker | `true` / bool | HAVE | 空白处左拖改 End（当前固定改 Start） |
 | `Timing/Default Duration` | Default timing length (ms) | `3000` / int | HAVE | 已有数值 |
 | `Audio/Lead/IN` | Default lead-in length (ms) | `100` / int | HAVE | 已有数值 |
@@ -86,14 +86,14 @@
 | `Audio/Start Drag Sensitivity` | Marker drag-start sensitivity (px) | `8` / int | HAVE | 替换固定 6px 抓取半径 |
 | `Audio/Line Boundaries Thickness` | Line boundary thickness (px) | `2` / int | HAVE | 波形红/蓝/音节线笔宽 |
 | `Audio/Snap/Distance` | Maximum snap distance (px) | `8` / int | HAVE | 已有数值 |
-| `Audio/Inactive Lines Display Mode` | Show inactive lines | `3` / int | P2 | 波形绘制非活动行 |
-| `Audio/Display/Draw/Inactive Comments` | Include commented inactive lines | `false` / bool | P2 | 非活动行包含注释 |
+| `Audio/Inactive Lines Display Mode` | Show inactive lines | `3` / int | HAVE | 波形绘制非活动行 |
+| `Audio/Display/Draw/Inactive Comments` | Include commented inactive lines | `false` / bool | HAVE | 非活动行包含注释 |
 | `Audio/Display/Draw/Keyframes in Dialogue Mode` | Keyframes in dialogue mode | `true` / bool | HAVE | 按模式控制紫线 |
 | `Audio/Display/Draw/Keyframes in Karaoke Mode` | Keyframes in karaoke mode | `true` / bool | HAVE | 按模式控制紫线 |
 | `Audio/Display/Draw/Cursor Time` | Cursor time | `true` / bool | HAVE | 波形上绘制游标时间 |
 | `Audio/Display/Draw/Video Position` | Video position | `true` / bool | HAVE | 波形上绘制视频位置 |
 | `Audio/Display/Draw/Seconds` | Seconds boundaries | `true` / bool | HAVE | 绘制秒线 |
-| `Audio/Display/Waveform Style` | Waveform Style | `0` / int | P2 | Maximum / Maximum + Average |
+| `Audio/Display/Waveform Style` | Waveform Style | `0` / int | HAVE | Maximum / Maximum + Average |
 | `Audio/Karaoke/Font Face` | Font Face（Audio labels） | `Verdana` / string | HAVE | Audio labels 字体族 |
 | `Audio/Karaoke/Font Size` | Font Size（Audio labels） | `9` / int | HAVE | Audio labels 字号 |
 
@@ -102,10 +102,10 @@
 | 键 | 原版标签 | 默认 / 类型 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
 | `Video/Slider/Show Keyframes` | Show keyframes in slider | `true` / bool | HAVE | 已有开关 |
-| `Tool/Visual/Autohide` | Only show visual tools when mouse is over video | `false` / bool | P2 | 视觉工具仅悬停显示 |
+| `Tool/Visual/Autohide` | Only show visual tools when mouse is over video | `false` / bool | HAVE | 视觉工具仅悬停显示 |
 | `Video/Subtitle Sync` | Seek video to line start on selection change | `true` / bool | HAVE | 已有开关 |
 | `Video/Open Audio` | Automatically open audio when opening video | `true` / bool | HAVE | 已有开关 |
-| `Video/Default to Video Zoom` | Default to Video Zoom | `false` / bool | P2 | Ctrl+滚轮语义反转 |
+| `Video/Default to Video Zoom` | Default to Video Zoom | `false` / bool | HAVE | Ctrl+滚轮语义反转 |
 | `Video/Disable Scroll Zoom` | Disable zooming with scroll bar | `false` / bool | HAVE | 控件（当前仅分离窗生效） |
 | `Video/Reverse Zoom` | Reverse zoom direction | `false` / bool | HAVE | 控件（当前仅分离窗生效） |
 | `Video/Default Zoom` | Default Zoom | `7` / int | HAVE | 打开视频时应用索引缩放 |
@@ -114,14 +114,14 @@
 | `Subtitle/Default Resolution/Auto` | Use resolution of first video opened | `true` / bool | HAVE | 已有开关 |
 | `Subtitle/Default Resolution/Width` | Default width | `1280` / int | HAVE | 已有数值 |
 | `Subtitle/Default Resolution/Height` | Default height | `720` / int | HAVE | 已有数值 |
-| `Video/Script Resolution Mismatch` | Match video resolution on open | `1` / int | P2 | Never/Ask/Always set/Always resample |
+| `Video/Script Resolution Mismatch` | Match video resolution on open | `1` / int | HAVE | Never/Ask/Always set/Always resample |
 
 ### Interface（21）
 
 | 键 | 原版标签 | 默认 / 类型 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| `App/Call Tips` | Enable call tips | `false` / bool | P2 | GetCalltip 提示 |
-| `Subtitle/Time Edit/Insert Mode` | Overwrite in time boxes | `true` / bool | P2 | 时间框覆盖输入 |
+| `App/Call Tips` | Enable call tips | `false` / bool | HAVE | GetCalltip 提示 |
+| `Subtitle/Time Edit/Insert Mode` | Overwrite in time boxes | `true` / bool | HAVE | 时间框覆盖输入 |
 | `Subtitle/Edit Box/Soft Line Break` | Shift+Enter adds \n | `false` / bool | HAVE | 已有开关 |
 | `Subtitle/Highlight/Syntax` | Enable syntax highlighting | `true` / bool | HAVE | 已有开关 |
 | `Path/Dictionary` | Dictionaries path | `?user/dictionaries` / path | HAVE | 目录浏览 |
@@ -133,7 +133,7 @@
 | `Subtitle/Character Counter/Ignore Whitespace` | Ignore whitespace | `true` / bool | HAVE | 已有开关 |
 | `Subtitle/Character Counter/Ignore Punctuation` | Ignore punctuation | `true` / bool | HAVE | 已有开关 |
 | `Subtitle/Grid/Focus Allow` | Focus grid on click | `true` / bool | HAVE | 点击是否抢焦点 |
-| `Subtitle/Grid/Highlight Subtitles in Frame` | Highlight visible subtitles | `true` / bool | P2 | 当前帧可见行高亮 |
+| `Subtitle/Grid/Highlight Subtitles in Frame` | Highlight visible subtitles | `true` / bool | HAVE | 当前帧可见行高亮 |
 | `Subtitle/Grid/Hide Overrides Char` | Hide overrides symbol | `☀` / string | HAVE | 已有文本框 |
 | `Subtitle/Grid/Font Face` | Font Face（Grid） | `Tahoma` / string | HAVE | 已有字体下拉 |
 | `Subtitle/Grid/Font Size` | Font Size（Grid） | `8` / int | HAVE | 已有数值 |
@@ -149,41 +149,41 @@
 | `Colour/Audio Display/Play Cursor` | Play cursor | `rgb(255,255,255)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line boundary Start` | Line boundary start | `rgb(216, 0, 0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line boundary End` | Line boundary end | `rgb(0, 0, 216)` / color | HAVE | 颜色覆盖组 |
-| `Colour/Audio Display/Line Boundary Inactive Line` | Line boundary inactive line | `rgb(190,190,190)` / color | P2 | 随非活动行绘制 |
+| `Colour/Audio Display/Line Boundary Inactive Line` | Line boundary inactive line | `rgb(190,190,190)` / color | HAVE | 随非活动行绘制 |
 | `Colour/Audio Display/Syllable Boundaries` | Syllable boundaries | `rgb(255,255,0)` / color | HAVE | Colors 页漏列 |
-| `Colour/Audio Display/Seconds Line` | Seconds boundaries | `rgb(0,100,255)` / color | P2 | 随秒线绘制 |
-| `Colour/Subtitle/Background` | Background（Edit Box） | `rgb(255, 255, 255)` / color | P2 | 编辑框背景覆盖 |
+| `Colour/Audio Display/Seconds Line` | Seconds boundaries | `rgb(0,100,255)` / color | HAVE | 随秒线绘制 |
+| `Colour/Subtitle/Background` | Background（Edit Box） | `rgb(255, 255, 255)` / color | HAVE | 编辑框背景覆盖 |
 | `Colour/Subtitle/Syntax/Normal` | Normal | `rgb(0,0,0)` / color | HAVE | 高亮器已映射 |
-| `Colour/Subtitle/Syntax/Comment` | Comments | `rgb(0,0,0)` / color | P2 | 高亮器未映射 COMMENT |
-| `Colour/Subtitle/Syntax/Drawing Command` | Drawing Commands | `rgb(0,0,0)` / color | P2 | 高亮器未映射 DRAWING_CMD |
-| `Colour/Subtitle/Syntax/Drawing X` | Drawing X Coords | `rgb(90,40,40)` / color | P2 | 高亮器未映射 DRAWING_X |
-| `Colour/Subtitle/Syntax/Drawing Y` | Drawing Y Coords | `rgb(40,90,40)` / color | P2 | 高亮器未映射 DRAWING_Y |
-| `Colour/Subtitle/Syntax/Underline/Drawing Endpoint` | Underline Spline Endpoints | `true` / color | P2 | 端点下划线未实现 |
+| `Colour/Subtitle/Syntax/Comment` | Comments | `rgb(0,0,0)` / color | HAVE | 高亮器已映射 COMMENT |
+| `Colour/Subtitle/Syntax/Drawing Command` | Drawing Commands | `rgb(0,0,0)` / color | HAVE | 高亮器已映射 DRAWING_CMD |
+| `Colour/Subtitle/Syntax/Drawing X` | Drawing X Coords | `rgb(90,40,40)` / color | HAVE | 高亮器已映射 DRAWING_X |
+| `Colour/Subtitle/Syntax/Drawing Y` | Drawing Y Coords | `rgb(40,90,40)` / color | HAVE | 高亮器已映射 DRAWING_Y |
+| `Colour/Subtitle/Syntax/Underline/Drawing Endpoint` | Underline Spline Endpoints | `true` / bool | HAVE | 端点下划线开关 |
 | `Colour/Subtitle/Syntax/Brackets` | Brackets | `rgb(20, 50, 255)` / color | HAVE | 高亮器已映射 |
-| `Colour/Subtitle/Syntax/Slashes` | Slashes and Parentheses | `rgb(255, 0, 200)` / color | P2 | 高亮器未映射 PUNCTUATION |
+| `Colour/Subtitle/Syntax/Slashes` | Slashes and Parentheses | `rgb(255, 0, 200)` / color | HAVE | 高亮器已映射 PUNCTUATION |
 | `Colour/Subtitle/Syntax/Tags` | Tags | `rgb(90, 90, 90)` / color | HAVE | 高亮器已映射 |
 | `Colour/Subtitle/Syntax/Parameters` | Parameters | `rgb(40, 90, 40)` / color | HAVE | 高亮器已映射 |
 | `Colour/Subtitle/Syntax/Error` | Error | `rgb(200, 0, 0)` / color | HAVE | 高亮器已映射 |
-| `Colour/Subtitle/Syntax/Background/Error` | Error Background | `rgb(255, 200, 200)` / color | P2 | 错误背景色未实现 |
+| `Colour/Subtitle/Syntax/Background/Error` | Error Background | `rgb(255, 200, 200)` / color | HAVE | 错误背景色已实现 |
 | `Colour/Subtitle/Syntax/Line Break` | Line Break | `rgb(160, 160, 160)` / color | HAVE | 高亮器已映射 |
-| `Colour/Subtitle/Syntax/Karaoke Template` | Karaoke templates | `rgb(128, 0, 192)` / color | P2 | 高亮器未映射 KARAOKE_TEMPLATE |
-| `Colour/Subtitle/Syntax/Karaoke Variable` | Karaoke variables | `rgb(128, 0, 192)` / color | P2 | 高亮器未映射 KARAOKE_VARIABLE |
+| `Colour/Subtitle/Syntax/Karaoke Template` | Karaoke templates | `rgb(128, 0, 192)` / color | HAVE | 高亮器已映射 KARAOKE_TEMPLATE |
+| `Colour/Subtitle/Syntax/Karaoke Variable` | Karaoke variables | `rgb(128, 0, 192)` / color | HAVE | 高亮器已映射 KARAOKE_VARIABLE |
 | `Colour/Audio Display/Spectrum` | Spectrum | `Icy Blue` / string | NA | Qt 用 Monet 主题，无配色方案 |
 | `Colour/Audio Display/Waveform` | Waveform | `Green` / string | NA | Qt 用 Monet 主题，无配色方案 |
 | `Colour/Subtitle Grid/Standard` | Standard foreground | `rgb(0,0,0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Subtitle Grid/Background/Background` | Standard background | `rgb(255,255,255)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Subtitle Grid/Selection` | Selection foreground | `rgb(0,0,0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Subtitle Grid/Background/Selection` | Selection background | `rgb(206, 255, 231)` / color | HAVE | 颜色覆盖组 |
-| `Colour/Subtitle Grid/Collision` | Collision foreground | `rgb(255,0,0)` / color | P2 | 与活动行碰撞文字色 |
-| `Colour/Subtitle Grid/Background/Inframe` | In frame background | `rgb(255, 253, 234)` / color | P2 | 帧内高亮背景 |
+| `Colour/Subtitle Grid/Collision` | Collision foreground | `rgb(255,0,0)` / color | HAVE | 与活动行碰撞文字色 |
+| `Colour/Subtitle Grid/Background/Inframe` | In frame background | `rgb(255, 253, 234)` / color | HAVE | 帧内高亮背景 |
 | `Colour/Subtitle Grid/Background/Comment` | Comment background | `rgb(216, 222, 245)` / color | HAVE | 颜色覆盖组 |
-| `Colour/Subtitle Grid/Background/Selected Comment` | Selected comment background | `rgb(211, 238, 238)` / color | P2 | 选中注释背景 |
+| `Colour/Subtitle Grid/Background/Selected Comment` | Selected comment background | `rgb(211, 238, 238)` / color | HAVE | 选中注释背景 |
 | `Colour/Subtitle Grid/Background/Open Fold` | Open fold background | `rgb(235, 235, 235)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Subtitle Grid/Background/Closed Fold` | Closed fold background | `rgb(200, 200, 200)` / color | HAVE | 颜色覆盖组 |
-| `Colour/Subtitle Grid/Header` | Header background | `rgb(165, 207, 231)` / color | P2 | 表头背景 |
-| `Colour/Subtitle Grid/Left Column` | Left Column | `rgb(196, 236, 201)` / color | P2 | 行号列背景 |
+| `Colour/Subtitle Grid/Header` | Header background | `rgb(165, 207, 231)` / color | HAVE | 表头背景 |
+| `Colour/Subtitle Grid/Left Column` | Left Column | `rgb(196, 236, 201)` / color | HAVE | 行号列背景 |
 | `Colour/Subtitle Grid/Active Border` | Active Line Border | `rgb(255, 91, 239)` / color | HAVE | 颜色覆盖组 |
-| `Colour/Subtitle Grid/Lines` | Lines | `rgb(190,190,190)` / color | P2 | 行分隔线 |
+| `Colour/Subtitle Grid/Lines` | Lines | `rgb(190,190,190)` / color | HAVE | 行分隔线 |
 | `Colour/Subtitle Grid/CPS Error` | CPS Error | `rgb(255,0,0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Visual Tools/Lines Primary` | Primary Lines | `rgb(187, 0, 0)` / color | HAVE | 视觉覆盖层 accent |
 | `Colour/Visual Tools/Lines Secondary` | Secondary Lines | `rgb(106, 32, 19)` / color | HAVE | 新增 secondaryColor 属性 |
@@ -206,7 +206,7 @@
 
 | 键 | 原版标签 | 默认 / 类型 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
-| `Path/Automation/Base` | Base path | `?data/automation/` / path | P2 | 本地脚本 $ 解析前置 |
+| `Path/Automation/Base` | Base path | `?data/automation/` / path | HAVE | 本地脚本 $ 解析前置 |
 | `Path/Automation/Include` | Include path | `(长文本)` / string | HAVE | 已有文本框 |
 | `Path/Automation/Autoload` | Auto-load path | `(长文本)` / string | HAVE | 已有文本框 |
 | `Automation/Trace Level` | Trace level | `3` / int | HAVE | 已有下拉 |
@@ -265,16 +265,16 @@
 |---|---:|---:|---:|---:|---:|---:|
 | General | 8 | 4 | 0 | 0 | 0 | 4 |
 | Default styles | 5 | 2 | 0 | 0 | 0 | 3 |
-| Audio | 22 | 17 | 0 | 0 | 5 | 0 |
-| Video | 14 | 11 | 0 | 0 | 3 | 0 |
-| Interface | 21 | 17 | 0 | 0 | 3 | 1 |
-| Colors | 44 | 24 | 0 | 0 | 18 | 2 |
+| Audio | 22 | 22 | 0 | 0 | 0 | 0 |
+| Video | 14 | 14 | 0 | 0 | 0 | 0 |
+| Interface | 21 | 20 | 0 | 0 | 0 | 1 |
+| Colors | 44 | 42 | 0 | 0 | 0 | 2 |
 | Backup | 6 | 6 | 0 | 0 | 0 | 0 |
-| Automation | 5 | 3 | 0 | 0 | 1 | 1 |
+| Automation | 5 | 4 | 0 | 0 | 0 | 1 |
 | Advanced Audio | 18 | 4 | 0 | 0 | 0 | 14 |
 | Advanced Video | 10 | 3 | 0 | 0 | 0 | 7 |
 | VapourSynth | 4 | 0 | 0 | 0 | 0 | 4 |
-| **合计** | **157** | **91** | **0** | **0** | **30** | **36** |
+| **合计** | **157** | **121** | **0** | **0** | **0** | **36** |
 
 ## 5. 缺口清单
 
@@ -410,10 +410,10 @@
 |---|---|---|---|
 | 31A 补控件 + Restore Defaults | 已完成 | 2026-12-03 | Qt 目标/测试目标构建 EXIT 0；Stage 18A/18B/30B/31A 通过；全量 Qt 28/28（可写 TEMP）；全量双轨构建 EXIT 0 |
 | 31B 行为接线 | 已完成 | 2026-12-03 | Qt 目标/测试目标构建 EXIT 0；Stage 31A/31B 与偏好回归通过；完整 qt-* 29/29（可写 TEMP） |
-| 31C-1 音频显示 | 未开工 | — | — |
-| 31C-2 网格/视频 | 未开工 | — | — |
-| 31C-3 编辑框高亮/调用提示 | 未开工 | — | — |
-| 31C-4 自动化 Base 路径 | 未开工 | — | — |
+| 31C-1 音频显示 | 已完成 | 2026-12-04 | Qt 目标/测试目标构建 EXIT 0；`--stage31a`/`--stage31b`/`--stage31c1` 通过 |
+| 31C-2 网格/视频 | 已完成 | 2026-12-04 | Qt 目标/测试目标构建 EXIT 0；`--stage31a`/`--stage31b`/`--stage31c1`/`--stage31c2` 通过 |
+| 31C-3 编辑框高亮/调用提示 | 已完成 | 2026-12-04 | Qt 目标/测试目标与全量双轨构建 EXIT 0；`qt-ass-highlighter-test` 与 `--stage31a`/`--stage31b`/`--stage31c1`/`--stage31c2`/`--stage31c3` 通过 |
+| 31C-4 自动化 Base 路径 | 已完成 | 2026-12-04 | Qt 目标与全量双轨构建 EXIT 0；`--stage31a`（121 HAVE）/ `--stage31b` / `--stage31c1`–`31c4` 与 `--stage16a` 全部通过 |
 
 **每阶段通用验收**（细节见各阶段）：
 
@@ -519,7 +519,7 @@ meson test -C build --no-rebuild -j1 'qt-*'
 - [x] `Colour/Visual Tools/Lines Secondary` — Secondary Lines（新增 secondaryColor 属性）
 - [x] `Colour/Visual Tools/Highlight Secondary` — Secondary Highlight（新增 secondaryHighlightColor 属性）
 - [x] 扩展 `AudioViewModel`：暴露 line thickness、drag sensitivity、drag target、关键帧显示开关、cursor/video/seconds 绘制开关、视频时间；`AudioWaveformItem` 订阅并应用。
-- [x] 扩展 `VideoViewModel`：打开视频时按 `Video/Default Zoom`（0–23 → 12.5%–300%）设置初始缩放；内嵌滚轮缩放统一走 Disable/Reverse。
+- [x] 扩展 `VideoViewModel`：打开视频时应用 `Video/Default Zoom`；索引 7（wx 默认 100%）映射为 Qt Fit，避免小窗口按原生分辨率裁切，其余档按 12.5%–300% 原生缩放；内嵌滚轮缩放统一走 Disable/Reverse。
 - [x] 新增 `VisualOverlayItem::secondaryColor` 并接 `Lines Secondary`/`Highlight Secondary`；`Shape Handle Size` 替换常量。
 - [x] 新增测试 `qt-stage31b-preferences-behavior`，覆盖缩放初值、笔宽/命中阈值、关键帧开关、聚焦策略、次级颜色。
 
@@ -529,57 +529,79 @@ meson test -C build --no-rebuild -j1 'qt-*'
 
 - `bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 退出 0；全量双轨构建退出 0。
 - `qt-stage31a-preferences-parity` 重新通过（91 个 HAVE 控件存在、66 个 P2/NA 键无控件）；新增 `qt-stage31b-preferences-behavior` 通过；完整 `qt-*` 29/29。
-- 31B 测试覆盖：8 个音频渲染选项实时生效、默认视频缩放 100%/300%、视觉工具手柄大小、Lines/Highlight Secondary 颜色、网格 Focus Allow 的焦点行为。
+- 31B 测试覆盖：8 个音频渲染选项实时生效、默认视频缩放 Fit/300%、视觉工具手柄大小、Lines/Highlight Secondary 颜色、网格 Focus Allow 的焦点行为。
 
 ### 7.4 Stage 31C-1：音频显示（7 项）
 
-- [ ] `Audio/Auto/Focus` — Auto-focus on mouse over（悬停聚焦音频面板（热键上下文））
-- [ ] `Audio/Plays When Stepping Video` — Play audio when stepping in video（视频单帧步进时试听该帧）
-- [ ] `Audio/Inactive Lines Display Mode` — Show inactive lines（波形绘制非活动行）
-- [ ] `Audio/Display/Draw/Inactive Comments` — Include commented inactive lines（非活动行包含注释）
-- [ ] `Audio/Display/Waveform Style` — Waveform Style（Maximum / Maximum + Average）
-- [ ] `Colour/Audio Display/Line Boundary Inactive Line` — Line boundary inactive line（随非活动行绘制）
-- [ ] `Colour/Audio Display/Seconds Line` — Seconds boundaries（随秒线绘制）
+- [x] `Audio/Auto/Focus` — Auto-focus on mouse over（悬停聚焦音频面板（热键上下文））
+- [x] `Audio/Plays When Stepping Video` — Play audio when stepping in video（视频单帧步进时试听该帧）
+- [x] `Audio/Inactive Lines Display Mode` — Show inactive lines（波形绘制非活动行）
+- [x] `Audio/Display/Draw/Inactive Comments` — Include commented inactive lines（非活动行包含注释）
+- [x] `Audio/Display/Waveform Style` — Waveform Style（Maximum / Maximum + Average）
+- [x] `Colour/Audio Display/Line Boundary Inactive Line` — Line boundary inactive line（随非活动行绘制）
+- [x] `Colour/Audio Display/Seconds Line` — Seconds boundaries（随秒线绘制）
 
-实现提示：非活动行由 `SubtitleGridModel`/`AssFile` 取相邻行；绘制时用 inactive line/seconds 颜色；波形样式 1 画 average 带；视频时间从 `videoVM` 推给音频 VM。测试 `qt-stage31c1-audio-display`。
+**31C-1 验证记录（2026-12-04）**
+
+- `ninja -C build src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 与全量双轨 `ninja -C build` 均退出 0。
+- `qt-stage15-integration-test.exe --stage31a`（98 个 HAVE 控件存在、59 个 P2/NA 键无控件）、`--stage31b`、`--stage31c1` 均通过。
+- 31C-1 测试覆盖：5 项音频显示开关/枚举与 2 项颜色覆盖实时生效、非活动行模式 0/1/2/3 与注释行过滤及视口裁剪、`ComputePeaks` RMS 均值带计算、视频单帧步进试听音频、鼠标悬停自动聚焦波形。
 
 ### 7.5 Stage 31C-2：网格/视频（10 项）
 
-- [ ] `Tool/Visual/Autohide` — Only show visual tools when mouse is over video（视觉工具仅悬停显示）
-- [ ] `Video/Default to Video Zoom` — Default to Video Zoom（Ctrl+滚轮语义反转）
-- [ ] `Video/Script Resolution Mismatch` — Match video resolution on open（Never/Ask/Always set/Always resample）
-- [ ] `Subtitle/Grid/Highlight Subtitles in Frame` — Highlight visible subtitles（当前帧可见行高亮）
-- [ ] `Colour/Subtitle Grid/Collision` — Collision foreground（与活动行碰撞文字色）
-- [ ] `Colour/Subtitle Grid/Background/Inframe` — In frame background（帧内高亮背景）
-- [ ] `Colour/Subtitle Grid/Background/Selected Comment` — Selected comment background（选中注释背景）
-- [ ] `Colour/Subtitle Grid/Header` — Header background（表头背景）
-- [ ] `Colour/Subtitle Grid/Left Column` — Left Column（行号列背景）
-- [ ] `Colour/Subtitle Grid/Lines` — Lines（行分隔线）
+- [x] `Tool/Visual/Autohide` — Only show visual tools when mouse is over video（视觉工具仅悬停显示）
+- [x] `Video/Default to Video Zoom` — Default to Video Zoom（Ctrl+滚轮语义反转）
+- [x] `Video/Script Resolution Mismatch` — Match video resolution on open（Never/Ask/Always set/Always resample）
+- [x] `Subtitle/Grid/Highlight Subtitles in Frame` — Highlight visible subtitles（当前帧可见行高亮）
+- [x] `Colour/Subtitle Grid/Collision` — Collision foreground（与活动行碰撞文字色）
+- [x] `Colour/Subtitle Grid/Background/Inframe` — In frame background（帧内高亮背景）
+- [x] `Colour/Subtitle Grid/Background/Selected Comment` — Selected comment background（选中注释背景）
+- [x] `Colour/Subtitle Grid/Header` — Header background（表头背景）
+- [x] `Colour/Subtitle Grid/Left Column` — Left Column（行号列背景）
+- [x] `Colour/Subtitle Grid/Lines` — Lines（行分隔线）
 
 实现提示：`SubtitleGridModel` 增加帧内/碰撞 role；Header/Left Column/Lines 是 QML 布局改动；脚本分辨率不匹配复用 `ResampleDialog`；视觉工具 autohide 在 `VideoViewport` 悬停状态上控制。测试 `qt-stage31c2-grid-video`。
 
+**31C-2 验证记录（2026-12-04）**
+
+- `ninja -C build src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 与全量双轨 `ninja -C build` 均退出 0。
+- `qt-stage15-integration-test.exe` 的 `--stage31a`（108 个 HAVE 控件存在、49 个 P2/NA 键无控件）、`--stage31b`、`--stage31c1`、`--stage31c2` 均通过；`meson test` 回归（`qt-stage15-integration`、`qt-stage18a*`、`qt-stage26b*`、`qt-stage29a*`、`qt-stage30b*`、`qt-stage31a*`、`qt-stage31b*`）7/7 通过。
+- 31C-2 测试覆盖：`Tool/Visual/Autohide` 悬停/拖拽显隐与重绘、`Video/Default to Video Zoom` 与 `Disable Scroll Zoom`/`Reverse Zoom` 滚轮缩放语义、`Video/Script Resolution Mismatch` 四模式（Never/Ask 弹窗/Always set/Always resample）、`Subtitle/Grid/Highlight Subtitles in Frame` 与活动行时间碰撞 `isCollision`、以及 6 项 `Colour/Subtitle Grid/*` 颜色覆盖。
+
 ### 7.6 Stage 31C-3：编辑框高亮与调用提示（12 项）
 
-- [ ] `Colour/Subtitle/Background` — Background（Edit Box）（编辑框背景覆盖）
-- [ ] `Colour/Subtitle/Syntax/Comment` — Comments（高亮器未映射 COMMENT）
-- [ ] `Colour/Subtitle/Syntax/Drawing Command` — Drawing Commands（高亮器未映射 DRAWING_CMD）
-- [ ] `Colour/Subtitle/Syntax/Drawing X` — Drawing X Coords（高亮器未映射 DRAWING_X）
-- [ ] `Colour/Subtitle/Syntax/Drawing Y` — Drawing Y Coords（高亮器未映射 DRAWING_Y）
-- [ ] `Colour/Subtitle/Syntax/Underline/Drawing Endpoint` — Underline Spline Endpoints（端点下划线未实现）
-- [ ] `Colour/Subtitle/Syntax/Slashes` — Slashes and Parentheses（高亮器未映射 PUNCTUATION）
-- [ ] `Colour/Subtitle/Syntax/Background/Error` — Error Background（错误背景色未实现）
-- [ ] `Colour/Subtitle/Syntax/Karaoke Template` — Karaoke templates（高亮器未映射 KARAOKE_TEMPLATE）
-- [ ] `Colour/Subtitle/Syntax/Karaoke Variable` — Karaoke variables（高亮器未映射 KARAOKE_VARIABLE）
-- [ ] `App/Call Tips` — Enable call tips（GetCalltip 提示）
-- [ ] `Subtitle/Time Edit/Insert Mode` — Overwrite in time boxes（时间框覆盖输入）
+- [x] `Colour/Subtitle/Background` — Background（Edit Box）（编辑框背景覆盖）
+- [x] `Colour/Subtitle/Syntax/Comment` — Comments（高亮器已映射 COMMENT）
+- [x] `Colour/Subtitle/Syntax/Drawing Command` — Drawing Commands（高亮器已映射 DRAWING_CMD）
+- [x] `Colour/Subtitle/Syntax/Drawing X` — Drawing X Coords（高亮器已映射 DRAWING_X）
+- [x] `Colour/Subtitle/Syntax/Drawing Y` — Drawing Y Coords（高亮器已映射 DRAWING_Y）
+- [x] `Colour/Subtitle/Syntax/Underline/Drawing Endpoint` — Underline Spline Endpoints（端点下划线开关）
+- [x] `Colour/Subtitle/Syntax/Slashes` — Slashes and Parentheses（高亮器已映射 PUNCTUATION）
+- [x] `Colour/Subtitle/Syntax/Background/Error` — Error Background（错误背景色已实现）
+- [x] `Colour/Subtitle/Syntax/Karaoke Template` — Karaoke templates（高亮器已映射 KARAOKE_TEMPLATE）
+- [x] `Colour/Subtitle/Syntax/Karaoke Variable` — Karaoke variables（高亮器已映射 KARAOKE_VARIABLE）
+- [x] `App/Call Tips` — Enable call tips（GetCalltip 提示）
+- [x] `Subtitle/Time Edit/Insert Mode` — Overwrite in time boxes（时间框覆盖输入）
 
 实现提示：把 [ass_syntax_highlighter.cpp](../src/qt_ui/ass_syntax_highlighter.cpp) 从手工 token 映射改为复用 `agi::ass::SyntaxHighlight`/`SyntaxStyle`；错误 token 设背景色；`agi::GetCalltip`（[calltip_provider.h](../libaegisub/include/libaegisub/calltip_provider.h#L23)）在光标处弹提示；时间框覆盖输入按 `Subtitle/Time Edit/Insert Mode`。测试 `qt-stage31c3-editor`。
 
+**31C-3 验证记录（2026-12-04）**
+
+- `cmd /c .build-tools\build.bat src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe src/qt_ui/qt-ass-highlighter-test.exe` 与全量双轨 `cmd /c .build-tools\build.bat` 均退出 0。
+- `qt-ass-highlighter-test.exe` 退出 0；`qt-stage15-integration-test.exe` 的 `--stage31a`（120 个 HAVE 控件存在、37 个 P2/NA 键无控件）、`--stage31b`、`--stage31c1`、`--stage31c2`、`--stage31c3` 均退出 0。
+- 31C-3 测试覆盖：EditBox 背景色覆盖、Comment/Drawing/Slashes/Error Background/Karaoke Template & Variable 语法高亮、`Underline/Drawing Endpoint` 开关、`App/Call Tips` 光标处标签提示与参数高亮切换、以及 `Subtitle/Time Edit/Insert Mode` 覆盖与插入双模式。
+
 ### 7.7 Stage 31C-4：自动化 Base 路径（1 项）
 
-- [ ] `Path/Automation/Base` — Base path（本地脚本 $ 解析前置）
+- [x] `Path/Automation/Base` — Base path（本地脚本 $ 解析前置）
 
 前置：先实现 Qt 的 ASS 本地脚本列表读写与 `$`/`~`/`/` 解析（原版 [auto4_base.cpp](../src/auto4_base.cpp#L371)），否则该控件是死的；不满足前置时保持 `NA` 并在本文件更新矩阵。测试 `qt-stage31c4-automation`。
+
+**31C-4 验证记录（2026-12-04）**
+
+- `cmd /c .build-tools\build.bat src/qt_ui/aegisub-qt.exe src/qt_ui/qt-stage15-integration-test.exe` 与全量双轨 `cmd /c .build-tools\build.bat` 均退出 0。
+- `qt-stage15-integration-test.exe` 的 `--stage31a`（121 个 HAVE 控件存在、36 个 NA 键无控件）、`--stage31b`、`--stage31c1`、`--stage31c2`、`--stage31c3`、`--stage31c4` 与 `--stage16a` 均退出 0。
+- 31C-4 测试覆盖：`Path/Automation/Base` 设置控件与落盘、`AutomationViewModel` 在打开文档时按 `$`/`~`/`/` 解析并加载 `[Aegisub Project Garbage]` 中的 `Automation Scripts`、增删本地脚本回写编码（`$` 相对 Base、`~` 相对脚本、`/` 绝对路径）、以及新建文档清理本地脚本。
 
 ## 8. 风险、开放决策与假设
 
@@ -614,3 +636,7 @@ meson test -C build --no-rebuild -j1 'qt-*'
 | 2026-12-03 | 初稿 | 记录 157 项审计、56 项缺口与 31A/31B/31C 执行清单 | 本文件 |
 | 2026-12-03 | 31A | 补齐 13 个控件、Restore Defaults、样式库列表与 157 键 manifest 测试 | 本文件 §7.2；`src/qt_ui/preferences_manifest.h` |
 | 2026-12-03 | 31B | 接线 13 项行为并补控件：音频拖拽/阈值/线宽/关键帧/游标/视频位置/秒线、默认视频缩放、网格聚焦、手柄大小、次级颜色 | 本文件 §7.3 |
+| 2026-12-04 | 31C-1 | 补齐音频显示 7 项功能与设置控件：悬停聚焦、视频步进试听、非活动行（含注释过滤与颜色）、Maximum+Average 波形样式、秒线自定义颜色 | 本文件 §7.4；`src/qt_ui/stage31c1_integration_test.cpp` |
+| 2026-12-04 | 31C-2 | 补齐网格与视频 10 项功能与设置控件：视觉工具 Autohide、Default to Video Zoom、Script Resolution Mismatch、帧内高亮/碰撞标红及 6 项网格颜色覆盖 | 本文件 §7.5；`src/qt_ui/stage31c2_integration_test.cpp` |
+| 2026-12-04 | 31C-3 | 补齐编辑框高亮与调用提示 12 项功能与设置控件：复用 `agi::ass::SyntaxHighlight` 补齐 10 项语法/背景色与端点下划线、`App/Call Tips` 提示、`Subtitle/Time Edit/Insert Mode` 覆盖输入 | 本文件 §7.6；`src/qt_ui/stage31c3_integration_test.cpp` |
+| 2026-12-04 | 31C-4 | 补齐 `Path/Automation/Base` 控件并实现 `AutomationViewModel` 本地脚本列表读写及 `$`/`~`/`/` 解析，适用 121 项设置全部对齐 | 本文件 §7.7；`src/qt_ui/stage31c4_integration_test.cpp` |
