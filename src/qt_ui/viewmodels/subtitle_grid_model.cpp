@@ -1049,6 +1049,7 @@ void SubtitleGridModel::pasteRows() {
         }
         if (!line) {
             line = std::make_unique<AssDialogue>();
+            line->End = 0;
             line->Text = text;
         }
         if (!first)

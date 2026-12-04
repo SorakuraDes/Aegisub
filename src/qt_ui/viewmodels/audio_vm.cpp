@@ -799,8 +799,8 @@ void AudioViewModel::commitLineTiming(int new_start_ms, int new_end_ms) {
     if (playing_)
         stopPlayback();
 
-    const int start = std::max(0, new_start_ms);
-    const int end = std::max(start, new_end_ms);
+    const int start = static_cast<int>(agi::Time(std::max(0, new_start_ms)));
+    const int end = static_cast<int>(agi::Time(std::max(start, new_end_ms)));
     if (start == static_cast<int>(line->Start) && end == static_cast<int>(line->End)) {
         // Nothing changed; still refresh the preview values.
         active_start_ms_ = start;

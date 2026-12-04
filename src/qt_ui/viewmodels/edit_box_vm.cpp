@@ -232,6 +232,7 @@ EditBoxViewModel::EditBoxViewModel(SubtitleGridModel *model, AssFile *file,
     // mixed-value placeholders must follow the selection.
     if (model_) {
         connect(model_, &SubtitleGridModel::selectionCountChanged, this, [this] {
+            resetCoalescing();
             emit mixChanged();
             emit externalReload();
         });
@@ -286,6 +287,7 @@ void EditBoxViewModel::resetCoalescing() {
     last_type_ = 0;
     last_row_ = -1;
     last_field_ = 0;
+    initial_times_.clear();
     coalesce_timer_.stop();
 }
 
@@ -494,14 +496,21 @@ QString EditBoxViewModel::text() const {
 }
 
 void EditBoxViewModel::setText(const QString &value) {
-    AssDialogue *line = active();
-    if (!line)
+    const QList<AssDialogue *> targets = metadataTargets();
+    if (targets.isEmpty())
         return;
     const std::string new_text = toStdString(value);
-    if (line->Text.get() == new_text)
+    bool changed = false;
+    for (auto *line : targets) {
+        if (line->Text.get() != new_text) {
+            line->Text = new_text;
+            changed = true;
+        }
+    }
+    if (!changed)
         return;
-    line->Text = new_text;
-    commitEdit(QStringLiteral("Edit text"), AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
+    commitEdit(QStringLiteral("Edit text"), AssFile::COMMIT_DIAG_TEXT,
+               targets.size() > 1 ? nullptr : targets.first(), kFieldText);
     emit textChanged();
 }
 
@@ -637,21 +646,32 @@ QString EditBoxViewModel::startTime() const {
 }
 
 void EditBoxViewModel::setStartTime(const QString &value) {
-    AssDialogue *line = active();
-    if (!line)
+    const QList<AssDialogue *> targets = metadataTargets();
+    if (targets.isEmpty())
         return;
-    const int old_start = int(line->Start);
-    const int old_end = int(line->End);
     const int new_start = by_frame_ ? timeForFrame(parseFrameNumber(value), false)
                                     : int(agi::Time(toStdString(value)));
-    // Matches SubsEditBox::CommitTimes(TIME_START): a start pushed past the
-    // end also moves the end so the line can never become inverted.
-    const int new_end = std::max(new_start, old_end);
-    if (old_start == new_start && old_end == new_end)
+    if (last_field_ != kFieldStart || commit_id_ == -1)
+        initial_times_.clear();
+    bool changed = false;
+    for (auto *line : targets) {
+        if (!initial_times_.contains(line))
+            initial_times_.insert(line, {int(line->Start), int(line->End)});
+        auto &initial = initial_times_[line];
+        initial.first = new_start;
+        // Matches SubsEditBox::CommitTimes(TIME_START): a start pushed past the
+        // end also moves the end so the line can never become inverted.
+        const int new_end = std::max(new_start, initial.second);
+        if (int(line->Start) != new_start || int(line->End) != new_end) {
+            line->Start = agi::Time(new_start);
+            line->End = agi::Time(new_end);
+            changed = true;
+        }
+    }
+    if (!changed)
         return;
-    line->Start = agi::Time(new_start);
-    line->End = agi::Time(new_end);
-    commitEdit(QStringLiteral("Edit start time"), AssFile::COMMIT_DIAG_TIME, line, kFieldStart);
+    commitEdit(QStringLiteral("Edit start time"), AssFile::COMMIT_DIAG_TIME,
+               targets.size() > 1 ? nullptr : targets.first(), kFieldStart);
     emitTimeFieldsChanged();
 }
 
@@ -665,21 +685,32 @@ QString EditBoxViewModel::endTime() const {
 }
 
 void EditBoxViewModel::setEndTime(const QString &value) {
-    AssDialogue *line = active();
-    if (!line)
+    const QList<AssDialogue *> targets = metadataTargets();
+    if (targets.isEmpty())
         return;
-    const int old_start = int(line->Start);
-    const int old_end = int(line->End);
     const int new_end = by_frame_ ? timeForFrame(parseFrameNumber(value), true)
                                   : int(agi::Time(toStdString(value)));
-    // SubsEditBox::CommitTimes(TIME_END) drags the start back when the new end
-    // would be before it.
-    const int new_start = std::min(new_end, old_start);
-    if (old_start == new_start && old_end == new_end)
+    if (last_field_ != kFieldEnd || commit_id_ == -1)
+        initial_times_.clear();
+    bool changed = false;
+    for (auto *line : targets) {
+        if (!initial_times_.contains(line))
+            initial_times_.insert(line, {int(line->Start), int(line->End)});
+        auto &initial = initial_times_[line];
+        initial.second = new_end;
+        // SubsEditBox::CommitTimes(TIME_END) drags the start back when the new end
+        // would be before it.
+        const int new_start = std::min(new_end, initial.first);
+        if (int(line->Start) != new_start || int(line->End) != new_end) {
+            line->End = agi::Time(new_end);
+            line->Start = agi::Time(new_start);
+            changed = true;
+        }
+    }
+    if (!changed)
         return;
-    line->End = agi::Time(new_end);
-    line->Start = agi::Time(new_start);
-    commitEdit(QStringLiteral("Edit end time"), AssFile::COMMIT_DIAG_TIME, line, kFieldEnd);
+    commitEdit(QStringLiteral("Edit end time"), AssFile::COMMIT_DIAG_TIME,
+               targets.size() > 1 ? nullptr : targets.first(), kFieldEnd);
     emitTimeFieldsChanged();
 }
 
@@ -697,28 +728,41 @@ QString EditBoxViewModel::duration() const {
 }
 
 void EditBoxViewModel::setDuration(const QString &value) {
-    AssDialogue *line = active();
-    if (!line)
+    const QList<AssDialogue *> targets = metadataTargets();
+    if (targets.isEmpty())
         return;
 
-    const int start_ms = int(line->Start);
-    int new_end = int(line->End);
-    if (by_frame_) {
-        // SubsEditBox::CommitTimes(TIME_DURATION): frame count N means the end
-        // lands on startFrame + N - 1, so duration stays end - start + 1.
-        const int frames = parseFrameNumber(value);
-        const int start_frame = frameForTime(start_ms, false);
-        new_end = timeForFrame(start_frame + frames - 1, true);
-    } else {
-        const agi::Time parsed(toStdString(value));
-        new_end = start_ms + std::max(0, int(parsed));
+    if (last_field_ != kFieldDuration || commit_id_ == -1)
+        initial_times_.clear();
+
+    const int frames = by_frame_ ? parseFrameNumber(value) : 0;
+    const int dur_ms = by_frame_ ? 0 : std::max(0, int(agi::Time(toStdString(value))));
+
+    bool changed = false;
+    for (auto *line : targets) {
+        if (!initial_times_.contains(line))
+            initial_times_.insert(line, {int(line->Start), int(line->End)});
+        const int start_ms = int(line->Start);
+        int new_end = int(line->End);
+        if (by_frame_) {
+            // SubsEditBox::CommitTimes(TIME_DURATION): frame count N means the end
+            // lands on startFrame + N - 1, so duration stays end - start + 1.
+            const int start_frame = frameForTime(start_ms, false);
+            new_end = timeForFrame(start_frame + frames - 1, true);
+        } else {
+            new_end = start_ms + dur_ms;
+        }
+        initial_times_[line].second = new_end;
+        if (new_end != int(line->End)) {
+            line->End = agi::Time(new_end);
+            changed = true;
+        }
     }
-
-    if (new_end == int(line->End))
+    if (!changed)
         return;
 
-    line->End = agi::Time(new_end);
-    commitEdit(QStringLiteral("Edit duration"), AssFile::COMMIT_DIAG_TIME, line, kFieldDuration);
+    commitEdit(QStringLiteral("Edit duration"), AssFile::COMMIT_DIAG_TIME,
+               targets.size() > 1 ? nullptr : targets.first(), kFieldDuration);
     emitTimeFieldsChanged();
 }
 

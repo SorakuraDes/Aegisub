@@ -4,6 +4,7 @@
 #include "viewmodels/karaoke_vm.h"
 
 #include <QColor>
+#include <QCursor>
 #include <QFont>
 #include <QHoverEvent>
 #include <QMouseEvent>
@@ -16,6 +17,7 @@
 namespace {
 constexpr int kRulerHeight = 20;
 constexpr double kGrabRadiusPx = 6.0;
+constexpr double kDragTimingThresholdPx = 3.0;
 
 QColor blend(const QColor &a, const QColor &b, float t) {
     return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t,
@@ -201,11 +203,49 @@ int AudioWaveformItem::karaokeBoundaryAtX(double x) const {
     return best;
 }
 
+void AudioWaveformItem::updatePreviewFromMarkers() {
+    preview_start_ms_ = std::min(anchor_ms_, dragged_ms_);
+    preview_end_ms_ = std::max(anchor_ms_, dragged_ms_);
+}
+
+void AudioWaveformItem::updateHoverCursor(double x, Qt::KeyboardModifiers modifiers) {
+    if (!vm_ || !vm_->hasAudio()) {
+        unsetCursor();
+        return;
+    }
+
+    if (karaoke_ && karaoke_->karaokeMode()) {
+        if (karaokeBoundaryAtX(x) >= 0)
+            setCursor(Qt::SizeHorCursor);
+        else
+            unsetCursor();
+        return;
+    }
+
+    if (modifiers.testFlag(Qt::AltModifier)) {
+        setCursor(Qt::SizeHorCursor);
+        return;
+    }
+
+    const int duration = std::max(1, vm_->durationMs());
+    const int hover_ms = int(std::clamp(xToMs(x), 0.0, double(duration)));
+    const double grab_ms =
+        std::max(1, vm_->dragSensitivityPx()) * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
+    const bool near_marker = std::abs(double(hover_ms) - double(vm_->activeStartMs())) <= grab_ms ||
+                             std::abs(double(hover_ms) - double(vm_->activeEndMs())) <= grab_ms;
+    if (near_marker)
+        setCursor(Qt::SizeHorCursor);
+    else
+        unsetCursor();
+}
+
 void AudioWaveformItem::resetDrag() {
-    if (drag_edge_ != DragEdge::None)
+    if (drag_mode_ != DragMode::None)
         setKeepMouseGrab(false);
-    drag_edge_ = DragEdge::None;
+    drag_mode_ = DragMode::None;
+    drag_button_ = Qt::NoButton;
     drag_boundary_ = -1;
+    drag_deferred_ = false;
 }
 
 void AudioWaveformItem::setColors(const QVariantMap &colors) {
@@ -338,7 +378,7 @@ void AudioWaveformItem::paint(QPainter *painter) {
 
     int start_ms = vm_->activeStartMs();
     int end_ms = vm_->activeEndMs();
-    if (drag_edge_ != DragEdge::None) {
+    if (drag_mode_ == DragMode::Marker || drag_mode_ == DragMode::ShiftLine) {
         start_ms = preview_start_ms_;
         end_ms = preview_end_ms_;
     }
@@ -602,7 +642,20 @@ void AudioWaveformItem::paint(QPainter *painter) {
 void AudioWaveformItem::hoverEnterEvent(QHoverEvent *event) {
     if (vm_ && vm_->autoFocus())
         forceActiveFocus(Qt::MouseFocusReason);
+    updateHoverCursor(event->position().x(), event->modifiers());
     QQuickPaintedItem::hoverEnterEvent(event);
+}
+
+void AudioWaveformItem::hoverMoveEvent(QHoverEvent *event) {
+    if (drag_mode_ == DragMode::None)
+        updateHoverCursor(event->position().x(), event->modifiers());
+    QQuickPaintedItem::hoverMoveEvent(event);
+}
+
+void AudioWaveformItem::hoverLeaveEvent(QHoverEvent *event) {
+    if (drag_mode_ == DragMode::None)
+        unsetCursor();
+    QQuickPaintedItem::hoverLeaveEvent(event);
 }
 
 void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
@@ -611,11 +664,15 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
         return;
     }
 
+    if (drag_mode_ != DragMode::None) {
+        event->accept();
+        return;
+    }
+
     forceActiveFocus(Qt::MouseFocusReason);
     const double x = event->position().x();
-    const double ms = std::clamp(xToMs(x), 0.0, double(std::max(1, vm_->durationMs())));
     const int duration = std::max(1, vm_->durationMs());
-    const int clicked_ms = int(std::clamp(ms, 0.0, double(duration)));
+    const int clicked_ms = int(std::clamp(xToMs(x), 0.0, double(duration)));
 
     // Karaoke mode completely replaces the dialogue Start/End gesture: left
     // click selects a syllable or grabs an internal boundary, right click
@@ -634,7 +691,8 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
         if (event->button() == Qt::LeftButton) {
             const int boundary = karaokeBoundaryAtX(x);
             if (boundary >= 0) {
-                drag_edge_ = DragEdge::SyllableBoundary;
+                drag_mode_ = DragMode::SyllableBoundary;
+                drag_button_ = Qt::LeftButton;
                 drag_boundary_ = boundary;
                 setKeepMouseGrab(true);
                 event->accept();
@@ -651,37 +709,59 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
         QQuickPaintedItem::mousePressEvent(event);
         return;
     }
+
     // Snapping only affects the value that will be written, not the hit test
     // against the existing red/blue lines.
-    const int snapped_clicked_ms = snappedMs(clicked_ms, event->modifiers());
-
+    const int snapped_clicked_ms = std::clamp(snappedMs(clicked_ms, event->modifiers()), 0, duration);
     const int active_start = vm_->activeStartMs();
     const int active_end = vm_->activeEndMs();
-    const double grab_ms = std::max(1, vm_->dragSensitivityPx()) * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
-    const bool near_start = std::abs(clicked_ms - active_start) <= grab_ms;
-    const bool near_end = std::abs(clicked_ms - active_end) <= grab_ms;
-
-    preview_start_ms_ = active_start;
-    preview_end_ms_ = active_end;
 
     if (event->button() == Qt::RightButton) {
-        drag_edge_ = DragEdge::End;
-        preview_end_ms_ = std::max(snapped_clicked_ms, preview_start_ms_);
+        drag_mode_ = DragMode::Marker;
+        drag_button_ = Qt::RightButton;
+        anchor_ms_ = active_start;
+        dragged_ms_ = snapped_clicked_ms;
+        drag_deferred_ = false;
+        updatePreviewFromMarkers();
+    } else if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::AltModifier)) {
+        drag_mode_ = DragMode::ShiftLine;
+        drag_button_ = Qt::LeftButton;
+        shift_press_ms_ = clicked_ms;
+        shift_orig_start_ms_ = active_start;
+        shift_orig_end_ms_ = active_end;
+        preview_start_ms_ = active_start;
+        preview_end_ms_ = active_end;
     } else if (event->button() == Qt::LeftButton) {
-        if (near_start) {
-            drag_edge_ = DragEdge::Start;
-        } else if (near_end) {
-            drag_edge_ = DragEdge::End;
+        const double grab_ms =
+            std::max(1, vm_->dragSensitivityPx()) * 1000.0 / std::max(1.0, vm_->zoomPxPerSec());
+        const double dist_l = std::abs(double(clicked_ms) - double(active_start));
+        const double dist_r = std::abs(double(clicked_ms) - double(active_end));
+
+        drag_mode_ = DragMode::Marker;
+        drag_button_ = Qt::LeftButton;
+        drag_press_x_ = x;
+        drag_deferred_ = false;
+
+        if (dist_l <= grab_ms || dist_r <= grab_ms) {
+            if (dist_l <= dist_r) {
+                anchor_ms_ = active_end;
+                dragged_ms_ = snapped_clicked_ms;
+            } else {
+                anchor_ms_ = active_start;
+                dragged_ms_ = active_end;
+            }
         } else if (vm_->dragMovesEnd()) {
-            // Original default: left-drag in empty space moves the end marker.
-            drag_edge_ = DragEdge::End;
-            preview_end_ms_ = std::max(snapped_clicked_ms, preview_start_ms_);
+            // Original AudioTimingControllerDialogue::OnLeftClick:
+            // clicking empty space immediately sets Start to the clicked position
+            // and drags End once the pointer moves past the jitter threshold.
+            anchor_ms_ = snapped_clicked_ms;
+            dragged_ms_ = active_end;
+            drag_deferred_ = true;
         } else {
-            // Clicking empty space sets the new start; clamping against the end
-            // keeps the range ordered.
-            drag_edge_ = DragEdge::Start;
-            preview_start_ms_ = std::min(snapped_clicked_ms, preview_end_ms_);
+            anchor_ms_ = active_end;
+            dragged_ms_ = snapped_clicked_ms;
         }
+        updatePreviewFromMarkers();
     } else {
         QQuickPaintedItem::mousePressEvent(event);
         return;
@@ -693,7 +773,7 @@ void AudioWaveformItem::mousePressEvent(QMouseEvent *event) {
 }
 
 void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
-    if (drag_edge_ == DragEdge::SyllableBoundary && vm_ && karaoke_ &&
+    if (drag_mode_ == DragMode::SyllableBoundary && vm_ && karaoke_ &&
         karaoke_->karaokeMode()) {
         const int duration = std::max(1, vm_->durationMs());
         const int ms = int(std::clamp(xToMs(event->position().x()), 0.0, double(duration)));
@@ -706,26 +786,73 @@ void AudioWaveformItem::mouseMoveEvent(QMouseEvent *event) {
         return;
     }
 
-    if (drag_edge_ == DragEdge::None || !vm_) {
+    if (drag_mode_ == DragMode::None || !vm_) {
         QQuickPaintedItem::mouseMoveEvent(event);
         return;
     }
 
+    const double x = event->position().x();
     const int duration = std::max(1, vm_->durationMs());
-    int ms = int(std::clamp(xToMs(event->position().x()), 0.0, double(duration)));
-    ms = std::clamp(snappedMs(ms, event->modifiers()), 0, duration);
 
-    if (drag_edge_ == DragEdge::Start)
-        preview_start_ms_ = std::min(ms, preview_end_ms_);
-    else
-        preview_end_ms_ = std::max(ms, preview_start_ms_);
+    if (drag_mode_ == DragMode::ShiftLine) {
+        const int length = std::max(0, shift_orig_end_ms_ - shift_orig_start_ms_);
+        const int max_end = std::max(duration, shift_orig_end_ms_);
+        const int raw_ms = int(std::clamp(xToMs(x), 0.0, double(duration)));
+        const int delta = std::clamp(raw_ms - shift_press_ms_,
+                                     -shift_orig_start_ms_,
+                                     max_end - shift_orig_end_ms_);
+        int shifted_start = shift_orig_start_ms_ + delta;
+        const int shifted_end = shifted_start + length;
+
+        const int snapped_start = snappedMs(shifted_start, event->modifiers());
+        const int snapped_end = snappedMs(shifted_end, event->modifiers());
+        const int start_diff = std::abs(snapped_start - shifted_start);
+        const int end_diff = std::abs(snapped_end - shifted_end);
+        int snap_shift = 0;
+        if (snapped_start != shifted_start &&
+            (snapped_end == shifted_end || start_diff <= end_diff)) {
+            snap_shift = snapped_start - shifted_start;
+        } else if (snapped_end != shifted_end) {
+            snap_shift = snapped_end - shifted_end;
+        }
+        shifted_start = std::clamp(shifted_start + snap_shift, 0, std::max(0, max_end - length));
+        preview_start_ms_ = shifted_start;
+        preview_end_ms_ = shifted_start + length;
+
+        event->accept();
+        update();
+        return;
+    }
+
+    if (drag_deferred_) {
+        if (std::abs(x - drag_press_x_) < kDragTimingThresholdPx) {
+            event->accept();
+            return;
+        }
+        drag_deferred_ = false;
+    }
+
+    int ms = int(std::clamp(xToMs(x), 0.0, double(duration)));
+    ms = std::clamp(snappedMs(ms, event->modifiers()), 0, duration);
+    dragged_ms_ = ms;
+    updatePreviewFromMarkers();
 
     event->accept();
     update();
 }
 
 void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
-    if (drag_edge_ == DragEdge::SyllableBoundary) {
+    if (drag_mode_ == DragMode::None || !vm_) {
+        QQuickPaintedItem::mouseReleaseEvent(event);
+        return;
+    }
+
+    if (drag_button_ != Qt::NoButton && event->button() != drag_button_) {
+        event->accept();
+        return;
+    }
+
+    if (drag_mode_ == DragMode::SyllableBoundary) {
         KaraokeViewModel *karaoke = karaoke_;
         resetDrag();
         event->accept();
@@ -733,23 +860,28 @@ void AudioWaveformItem::mouseReleaseEvent(QMouseEvent *event) {
         // The drag only previewed the draft; one release = one commit = one undo.
         if (karaoke)
             karaoke->commitTiming();
-        return;
-    }
-
-    if (drag_edge_ == DragEdge::None || !vm_) {
-        QQuickPaintedItem::mouseReleaseEvent(event);
+        updateHoverCursor(event->position().x(), event->modifiers());
         return;
     }
 
     const int start = preview_start_ms_;
     const int end = preview_end_ms_;
-    drag_edge_ = DragEdge::None;
-    setKeepMouseGrab(false);
+    resetDrag();
     event->accept();
     update();
 
     // One gesture = one commit = one undo step.
     vm_->commitLineTiming(start, end);
+    updateHoverCursor(event->position().x(), event->modifiers());
+}
+
+void AudioWaveformItem::mouseUngrabEvent() {
+    if (drag_mode_ != DragMode::None) {
+        resetDrag();
+        unsetCursor();
+        update();
+    }
+    QQuickPaintedItem::mouseUngrabEvent();
 }
 
 void AudioWaveformItem::wheelEvent(QWheelEvent *event) {

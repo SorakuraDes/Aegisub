@@ -550,11 +550,115 @@ int runStage21IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(lineActor(grid, 0) == QStringLiteral("Alice"), "one undo did not restore the Actor");
     CHECK(lineStyle(grid, 1) == QStringLiteral("Title"), "the second line's Style was not restored");
 
+    // Batch Start / End / Duration / Text across multi-selection (time mode)
+    // and single-step Undo.
+    const QString row0StartOrig = grid->data(grid->index(0, 0), SubtitleGridModel::StartTimeRole).toString();
+    const QString row0EndOrig = grid->data(grid->index(0, 0), SubtitleGridModel::EndTimeRole).toString();
+    const QString row1StartOrig = grid->data(grid->index(1, 0), SubtitleGridModel::StartTimeRole).toString();
+    const QString row1EndOrig = grid->data(grid->index(1, 0), SubtitleGridModel::EndTimeRole).toString();
+    const QString row2StartOrig = grid->data(grid->index(2, 0), SubtitleGridModel::StartTimeRole).toString();
+    const QString row0TextOrig = grid->data(grid->index(0, 0), SubtitleGridModel::TextRole).toString();
+    const QString row1TextOrig = grid->data(grid->index(1, 0), SubtitleGridModel::TextRole).toString();
+    const QString row2TextOrig = grid->data(grid->index(2, 0), SubtitleGridModel::TextRole).toString();
+
+    auto selectZeroAndOne = [&] {
+        grid->selectSingle(0);
+        settle();
+        grid->selectRange(1);
+        settle();
+    };
+
+    selectZeroAndOne();
+    editBox->setStartTime(QStringLiteral("0:00:01.20"));
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::StartTimeRole).toString()
+                  == QStringLiteral("0:00:01.20")
+              && grid->data(grid->index(1, 0), SubtitleGridModel::StartTimeRole).toString()
+                     == QStringLiteral("0:00:01.20")
+              && grid->data(grid->index(2, 0), SubtitleGridModel::StartTimeRole).toString()
+                     == row2StartOrig,
+          "batch Start time edit did not update selected rows only");
+    undo->undo();
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::StartTimeRole).toString() == row0StartOrig
+              && grid->data(grid->index(1, 0), SubtitleGridModel::StartTimeRole).toString()
+                     == row1StartOrig,
+          "one undo did not restore batch Start time edit");
+
+    selectZeroAndOne();
+    editBox->setEndTime(QStringLiteral("0:00:08.00"));
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::EndTimeRole).toString()
+                  == QStringLiteral("0:00:08.00")
+              && grid->data(grid->index(1, 0), SubtitleGridModel::EndTimeRole).toString()
+                     == QStringLiteral("0:00:08.00"),
+          "batch End time edit did not update both selected rows");
+    undo->undo();
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::EndTimeRole).toString() == row0EndOrig
+              && grid->data(grid->index(1, 0), SubtitleGridModel::EndTimeRole).toString()
+                     == row1EndOrig,
+          "one undo did not restore batch End time edit");
+
+    selectZeroAndOne();
+    editBox->setDuration(QStringLiteral("0:00:02.00"));
+    settle();
+    CHECK(int(grid->dialogueAt(0)->End) == int(grid->dialogueAt(0)->Start) + 2000
+              && int(grid->dialogueAt(1)->End) == int(grid->dialogueAt(1)->Start) + 2000,
+          "batch Duration edit did not update each selected row relative to its Start");
+    undo->undo();
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::EndTimeRole).toString() == row0EndOrig
+              && grid->data(grid->index(1, 0), SubtitleGridModel::EndTimeRole).toString()
+                     == row1EndOrig,
+          "one undo did not restore batch Duration edit");
+
+    selectZeroAndOne();
+    editBox->setText(QStringLiteral("batch text"));
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::TextRole).toString()
+                  == QStringLiteral("batch text")
+              && grid->data(grid->index(1, 0), SubtitleGridModel::TextRole).toString()
+                     == QStringLiteral("batch text")
+              && grid->data(grid->index(2, 0), SubtitleGridModel::TextRole).toString()
+                     == row2TextOrig,
+          "batch Text edit did not update selected rows only");
+    undo->undo();
+    settle();
+    CHECK(grid->data(grid->index(0, 0), SubtitleGridModel::TextRole).toString() == row0TextOrig
+              && grid->data(grid->index(1, 0), SubtitleGridModel::TextRole).toString()
+                     == row1TextOrig,
+          "one undo did not restore batch Text edit");
+
     // ---- Layout and screenshots (Show Original + Frame + margins) ---------
     CHECK(video->openDummyVideo(640, 360, 24.0, kFrameCount), "cannot reopen the dummy video");
     settle();
     CHECK(video->loadTimecodesFile(timecodesPath), "cannot reload the VFR timecodes");
     settle();
+
+    // Pasting multi-line plain text must default End = 0 (frame -1) like wx.
+    if (auto *clipboard = QGuiApplication::clipboard()) {
+        const int beforeCount = grid->lineCount();
+        grid->selectSingle(0);
+        settle();
+        clipboard->setText(QStringLiteral("plain first\nplain second"));
+        grid->pasteRows();
+        settle();
+        CHECK(grid->lineCount() == beforeCount + 2, "pasteRows did not insert two plain text lines");
+        CHECK(int(grid->dialogueAt(1)->Start) == 0 && int(grid->dialogueAt(1)->End) == 0
+                  && int(grid->dialogueAt(2)->Start) == 0 && int(grid->dialogueAt(2)->End) == 0,
+              "pasted plain text lines must default to Start=0 and End=0");
+        editBox->setByFrame(true);
+        settle();
+        CHECK(editBox->startTime() == QStringLiteral("0")
+                  && editBox->endTime() == QStringLiteral("-1")
+                  && editBox->duration() == QStringLiteral("0"),
+              "pasted plain text line did not show end frame -1 in frame mode");
+        editBox->setByFrame(false);
+        undo->undo();
+        settle();
+        CHECK(grid->lineCount() == beforeCount, "undo did not restore line count after pasteRows");
+    }
     // Show a real translation reference: the reference pane keeps the line as
     // it was when selected, while the body shows the translation.
     grid->selectSingle(2);

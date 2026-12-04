@@ -47,19 +47,24 @@ signals:
 
 protected:
     void hoverEnterEvent(QHoverEvent *event) override;
+    void hoverMoveEvent(QHoverEvent *event) override;
+    void hoverLeaveEvent(QHoverEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseUngrabEvent() override;
     void wheelEvent(QWheelEvent *event) override;
 
 private:
-    enum class DragEdge { None, Start, End, SyllableBoundary };
+    enum class DragMode { None, Marker, ShiftLine, SyllableBoundary };
 
     /// Internal karaoke boundary whose separator line is within the grab
     /// radius of `x`, or -1. Boundary i sits between syllables i and i+1.
     int karaokeBoundaryAtX(double x) const;
     /// Index of the syllable containing `ms`, or -1 outside the active line.
     int karaokeSyllableAtMs(int ms) const;
+    void updatePreviewFromMarkers();
+    void updateHoverCursor(double x, Qt::KeyboardModifiers modifiers);
     void resetDrag();
 
     double xToMs(double x) const;
@@ -82,8 +87,16 @@ private:
 
     AudioViewModel *vm_ = nullptr;
     KaraokeViewModel *karaoke_ = nullptr;
-    DragEdge drag_edge_ = DragEdge::None;
+    DragMode drag_mode_ = DragMode::None;
+    Qt::MouseButton drag_button_ = Qt::NoButton;
     int drag_boundary_ = -1;
+    int anchor_ms_ = 0;
+    int dragged_ms_ = 0;
+    int shift_press_ms_ = 0;
+    int shift_orig_start_ms_ = 0;
+    int shift_orig_end_ms_ = 0;
+    double drag_press_x_ = 0.0;
+    bool drag_deferred_ = false;
     int preview_start_ms_ = 0;
     int preview_end_ms_ = 0;
 

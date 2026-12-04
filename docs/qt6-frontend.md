@@ -6,6 +6,15 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## 音频打轴交互与时间编辑修复（Stage 32C 之后）
+
+基线：2026-12-04 32C 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **音频波形拖拽模式与光标反馈**：[audio_waveform_item.h](../src/qt_ui/audio_waveform_item.h) / [audio_waveform_item.cpp](../src/qt_ui/audio_waveform_item.cpp) 将 `DragEdge` 重构为 `DragMode`（`Marker` / `ShiftLine` / `SyllableBoundary`），新增 `hoverMoveEvent` / `hoverLeaveEvent` / `mouseUngrabEvent` 实时更新悬停光标，支持延迟拖拽判定与整行时间平移。
+- **音频提交厘秒对齐**：[audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp) 在 `commitLineTiming()` 中通过 `agi::Time(...)` 规范化 `Start`/`End`，保证波形提交时间与 ASS 厘秒精度一致。
+- **连续时间编辑保护与纯文本粘贴**：[edit_box_vm.h](../src/qt_ui/viewmodels/edit_box_vm.h) / [edit_box_vm.cpp](../src/qt_ui/viewmodels/edit_box_vm.cpp) 增加 `initial_times_` 缓存，避免连续编辑时间框时的中间按键把另一端时间永久钳制；[subtitle_grid_model.cpp](../src/qt_ui/viewmodels/subtitle_grid_model.cpp) 在 `pasteRows()` 粘贴纯文本新建行时将 `End` 设为 `0`。
+- **测试与验收**：扩充 [stage21_integration_test.cpp](../src/qt_ui/stage21_integration_test.cpp)（连续时间输入与纯文本粘贴 `End=0`）与 [stage31b_integration_test.cpp](../src/qt_ui/stage31b_integration_test.cpp)（波形点击/拖拽起止点、音节边界及整行平移）；Qt 单目标 `aegisub-qt.exe` 与全量双轨构建均退出 0，离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **29/29 PASS**（退出 0）；零 wx 审计覆盖 **153/153** 个 Qt 编译单元及有效依赖记录，wx 头/宏/PCH、静态库（`0/8`）及 5 个 Qt PE 的 wx DLL 导入均为 **0**。
+
 ## Stage 32C：高频字幕文件 I/O 补齐（P0-4）
 
 基线：2026-12-04 32B 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与 `meson.build`。

@@ -4,12 +4,15 @@
 // Qt header for the same reason ass_file.h is included first in the .cpp.
 #include <libaegisub/signal.h>
 
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantMap>
+
+#include <utility>
 
 class AssDialogue;
 class AssFile;
@@ -249,6 +252,9 @@ private:
     int last_field_ = 0;
     /// True while this view model is inside its own AssFile::Commit call.
     bool in_self_commit_ = false;
+    /// Initial {Start, End} ms captured per line during a continuous time-field
+    /// edit so intermediate keystrokes do not permanently clamp the opposite end.
+    QHash<AssDialogue *, std::pair<int, int>> initial_times_;
 
     QStringList available_styles_;
     int editor_cursor_position_ = 0;
