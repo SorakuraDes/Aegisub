@@ -6,6 +6,16 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 34B：修复便携版 Windows 原生双标题栏问题
+
+基线：`feature@06a9ea17c`（Stage 34 之后）。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **根因定位**：`engine.load("qrc:/Main.qml")` 期间 `Main.qml` 触发 `PlatformSurfaceCreated` / `Show`，此时 `WindowsFramelessHelper::eventFilter` 虽已调用 `applyFramelessToWindow(win)` 置位 `styledHwnd_` 并触发 `SetWindowPos(..., SWP_FRAMECHANGED)`，但 `mainWindow_` 尚为 `nullptr`（直至 `attachMainWindow()` 才赋值），导致 `NativeFilter::nativeEventFilter` 放行了 `WM_NCCALCSIZE`（`DefWindowProc` 保留了原生标题栏）；随后的 `attachMainWindow()` 因 `styledHwnd_` 已缓存而跳过 `SWP_FRAMECHANGED` 重算，且 `stage34` 仅用 `QQuickWindow::grabWindow()`（只抓客户区）未覆盖非客户区。
+- **修复与硬化**：
+  - [windows_frameless_helper.cpp](../src/qt_ui/windows_frameless_helper.cpp)：在 `eventFilter` 命中 `objectName == "mainWindow"` 时立即回填 `mainWindow_`，在 `applyFramelessToWindow()` 中增加非最大化态 `clientOrigin.y - wr.top > 1` 与所需 `GWL_STYLE` 校验（若仍存在原生顶部边框则强制重新执行 `SetWindowPos(..., SWP_FRAMECHANGED)`），并将 `WM_NCCALCSIZE` 对 `wParam == FALSE` 一并截获返回 `0`；`DwmExtendFrameIntoClientArea` 使用 `{0, 0, 1, 0}` 维持 Win11 圆角与阴影。
+  - [stage34_integration_test.cpp](../src/qt_ui/stage34_integration_test.cpp)：新增 Win32 几何硬断言（`GetWindowRect` + `ClientToScreen` 验证非最大化态 `topInset = pt.y - wr.top <= 1`、最大化态 `pt.y` 贴齐显示器 `rcWork.top` 且 `topInset` 等于 `SM_CYFRAME + SM_CXPADDEDBORDER`），并通过 `QScreen::grabWindow(0, ...)` 截取包含 OS 边框的整窗画面（`.build-tools/stage34b/`）复验。
+- **验证与便携包刷新**：双轨构建（EXIT 0）、全量离屏 Qt 回归 **31/31 PASS**、`-platform windows --stage34`（EXIT 0，非最大化态 `topInset=0, leftInset=0`，最大化态 `clientOrigin=(0,0), topInset=13`）、零 wx 审计 **157/157** TU / `0/8` wx 静态库 / **5/5** Qt PE 零 wx 导入均通过；已刷新便携包 `.build-tools/dist/aegisub-qt-portable/`（579 文件 / 74 PE / 0 未解析 / 0 wx 导入）并独立实机启动验证 `topInset=0, leftInset=0`、干净退出 `0`。
+
 ## Stage 34：自绘 Material 3 一体化顶部窗口栏与新版 Material You 应用图标
 
 基线：`feature@be043a198`（Stage 33 之后）。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

@@ -1,3 +1,14 @@
+#ifdef _WIN32
+#ifdef WINVER
+#undef WINVER
+#endif
+#define WINVER 0x0A00
+#ifdef _WIN32_WINNT
+#undef _WIN32_WINNT
+#endif
+#define _WIN32_WINNT 0x0A00
+#endif
+
 #include "viewmodels/document_vm.h"
 #include "viewmodels/edit_box_vm.h"
 #include "viewmodels/preferences_vm.h"
@@ -134,6 +145,52 @@ LRESULT sendNcHitTest(HWND hwnd, QQuickWindow *win, const QPointF &scenePt) {
     const int sx = origin.x + qRound(scenePt.x() * scaleX);
     const int sy = origin.y + qRound(scenePt.y() * scaleY);
     return SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(sx, sy));
+}
+
+bool checkFramelessNonClientMetrics(HWND hwnd, const char *phase, int &outTopInset, int &outLeftInset) {
+    RECT wr{};
+    POINT pt{0, 0};
+    if (!GetWindowRect(hwnd, &wr) || !ClientToScreen(hwnd, &pt))
+        return false;
+    outTopInset = pt.y - wr.top;
+    outLeftInset = pt.x - wr.left;
+    const bool zoomed = IsZoomed(hwnd) != FALSE;
+    qInfo() << "Stage 34 Win32 frame" << phase << "zoomed=" << zoomed
+            << "wr=(" << wr.left << wr.top << wr.right << wr.bottom << ")"
+            << "clientOrigin=(" << pt.x << pt.y << ")"
+            << "topInset=" << outTopInset << "leftInset=" << outLeftInset;
+    if (!zoomed)
+        return outTopInset >= 0 && outTopInset <= 1;
+
+    // When maximized, wr extends off-screen by SM_CYFRAME + SM_CXPADDEDBORDER,
+    // while WM_NCCALCSIZE insets clientOrigin to the monitor work-area top.
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!mon || !GetMonitorInfoW(mon, &mi))
+        return false;
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const int expectedFrameY = GetSystemMetricsForDpi(SM_CYFRAME, dpi)
+                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    return qAbs(pt.y - mi.rcWork.top) <= 2 && qAbs(outTopInset - expectedFrameY) <= 2;
+}
+
+bool saveFullWindowScreenGrab(QQuickWindow *win, HWND hwnd, const QString &path) {
+    QScreen *scr = win->screen() ? win->screen() : QGuiApplication::primaryScreen();
+    if (!scr) return false;
+    RECT wr{};
+    if (!GetWindowRect(hwnd, &wr)) return false;
+    const qreal dpr = scr->devicePixelRatio() > 0.0 ? scr->devicePixelRatio() : 1.0;
+    const QPixmap full = scr->grabWindow(0);
+    if (full.isNull()) return false;
+    const QRect scrGeo = scr->geometry();
+    const int scrPhysX = qRound(scrGeo.x() * dpr);
+    const int scrPhysY = qRound(scrGeo.y() * dpr);
+    const QRect cropRect(wr.left - scrPhysX, wr.top - scrPhysY,
+                         wr.right - wr.left, wr.bottom - wr.top);
+    const QRect bounded = cropRect.intersected(QRect(0, 0, full.width(), full.height()));
+    if (bounded.isEmpty()) return false;
+    return full.copy(bounded).save(path);
 }
 #endif
 
@@ -325,6 +382,12 @@ int runStage34IntegrationTest(QQmlApplicationEngine &engine) {
             CHECK(geo.left() >= avail.left() - 1 && geo.top() >= avail.top() - 1 &&
                   geo.right() <= avail.right() + 1 && geo.bottom() <= avail.bottom() + 1,
                   "maximized window overflowed available screen area:" << geo << avail);
+#ifdef Q_OS_WIN
+            int topInset = -1, leftInset = -1;
+            CHECK(checkFramelessNonClientMetrics(reinterpret_cast<HWND>(window->winId()),
+                                                 "maximized", topInset, leftInset),
+                  "maximized window still has native non-client top frame:" << topInset);
+#endif
         }
     }
 
@@ -389,10 +452,18 @@ int runStage34IntegrationTest(QQmlApplicationEngine &engine) {
         CHECK((style & requiredStyle) == requiredStyle,
               "native window missing required Win32 styles for shadow/snap:" << Qt::hex << style);
 
-        // Verify WM_NCHITTEST natively via SendMessageW.
+        // Verify native non-client titlebar was completely removed in windowed state.
         window->resize(1000, 700);
+        window->setPosition(80, 60);
         QTest::qWait(80);
         QCoreApplication::processEvents();
+        int topInset = -1, leftInset = -1;
+        CHECK(checkFramelessNonClientMetrics(hwnd, "windowed", topInset, leftInset),
+              "native title bar still present (pt.y - wr.top > 1):" << topInset);
+        CHECK(leftInset <= 1 && leftInset >= 0,
+              "unexpected left non-client inset:" << leftInset);
+
+        // Verify WM_NCHITTEST natively via SendMessageW.
         const QPointF nDragCenter = dragArea->mapToScene(QPointF(dragArea->width() * 0.5, dragArea->height() * 0.5));
         const QPointF nCloseCenter = closeBtn->mapToScene(QPointF(closeBtn->width() * 0.5, closeBtn->height() * 0.5));
         const QPointF nFileCenter = menuItems.first()->mapToScene(
@@ -463,6 +534,19 @@ int runStage34IntegrationTest(QQmlApplicationEngine &engine) {
                     .arg(lang, dark ? QStringLiteral("dark") : QStringLiteral("light"));
                 CHECK(window->grabWindow().save(QDir(screenshotDir).filePath(name)),
                       "cannot save screenshot:" << name);
+#ifdef Q_OS_WIN
+                if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+                    window->raise();
+                    window->requestActivate();
+                    SetForegroundWindow(reinterpret_cast<HWND>(window->winId()));
+                    QTest::qWait(150);
+                    const QString fullName = QStringLiteral("fullwin-%1-%2.png")
+                        .arg(lang, dark ? QStringLiteral("dark") : QStringLiteral("light"));
+                    CHECK(saveFullWindowScreenGrab(window, reinterpret_cast<HWND>(window->winId()),
+                                                   QDir(screenshotDir).filePath(fullName)),
+                          "cannot save full-window screen grab:" << fullName);
+                }
+#endif
             }
         }
     }
@@ -483,6 +567,17 @@ int runStage34IntegrationTest(QQmlApplicationEngine &engine) {
         QTest::qWait(120);
         CHECK(window->grabWindow().save(QDir(screenshotDir).filePath(QStringLiteral("titlebar-maximized-dark.png"))),
               "cannot save maximized screenshot");
+#ifdef Q_OS_WIN
+        if (QGuiApplication::platformName() == QStringLiteral("windows")) {
+            int maxTopInset = -1, maxLeftInset = -1;
+            CHECK(checkFramelessNonClientMetrics(reinterpret_cast<HWND>(window->winId()),
+                                                 "maximized-capture", maxTopInset, maxLeftInset),
+                  "maximized capture still has native non-client top frame:" << maxTopInset);
+            CHECK(saveFullWindowScreenGrab(window, reinterpret_cast<HWND>(window->winId()),
+                                           QDir(screenshotDir).filePath(QStringLiteral("fullwin-maximized-dark.png"))),
+                  "cannot save full-window maximized screen grab");
+        }
+#endif
         window->showNormal();
         CHECK(QTest::qWaitFor([&] { return window->visibility() == QWindow::Windowed; }, timeout),
               "window did not restore after maximized screenshot");

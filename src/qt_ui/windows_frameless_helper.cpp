@@ -73,8 +73,10 @@ public:
 
         switch (msg->message) {
         case WM_NCCALCSIZE: {
-            if (msg->wParam != TRUE)
-                return false;
+            if (msg->wParam != TRUE) {
+                *result = 0;
+                return true;
+            }
 
             auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
             RECT &clientRect = params->rgrc[0];
@@ -250,6 +252,10 @@ bool WindowsFramelessHelper::eventFilter(QObject *watched, QEvent *event) {
         if (win->handle()) {
             applyDarkModeToWindow(win);
             if (win == mainWindow_ || (mainWindow_.isNull() && win->objectName() == QStringLiteral("mainWindow"))) {
+                if (mainWindow_.isNull()) {
+                    if (auto *qw = qobject_cast<QQuickWindow *>(win))
+                        mainWindow_ = qw;
+                }
                 applyFramelessToWindow(win);
             }
         }
@@ -267,15 +273,22 @@ void WindowsFramelessHelper::applyFramelessToWindow(QWindow *window) {
         return;
 
     const auto hwndKey = reinterpret_cast<quintptr>(hwnd);
-    if (styledHwnd_ == hwndKey)
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    constexpr LONG_PTR kRequiredStyle =
+        WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU;
+
+    RECT wr{};
+    POINT clientOrigin{0, 0};
+    const bool hasRect = !IsZoomed(hwnd) && GetWindowRect(hwnd, &wr) && ClientToScreen(hwnd, &clientOrigin);
+    const bool hasNativeTopFrame = hasRect && (clientOrigin.y - wr.top > 1);
+    if (styledHwnd_ == hwndKey && (style & kRequiredStyle) == kRequiredStyle && !hasNativeTopFrame)
         return;
     styledHwnd_ = hwndKey;
 
-    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    style |= WS_THICKFRAME | WS_CAPTION | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU;
+    style |= kRequiredStyle;
     SetWindowLongPtrW(hwnd, GWL_STYLE, style);
 
-    const MARGINS margins{1, 1, 1, 1};
+    const MARGINS margins{0, 0, 1, 0};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
