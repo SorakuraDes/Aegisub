@@ -18,6 +18,7 @@
     <file>LuaDialog.qml</file>
     <file>LuaForm.qml</file>
     <file>AutomationProgressDialog.qml</file>
+    <file>BackgroundProgressDialog.qml</file>
     <file>AutomationFileDialog.qml</file>
     <file>ExportSubtitlesDialog.qml</file>
     <file>LogWindow.qml</file>

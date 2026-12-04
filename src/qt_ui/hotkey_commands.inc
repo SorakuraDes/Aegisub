@@ -1,5 +1,8 @@
     command("subtitle/new", "Default", [main] { showCommandUi(main, "subtitle/new"); });
     command("subtitle/open", "Default", [main] { showCommandUi(main, "subtitle/open"); });
+    command("subtitle/open/charset", "Default", [main] { showCommandUi(main, "subtitle/open/charset"); });
+    command("subtitle/open/video", "Default", [main] { showCommandUi(main, "subtitle/open/video"); },
+            [&] { return videoVM.hasVideo() && !videoVM.filePath().isEmpty() && documentVM.hasMkvSubtitles(videoVM.filePath()); });
     command("subtitle/open/autosave", "Default", [main] { showCommandUi(main, "subtitle/open/autosave"); });
     command("subtitle/save", "Default", [main] { showCommandUi(main, "subtitle/save"); });
     command("subtitle/save/as", "Default", [main] { showCommandUi(main, "subtitle/save/as"); });

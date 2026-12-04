@@ -30,7 +30,10 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 
+#include <QVariantMap>
+
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace {
@@ -1146,4 +1149,119 @@ void StylesViewModel::setMarginV(int value) {
         return;
     style->Margin[2] = clamped;
     finishChange(QStringLiteral("Edit vertical margin"));
+}
+
+double StylesViewModel::scaleX() const {
+    const AssStyle *style = current();
+    return style ? style->scalex : 100.;
+}
+
+void StylesViewModel::setScaleX(double value) {
+    AssStyle *style = current();
+    if (!style || !std::isfinite(value))
+        return;
+    const double clamped = std::clamp(value, 0.0, 10000.0);
+    if (style->scalex == clamped)
+        return;
+    style->scalex = clamped;
+    finishChange(QStringLiteral("Edit scale X"));
+}
+
+double StylesViewModel::scaleY() const {
+    const AssStyle *style = current();
+    return style ? style->scaley : 100.;
+}
+
+void StylesViewModel::setScaleY(double value) {
+    AssStyle *style = current();
+    if (!style || !std::isfinite(value))
+        return;
+    const double clamped = std::clamp(value, 0.0, 10000.0);
+    if (style->scaley == clamped)
+        return;
+    style->scaley = clamped;
+    finishChange(QStringLiteral("Edit scale Y"));
+}
+
+double StylesViewModel::spacing() const {
+    const AssStyle *style = current();
+    return style ? style->spacing : 0.;
+}
+
+void StylesViewModel::setSpacing(double value) {
+    AssStyle *style = current();
+    if (!style || !std::isfinite(value))
+        return;
+    const double clamped = std::clamp(value, 0.0, 1000.0);
+    if (style->spacing == clamped)
+        return;
+    style->spacing = clamped;
+    finishChange(QStringLiteral("Edit character spacing"));
+}
+
+double StylesViewModel::angle() const {
+    const AssStyle *style = current();
+    return style ? style->angle : 0.;
+}
+
+void StylesViewModel::setAngle(double value) {
+    AssStyle *style = current();
+    if (!style || !std::isfinite(value))
+        return;
+    const double clamped = std::clamp(value, -360.0, 360.0);
+    if (style->angle == clamped)
+        return;
+    style->angle = clamped;
+    finishChange(QStringLiteral("Edit rotation angle"));
+}
+
+int StylesViewModel::encoding() const {
+    const AssStyle *style = current();
+    return style ? style->encoding : 1;
+}
+
+void StylesViewModel::setEncoding(int value) {
+    AssStyle *style = current();
+    if (!style || style->encoding == value)
+        return;
+    style->encoding = value;
+    finishChange(QStringLiteral("Edit style encoding"));
+}
+
+QVariantList StylesViewModel::encodingOptions() const {
+    struct Entry {
+        int code;
+        const char *label;
+    };
+    static constexpr Entry kEncodings[] = {
+        {-1, "Auto-detect base direction (libass only)"},
+        {0, "ANSI"},
+        {1, "Default"},
+        {2, "Symbol"},
+        {77, "Mac"},
+        {128, "Shift_JIS"},
+        {129, "Hangeul"},
+        {130, "Johab"},
+        {134, "GB2312"},
+        {136, "Chinese BIG5"},
+        {161, "Greek"},
+        {162, "Turkish"},
+        {163, "Vietnamese"},
+        {177, "Hebrew"},
+        {178, "Arabic"},
+        {186, "Baltic"},
+        {204, "Russian"},
+        {222, "Thai"},
+        {238, "East European"},
+        {255, "OEM"},
+    };
+    QVariantList result;
+    result.reserve(int(std::size(kEncodings)));
+    for (const auto &entry : kEncodings) {
+        QVariantMap item;
+        item.insert(QStringLiteral("code"), entry.code);
+        item.insert(QStringLiteral("label"), QString::fromLatin1(entry.label));
+        result.append(item);
+    }
+    return result;
 }

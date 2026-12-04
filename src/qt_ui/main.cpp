@@ -5,6 +5,7 @@
 #include <libaegisub/exception.h>
 
 #include "aegisub_core.h"
+#include "qt_background_runner.h"
 #include "automation/automation_vm.h"
 #include "audio_waveform_item.h"
 #include "video_bridge.h"
@@ -52,6 +53,7 @@
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QScopeGuard>
 #include <QtQml>
 #include <QWindow>
 
@@ -79,6 +81,7 @@ bool hasBodyFocus() {
 void registerHotkeyCommands(HotkeyViewModel &hotkeyVM, QQuickWindow *main,
                             PreferencesViewModel &preferencesVM, ThemeViewModel &themeVM,
                             SubtitleGridModel &gridModel, EditBoxViewModel &editBoxVM,
+                            DocumentViewModel &documentVM,
                             UndoManager &undoManager, VideoViewModel &videoVM,
                             AudioViewModel &audioVM, KaraokeViewModel &karaokeVM,
                             VisualToolsViewModel &visualToolsVM,
@@ -133,6 +136,9 @@ int runStage31C1IntegrationTest(QQmlApplicationEngine &engine);
 int runStage31C2IntegrationTest(QQmlApplicationEngine &engine);
 int runStage31C3IntegrationTest(QQmlApplicationEngine &engine);
 int runStage31C4IntegrationTest(QQmlApplicationEngine &engine);
+int runStage32AIntegrationTest(QQmlApplicationEngine &engine);
+int runStage32BIntegrationTest(QQmlApplicationEngine &engine);
+int runStage32CIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -177,6 +183,9 @@ int main(int argc, char *argv[]) {
     bool stage31C2Test = false;
     bool stage31C3Test = false;
     bool stage31C4Test = false;
+    bool stage32ATest = false;
+    bool stage32BTest = false;
+    bool stage32CTest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -215,6 +224,9 @@ int main(int argc, char *argv[]) {
         stage31C2Test |= QByteArray(argv[i]) == "--stage31c2";
         stage31C3Test |= QByteArray(argv[i]) == "--stage31c3";
         stage31C4Test |= QByteArray(argv[i]) == "--stage31c4";
+        stage32ATest |= QByteArray(argv[i]) == "--stage32a";
+        stage32BTest |= QByteArray(argv[i]) == "--stage32b";
+        stage32CTest |= QByteArray(argv[i]) == "--stage32c";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -270,6 +282,11 @@ int main(int argc, char *argv[]) {
     }
 #endif
     AppInfoViewModel appInfoVM;
+    BackgroundProgressViewModel backgroundProgressVM;
+    aegisub_qt::SetBackgroundTaskHandler([&backgroundProgressVM](std::function<void(agi::ProgressSink *)> task) {
+        backgroundProgressVM.runTask(std::move(task));
+    });
+    const auto clearBackgroundHandler = qScopeGuard([] { aegisub_qt::SetBackgroundTaskHandler({}); });
     AboutViewModel aboutVM(&i18n);
     PreferencesViewModel preferencesVM;
     HotkeyViewModel hotkeyVM(i18n);
@@ -402,6 +419,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("nativeWindowRaise", QGuiApplication::platformName() != QStringLiteral("offscreen"));
     engine.rootContext()->setContextProperty("i18n", &i18n);
     engine.rootContext()->setContextProperty("appInfo", &appInfoVM);
+    engine.rootContext()->setContextProperty("backgroundProgressVM", &backgroundProgressVM);
     engine.rootContext()->setContextProperty("aboutVM", &aboutVM);
     engine.rootContext()->setContextProperty("preferencesVM", &preferencesVM);
     engine.rootContext()->setContextProperty("hotkeyVM", &hotkeyVM);
@@ -478,7 +496,7 @@ int main(int argc, char *argv[]) {
     if (!mainWindow)
         return 1;
     registerHotkeyCommands(hotkeyVM, mainWindow, preferencesVM, themeVM, gridModel,
-                           editBoxVM, undoManager, videoVM, audioVM, karaokeVM,
+                           editBoxVM, documentVM, undoManager, videoVM, audioVM, karaokeVM,
                            visualToolsVM, stylingAssistantVM, translationAssistantVM, automationVM);
     hotkeyVM.attachMainWindow(mainWindow);
 
@@ -534,6 +552,9 @@ int main(int argc, char *argv[]) {
     if (stage31C2Test) return runStage31C2IntegrationTest(engine);
     if (stage31C3Test) return runStage31C3IntegrationTest(engine);
     if (stage31C4Test) return runStage31C4IntegrationTest(engine);
+    if (stage32ATest) return runStage32AIntegrationTest(engine);
+    if (stage32BTest) return runStage32BIntegrationTest(engine);
+    if (stage32CTest) return runStage32CIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

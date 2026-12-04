@@ -7,6 +7,8 @@
 #include <libaegisub/path.h>
 
 #include "../aegisub_core.h"
+#include "../mkv_subtitle_reader.cpp"
+#include "../qt_background_runner.h"
 #include "../qt_path.h"
 
 #include "document_vm.h"
@@ -18,6 +20,7 @@
 #include "../subtitle_format_srt.h"
 
 #include <libaegisub/charset.h>
+#include <libaegisub/charset_conv.h>
 #include <libaegisub/exception.h>
 #include <libaegisub/vfr.h>
 
@@ -46,6 +49,30 @@ namespace {
 /// case-insensitive so `Movie.SRT` opens in the SRT reader too.
 bool isSrtPath(const QString &path) {
     return QFileInfo(path).suffix().compare("srt", Qt::CaseInsensitive) == 0;
+}
+
+bool isMkvPath(const QString &path) {
+    const auto suffix = QFileInfo(path).suffix();
+    return suffix.compare("mkv", Qt::CaseInsensitive) == 0
+        || suffix.compare("mka", Qt::CaseInsensitive) == 0
+        || suffix.compare("mks", Qt::CaseInsensitive) == 0;
+}
+
+std::string resolveCharsetName(const QString &charset) {
+    const std::string input = charset.trimmed().toStdString();
+    if (input.empty())
+        return {};
+    struct Pair { const char *pretty; const char *real; };
+    static constexpr Pair kMap[] = {
+#define ADD(pretty, real) Pair{pretty, real},
+#include <libaegisub/charsets.def>
+#undef ADD
+    };
+    for (const auto &entry : kMap) {
+        if (input == entry.pretty)
+            return entry.real;
+    }
+    return input;
 }
 
 QString localPath(const std::string &path, const QDir &base) {
@@ -332,6 +359,15 @@ QString DocumentViewModel::encoding() const {
     return encoding_;
 }
 
+QStringList DocumentViewModel::availableCharsets() const {
+    const auto &list = agi::charset::GetEncodingsList<std::vector<std::string>>();
+    QStringList result;
+    result.reserve(int(list.size()));
+    for (const auto &entry : list)
+        result.append(QString::fromStdString(entry));
+    return result;
+}
+
 void DocumentViewModel::setEncoding(const QString &encoding) {
     if (encoding_ == encoding)
         return;
@@ -410,11 +446,8 @@ bool DocumentViewModel::newDocument() {
     }
 }
 
-bool DocumentViewModel::loadFromPath(const QString &path) {
-    return loadFromPath(path, {});
-}
-
-bool DocumentViewModel::loadFromPath(const QString &path, const QString &recoveryName) {
+bool DocumentViewModel::loadFromPath(const QString &path, const QString &recoveryName,
+                                     const QString &explicitCharset, int mkvTrackId) {
     if (!file_)
         return false;
     const bool asAutosave = !recoveryName.isEmpty();
@@ -425,33 +458,67 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
 
     try {
         const agi::fs::path native = aegisub_qt::ToNativePath(path);
-
-        // TextFileReader treats an empty encoding as a literal charset name
-        // (not auto-detect), so detect it the same way the wx frontend does
-        // and fall back to UTF-8 when detection is inconclusive.
-        std::string encoding = agi::charset::Detect(native);
-        if (encoding.empty())
-            encoding = "UTF-8";
-
-        // Parse into a temporary file first; only swap it in on success so a
-        // broken file can never destroy the currently open document.
+        const bool fromMkv = !asAutosave && isMkvPath(path);
+        std::string encoding;
         AssFile tmp;
-        if (isSrtPath(path)) {
-            // SubRip has no [Script Info]/[V4+ Styles]: ReadFile installs the
-            // default ones (plus the SRT default style catalog) before pushing
-            // the parsed cues, so the rest of the pipeline is identical to ASS.
-            SRTSubtitleFormat format;
-            format.ReadFile(&tmp, native, agi::vfr::Framerate(), encoding);
-            // An empty .srt would leave a zero-row document. Add the usual blank
-            // default line instead of calling LoadDefault(true) again: that
-            // would append a second copy of every [Script Info] entry and of the
-            // `Default` style, which ReadFile has already installed above.
+
+        if (fromMkv) {
+            if (mkvTrackId < 0) {
+                std::string probeErr;
+                const auto tracks = aegisub_qt::ProbeMkvSubtitleTracks(native, &probeErr);
+                if (tracks.empty()) {
+                    setError(probeErr.empty()
+                        ? QStringLiteral("File has no recognised subtitle tracks.")
+                        : QString::fromStdString(probeErr));
+                    return false;
+                }
+                if (tracks.size() > 1) {
+                    QVariantList list;
+                    list.reserve(int(tracks.size()));
+                    for (const auto &t : tracks) {
+                        list.append(QVariantMap{
+                            {QStringLiteral("id"), t.id},
+                            {QStringLiteral("label"), QString::fromStdString(t.label)},
+                            {QStringLiteral("description"), QString::fromStdString(t.codec)},
+                        });
+                    }
+                    emit subtitleTrackSelectionRequired(path, list);
+                    return false;
+                }
+                mkvTrackId = tracks.front().id;
+            }
+            std::string mkvErr;
+            aegisub_qt::QtBackgroundRunner runner;
+            if (!aegisub_qt::ReadMkvSubtitles(native, &tmp, mkvTrackId, &runner, &mkvErr)) {
+                if (!mkvErr.empty())
+                    setError(QString::fromStdString(mkvErr));
+                return false;
+            }
             if (tmp.Events.empty())
                 tmp.Events.push_back(*new AssDialogue);
-        }
-        else {
-            AssSubtitleFormat format;
-            format.ReadFile(&tmp, native, agi::vfr::Framerate(), encoding);
+            encoding = "UTF-8";
+        } else {
+            // TextFileReader treats an empty encoding as a literal charset name
+            // (not auto-detect), so detect it the same way the wx frontend does
+            // and fall back to UTF-8 when detection is inconclusive.
+            encoding = resolveCharsetName(explicitCharset);
+            if (encoding.empty())
+                encoding = agi::charset::Detect(native);
+            if (encoding.empty())
+                encoding = "UTF-8";
+
+            // Parse into a temporary file first; only swap it in on success so a
+            // broken file can never destroy the currently open document.
+            if (isSrtPath(path)) {
+                SRTSubtitleFormat format;
+                format.ReadFile(&tmp, native, agi::vfr::Framerate(), encoding);
+                if (tmp.Events.empty())
+                    tmp.Events.push_back(*new AssDialogue);
+            }
+            else {
+                AssSubtitleFormat format;
+                format.ReadFile(&tmp, native, agi::vfr::Framerate(), encoding);
+            }
         }
 
         QScopedValueRollback<bool> rebuilding(loading_document_, true);
@@ -468,12 +535,14 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
         video_zoom_ = restoreUi ? file_->Properties.video_zoom : 0.;
         video_frame_ = restoreUi ? file_->Properties.video_position : 0;
         grid_scroll_position_ = restoreUi ? std::max(0, file_->Properties.scroll_position) : 0;
-        if (asAutosave) {
-            // Keep the autosave as an unnamed recovered document: Save goes
-            // through Save As and can never overwrite the autosave/original.
+        if (asAutosave || fromMkv) {
+            // Keep autosaves and MKV-extracted subtitles as unnamed documents so
+            // Ctrl+S goes through Save As and never overwrites the source container.
             setFilePath(QString());
-            recovery_source_ = QFileInfo(path).canonicalFilePath();
-            recovered_name_ = recoveryName + QStringLiteral(" [Autosaved]");
+            recovery_source_ = asAutosave ? QFileInfo(path).canonicalFilePath() : QString();
+            recovered_name_ = asAutosave
+                ? recoveryName + QStringLiteral(" [Autosaved]")
+                : QFileInfo(path).fileName() + QStringLiteral(" [MKV]");
             emit displayNameChanged();
         } else {
             setFilePath(path);
@@ -488,15 +557,15 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
         if (undoManager_)
             undoManager_->resetToClean();
         setEncoding(QString::fromStdString(encoding));
-        if (!asAutosave) {
+        if (!asAutosave && !fromMkv) {
             backupOriginal(path);
             emit fileOpened(QFileInfo(path).absoluteFilePath());
             requestLinkedMedia(path);
         }
         emit documentReloaded();
         loading_document_ = false;
-        qInfo() << "[document]" << (asAutosave ? "recovered autosave" : "loaded") << path
-                << "encoding" << QString::fromStdString(encoding)
+        qInfo() << "[document]" << (asAutosave ? "recovered autosave" : (fromMkv ? "extracted mkv" : "loaded"))
+                << path << "encoding" << QString::fromStdString(encoding)
                 << "lines" << int(file_->Events.size());
         return true;
     } catch (agi::Exception const &e) {
@@ -509,18 +578,26 @@ bool DocumentViewModel::loadFromPath(const QString &path, const QString &recover
 }
 
 bool DocumentViewModel::openFile(const QUrl &url) {
+    return openFileWithCharset(url, {});
+}
+
+bool DocumentViewModel::openFileWithCharset(const QUrl &url, const QString &charset) {
     if (!url.isLocalFile()) {
         setError(QStringLiteral("Only local files are supported"));
         return false;
     }
-    return loadFromPath(url.toLocalFile());
+    return loadFromPath(url.toLocalFile(), {}, charset);
 }
 
 bool DocumentViewModel::openLocalPath(const QString &path) {
     return loadFromPath(path);
 }
 
-bool DocumentViewModel::saveToPath(const QString &path) {
+bool DocumentViewModel::openLocalPathWithCharset(const QString &path, const QString &charset) {
+    return loadFromPath(path, {}, charset);
+}
+
+bool DocumentViewModel::saveToPath(const QString &path, const QString &explicitCharset) {
     if (!file_)
         return false;
     if (!recovery_source_.isEmpty() && QFileInfo(path).canonicalFilePath() == recovery_source_) {
@@ -528,12 +605,12 @@ bool DocumentViewModel::saveToPath(const QString &path) {
         return false;
     }
     try {
+        std::string outEncoding = resolveCharsetName(explicitCharset);
+        if (outEncoding.empty())
+            outEncoding = "UTF-8";
         if (isSrtPath(path)) {
-            // The SRT writer converts tags, drops comments/empty lines and
-            // splits/merges overlapping and identical lines itself; only plain
-            // UTF-8 output is supported (no encoding picker yet).
             SRTSubtitleFormat format;
-            format.WriteFile(file_, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), "UTF-8");
+            format.WriteFile(file_, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), outEncoding);
         }
         else {
             AssSubtitleFormat format;
@@ -541,7 +618,7 @@ bool DocumentViewModel::saveToPath(const QString &path) {
             copy.Properties = file_->Properties;
             updateSaveProperties(copy, path);
             pruneUnusedFolds(copy);
-            format.WriteFile(&copy, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), "UTF-8");
+            format.WriteFile(&copy, aegisub_qt::ToNativePath(path), agi::vfr::Framerate(), outEncoding);
         }
         setFilePath(path);
         updateSaveProperties(*file_, path);
@@ -551,10 +628,9 @@ bool DocumentViewModel::saveToPath(const QString &path) {
         // title bar drops the '*' and undoing back here clears it again.
         if (undoManager_)
             undoManager_->markSaved();
-        // Saving always writes UTF-8 (both format writers are called with it).
-        setEncoding(QStringLiteral("UTF-8"));
+        setEncoding(QString::fromStdString(outEncoding));
         clearErrorIfNeeded();
-        qInfo() << "[document] saved" << path;
+        qInfo() << "[document] saved" << path << "encoding" << QString::fromStdString(outEncoding);
         return true;
     } catch (agi::Exception const &e) {
         setError(QString::fromStdString(e.GetMessage()));
@@ -572,15 +648,50 @@ bool DocumentViewModel::saveFile() {
 }
 
 bool DocumentViewModel::saveFileAs(const QUrl &url) {
+    return saveFileAsWithCharset(url, {});
+}
+
+bool DocumentViewModel::saveFileAsWithCharset(const QUrl &url, const QString &charset) {
     if (!url.isLocalFile()) {
         setError(QStringLiteral("Only local files are supported"));
         return false;
     }
-    return saveToPath(url.toLocalFile());
+    return saveToPath(url.toLocalFile(), charset);
 }
 
 bool DocumentViewModel::saveLocalPath(const QString &path) {
     return saveToPath(path);
+}
+
+bool DocumentViewModel::saveLocalPathWithCharset(const QString &path, const QString &charset) {
+    return saveToPath(path, charset);
+}
+
+bool DocumentViewModel::canSaveAsSrt() const {
+    if (!file_)
+        return true;
+    SRTSubtitleFormat format;
+    return format.CanSave(file_);
+}
+
+bool DocumentViewModel::hasMkvSubtitles(const QString &path) const {
+    if (path.isEmpty() || !QFileInfo(path).isFile())
+        return false;
+    return aegisub_qt::HasMkvSubtitles(aegisub_qt::ToNativePath(path));
+}
+
+bool DocumentViewModel::openSubtitlesFromVideo(const QString &videoPath) {
+    if (videoPath.isEmpty())
+        return false;
+    return loadFromPath(videoPath);
+}
+
+bool DocumentViewModel::openLocalPathWithSubtitleTrack(const QString &path, int trackId) {
+    return loadFromPath(path, {}, {}, trackId);
+}
+
+void DocumentViewModel::cancelPendingTrackSelection() {
+    clearErrorIfNeeded();
 }
 
 QVariantList DocumentViewModel::autosaveFiles() const {

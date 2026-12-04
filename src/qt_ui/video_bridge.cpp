@@ -200,6 +200,14 @@ bool VideoBridge::OpenFile(agi::fs::path const &path, std::string *error,
         resetEffectiveFramerate();
         rebuildKeyframeData();
         return true;
+    } catch (agi::UserCancelException const &) {
+        impl_->provider.reset();
+        impl_->provider_fps = agi::vfr::Framerate{};
+        resetEffectiveFramerate();
+        rebuildKeyframeData();
+        if (error)
+            error->clear();
+        return false;
     } catch (agi::Exception const &ex) {
         impl_->provider.reset();
         impl_->provider_fps = agi::vfr::Framerate{};

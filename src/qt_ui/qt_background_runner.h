@@ -11,14 +11,18 @@
 
 namespace aegisub_qt {
 
-/// Synchronous BackgroundRunner for the Qt frontend.
+using BackgroundTaskHandler = std::function<void(std::function<void(agi::ProgressSink *)>)>;
+
+/// Registers the UI-thread runner used by QtBackgroundRunner::Run.
+/// Passing an empty handler restores synchronous inline execution.
+void SetBackgroundTaskHandler(BackgroundTaskHandler handler);
+
+/// BackgroundRunner for the Qt frontend.
 ///
-/// The wxWidgets frontend runs provider setup (video indexing, the libass font
-/// index) on a worker thread while a progress dialog is up. M2a does not have a
-/// progress dialog, so this implementation simply runs the task inline on the
-/// calling thread with a no-op progress sink. It is only used while opening a
-/// video or loading subtitles; regular frame decoding does not go through
-/// BackgroundRunner.
+/// When a UI handler is registered via SetBackgroundTaskHandler, tasks run on
+/// a worker thread while the GUI event loop drives a progress dialog.
+/// Without a handler (e.g. standalone tests), tasks fall back to inline
+/// synchronous execution.
 class QtBackgroundRunner final : public agi::BackgroundRunner {
 public:
     void Run(std::function<void(agi::ProgressSink *)> task) override;

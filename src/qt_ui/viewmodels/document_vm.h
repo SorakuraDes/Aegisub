@@ -28,6 +28,7 @@ class DocumentViewModel final : public QObject {
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     /// Encoding of the current document ("UTF-8" for new/just-saved files).
     Q_PROPERTY(QString encoding READ encoding NOTIFY encodingChanged)
+    Q_PROPERTY(QStringList availableCharsets READ availableCharsets CONSTANT)
 
 public:
     DocumentViewModel(AssFile *file, SubtitleGridModel *gridModel, UndoManager *undoManager,
@@ -38,13 +39,23 @@ public:
     bool dirty() const;
     QString lastError() const;
     QString encoding() const;
+    QStringList availableCharsets() const;
 
     Q_INVOKABLE bool newDocument();
     Q_INVOKABLE bool openFile(const QUrl &url);
+    Q_INVOKABLE bool openFileWithCharset(const QUrl &url, const QString &charset);
     Q_INVOKABLE bool openLocalPath(const QString &path);
+    Q_INVOKABLE bool openLocalPathWithCharset(const QString &path, const QString &charset);
     Q_INVOKABLE bool saveFile();
     Q_INVOKABLE bool saveFileAs(const QUrl &url);
+    Q_INVOKABLE bool saveFileAsWithCharset(const QUrl &url, const QString &charset);
     Q_INVOKABLE bool saveLocalPath(const QString &path);
+    Q_INVOKABLE bool saveLocalPathWithCharset(const QString &path, const QString &charset);
+    Q_INVOKABLE bool canSaveAsSrt() const;
+    Q_INVOKABLE bool hasMkvSubtitles(const QString &path) const;
+    Q_INVOKABLE bool openSubtitlesFromVideo(const QString &videoPath);
+    Q_INVOKABLE bool openLocalPathWithSubtitleTrack(const QString &path, int trackId);
+    Q_INVOKABLE void cancelPendingTrackSelection();
     Q_INVOKABLE void clearError();
     void setLinkedVideoPath(const QString &path);
     void setLinkedAudioPath(const QString &path);
@@ -65,6 +76,7 @@ public:
 
 signals:
     void fileOpened(const QString &path);
+    void subtitleTrackSelectionRequired(const QString &path, const QVariantList &tracks);
     void linkedMediaRequested(const QString &videoPath, const QString &audioPath,
                               const QString &timecodesPath, const QString &keyframesPath,
                               bool ask, int zoomPercent, int frame);
@@ -79,12 +91,9 @@ signals:
     void documentReloaded();
 
 private:
-    bool loadFromPath(const QString &path);
-    /// A recovery name keeps the loaded contents but leaves file_path_ empty (so
-    /// Save always goes through Save As) and suppresses the MRU/fileOpened side
-    /// effects.
-    bool loadFromPath(const QString &path, const QString &recoveryName);
-    bool saveToPath(const QString &path);
+    bool loadFromPath(const QString &path, const QString &recoveryName = {},
+                      const QString &explicitCharset = {}, int mkvTrackId = -1);
+    bool saveToPath(const QString &path, const QString &explicitCharset = {});
     void setFilePath(const QString &path);
     void setEncoding(const QString &encoding);
     void setError(const QString &message);

@@ -3,7 +3,9 @@
 #include <libaegisub/log.h>
 
 #include <cstdint>
+#include <mutex>
 #include <string>
+#include <utility>
 
 namespace aegisub_qt {
 namespace {
@@ -21,9 +23,33 @@ public:
     bool IsCancelled() override { return false; }
 };
 
+std::mutex &handlerMutex() {
+    static std::mutex m;
+    return m;
+}
+
+BackgroundTaskHandler &storedHandler() {
+    static BackgroundTaskHandler h;
+    return h;
+}
+
 } // namespace
 
+void SetBackgroundTaskHandler(BackgroundTaskHandler handler) {
+    std::lock_guard<std::mutex> lock(handlerMutex());
+    storedHandler() = std::move(handler);
+}
+
 void QtBackgroundRunner::Run(std::function<void(agi::ProgressSink *)> task) {
+    BackgroundTaskHandler handler;
+    {
+        std::lock_guard<std::mutex> lock(handlerMutex());
+        handler = storedHandler();
+    }
+    if (handler) {
+        handler(std::move(task));
+        return;
+    }
     QtProgressSink sink;
     task(&sink);
 }

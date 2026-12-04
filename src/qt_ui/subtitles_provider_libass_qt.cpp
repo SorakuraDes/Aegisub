@@ -163,11 +163,13 @@ LibassSubtitlesProvider::~LibassSubtitlesProvider() {
 #define _a(c) ((c)&0xFF)
 
 void LibassSubtitlesProvider::DrawSubtitles(VideoFrame &frame,double time) {
-	ass_set_frame_size(renderer(), frame.width, frame.height);
+	ASS_Renderer *r = renderer();
+	if (!r) return;
+	ass_set_frame_size(r, frame.width, frame.height);
 	// Note: this relies on Aegisub always rendering at video storage res
-	ass_set_storage_size(renderer(), frame.width, frame.height);
+	ass_set_storage_size(r, frame.width, frame.height);
 
-	ASS_Image* img = ass_render_frame(renderer(), ass_track, int(time * 1000), nullptr);
+	ASS_Image* img = ass_render_frame(r, ass_track, int(time * 1000), nullptr);
 
 	// libass actually returns several alpha-masked monochrome images.
 	// Here, we loop through their linked list, get the colour of the current, and blend into the frame.

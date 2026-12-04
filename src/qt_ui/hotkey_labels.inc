@@ -106,6 +106,8 @@ HOTKEY_LABEL("subtitle/insert/before", "Before Current", "当前行之前", "當
 HOTKEY_LABEL("subtitle/insert/before/videotime", "Before Current, at Video Time", "当前行之前，以视频时间起始", "當前行之前，以視訊時間起始")
 HOTKEY_LABEL("subtitle/new", "New Subtitles", "新建字幕", "新建字幕")
 HOTKEY_LABEL("subtitle/open", "Open Subtitles", "打开字幕", "打開字幕")
+HOTKEY_LABEL("subtitle/open/charset", "Open Subtitles with Charset", "以指定字符集打开字幕", "以指定字元集開啟字幕")
+HOTKEY_LABEL("subtitle/open/video", "Open Subtitles from Video", "从视频打开字幕", "從視訊開啟字幕")
 HOTKEY_LABEL("subtitle/open/autosave", "Open Autosaved Subtitles", "打开自动保存的字幕", "打開自動儲存的字幕")
 HOTKEY_LABEL("subtitle/properties", "Properties", "配置", "配置")
 HOTKEY_LABEL("subtitle/save", "Save Subtitles", "保存字幕", "儲存字幕")

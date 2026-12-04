@@ -205,26 +205,38 @@ FFMS_Index *FFmpegSourceProvider::DoIndexing(FFMS_Indexer *Indexer,
     ErrInfo.SubType = FFMS_ERROR_SUCCESS;
 
     // index all audio tracks
-    FFMS_Index *Index;
+    FFMS_Index *Index = nullptr;
+    bool cancelled = false;
     br->Run([&](agi::ProgressSink *ps) {
         ps->SetTitle("Indexing");
         ps->SetMessage("Reading timecodes and frame/sample data");
+        struct CallbackState {
+            agi::ProgressSink *ps;
+            bool *cancelled;
+        } cb_state{ps, &cancelled};
         TIndexCallback callback = [](int64_t Current, int64_t Total, void *Private) -> int {
-            auto ps = static_cast<agi::ProgressSink *>(Private);
-            ps->SetProgress(Current, Total);
-            return ps->IsCancelled();
+            auto *state = static_cast<CallbackState *>(Private);
+            state->ps->SetProgress(Current, Total);
+            if (state->ps->IsCancelled()) {
+                *state->cancelled = true;
+                return 1;
+            }
+            return 0;
         };
         if (Track == TrackSelection::All)
             FFMS_TrackTypeIndexSettings(Indexer, FFMS_TYPE_AUDIO, 1, 0);
         else if (Track != TrackSelection::None)
             FFMS_TrackIndexSettings(Indexer, static_cast<int>(Track), 1, 0);
         FFMS_TrackTypeIndexSettings(Indexer, FFMS_TYPE_VIDEO, 1, 0);
-        FFMS_SetProgressCallback(Indexer, callback, ps);
+        FFMS_SetProgressCallback(Indexer, callback, &cb_state);
         Index = FFMS_DoIndexing2(Indexer, IndexEH, &ErrInfo);
     });
 
-    if (Index == nullptr)
+    if (Index == nullptr) {
+        if (cancelled || ErrInfo.ErrorType == FFMS_ERROR_CANCELLED)
+            throw agi::UserCancelException("Indexing cancelled");
         throw agi::EnvironmentError(std::string("Failed to index: ") + ErrInfo.Buffer);
+    }
 
     // FFMS2 uses the same UTF-8 contract for index paths as for media paths.
     const auto cache_utf8 = CacheName.string();

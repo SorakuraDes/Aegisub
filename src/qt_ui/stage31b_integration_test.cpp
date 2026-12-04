@@ -102,3 +102,9 @@ int runStage31BIntegrationTest(QQmlApplicationEngine &engine) {
 #include "stage31c3_integration_test.cpp"
 #undef CHECK
 #include "stage31c4_integration_test.cpp"
+#undef CHECK
+#include "stage32a_integration_test.cpp"
+#undef CHECK
+#include "stage32b_integration_test.cpp"
+#undef CHECK
+#include "stage32c_integration_test.cpp"

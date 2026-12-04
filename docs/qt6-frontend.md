@@ -6,6 +6,30 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 32C：高频字幕文件 I/O 补齐（P0-4）
+
+基线：2026-12-04 32B 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与 `meson.build`。
+
+- **零 wx MKV 字幕提取**：新增 [mkv_subtitle_reader.h](../src/qt_ui/mkv_subtitle_reader.h) / [mkv_subtitle_reader.cpp](../src/qt_ui/mkv_subtitle_reader.cpp)（由 `document_vm.cpp` 引入，自包含 EBML/Matroska 解析，支持 `S_TEXT/ASS`、`S_TEXT/SSA`、`S_TEXT/UTF8` 与 zlib/header-stripping 压缩，接入 `QtBackgroundRunner` 进度与取消）；[DocumentViewModel](../src/qt_ui/viewmodels/document_vm.cpp) 支持 `.mkv/.mka/.mks` 探测与提取，多字幕轨时复用 [TrackPickerDialog.qml](../src/qt_ui/TrackPickerDialog.qml) 选轨，并接入 `subtitle/open/video` 命令。
+- **指定字符集打开/另存与 SRT 有损预警告**：`DocumentViewModel` 暴露 `availableCharsets`（`agi::charset::GetEncodingsList` + `<libaegisub/charsets.def>` 显示名→真实编码映射）、`openFileWithCharset()` / `saveFileAsWithCharset()` 与 `canSaveAsSrt()`（复用 `SRTSubtitleFormat::CanSave()`）；[Main.qml](../src/qt_ui/Main.qml) 新增 `Open Subtitles with Charset...`（`subtitle/open/charset`）、`Open Subtitles from Video`（`subtitle/open/video`）、`Save Subtitles with Charset...` 菜单项与 `charsetPickerDialog` / `srtLossyWarningDialog`。
+- **测试与验收**：新增 [stage32c_integration_test.cpp](../src/qt_ui/stage32c_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage32c`），覆盖 `GB18030` 写出/重开往返、SRT `CanSave()` 与有损警告弹窗、双字幕轨 MKV 探测与 ASS/UTF-8 提取及热键命令注册；Qt 单目标、全量双轨构建及 `--stage32c` 退出 0（`--stage32b`、`--stage32a`、`--stage15b`、`--stage30b` 在修正字符集名称前已退出 0）。
+
+## Stage 32B：异步视频索引与字体缓存进度弹窗（P0-1）
+
+基线：2026-12-04 32A 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。
+
+- **异步任务运行器与 ViewModel**：[qt_background_runner.h](../src/qt_ui/qt_background_runner.h) / [qt_background_runner.cpp](../src/qt_ui/qt_background_runner.cpp) 保持零 Qt/wx 依赖并提供 `SetBackgroundTaskHandler` 注入钩子；[app_info_vm.h](../src/qt_ui/viewmodels/app_info_vm.h) / [app_info_vm.cpp](../src/qt_ui/viewmodels/app_info_vm.cpp) 新增 `BackgroundProgressViewModel`，在工作线程执行任务并用局部 `QEventLoop` 驱动 UI 刷新（150ms 延迟防闪烁、30ms 节流同步、支持 `indeterminate` 与 `cancel()`、跨线程异常重抛）。
+- **QML 进度弹窗与取消安全**：新增 [BackgroundProgressDialog.qml](../src/qt_ui/BackgroundProgressDialog.qml) 并在 [Main.qml](../src/qt_ui/Main.qml) 纳入 `hotkeysBlocked`；[ffmpegsource_common_qt.cpp](../src/qt_ui/ffmpegsource_common_qt.cpp) 在取消时抛出 `agi::UserCancelException`，[video_bridge.cpp](../src/qt_ui/video_bridge.cpp) / [audio_bridge.cpp](../src/qt_ui/audio_bridge.cpp) 静默取消返回而不报错，[subtitles_provider_libass_qt.cpp](../src/qt_ui/subtitles_provider_libass_qt.cpp) 对空 `renderer()` 做保护。
+- **测试与验收**：新增 [stage32b_integration_test.cpp](../src/qt_ui/stage32b_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage32b`），覆盖工作线程确定性进度与 UI 响应、不确定进度与取消、跨线程异常传播及短任务防闪烁；Qt 目标、全量双轨构建及 `--stage32b`、`--stage32a`、`--stage19a` 均退出 0。
+
+## Stage 32A：Styles Manager 样式字段补齐（P0-5）
+
+基线：2026-12-04 31C-4 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/` 与 `libaegisub/`。
+
+- **ViewModel 扩展**：[styles_vm.h](../src/qt_ui/viewmodels/styles_vm.h) 与 [styles_vm.cpp](../src/qt_ui/viewmodels/styles_vm.cpp) 补齐 `scaleX`、`scaleY`、`spacing`、`angle`、`encoding` 五个属性及 `encodingOptions`（20 项标准 ASS 编码列表），遵循原版范围钳制（`ScaleX/Y` `0..10000`、`Spacing` `0..1000`、`Angle` `-360..360`）并在 `applyEdit()` / `finishChange()` 中调用 `AssStyle::UpdateData()`。
+- **QML 表单与守卫**：[StylesWindow.qml](../src/qt_ui/StylesWindow.qml) 在 Margins 下方新增 `Scale X%`、`Scale Y%`、`Rotation`、`Spacing`（`DoubleValidator` 校验）与 `Encoding` 下拉框，纳入 `loadingForm` 回填守卫，支持脚本侧撤销/重做与样式库 `.sty` 持久化。
+- **测试与验收**：新增 [stage32a_integration_test.cpp](../src/qt_ui/stage32a_integration_test.cpp)（由 `stage31b_integration_test.cpp` 引入，入口 `--stage32a`），覆盖加载、钳制、Undo/Redo、ASS 往返与 `.sty` 存储往返；Qt 单目标、全量双轨构建及 `--stage32a`、`--stage29b`、`--stage30a` 均退出 0。
+
 ## Stage 31C-4：自动化 Base 路径（1 项）
 
 基线：2026-12-04 31C-3 之后。修改限定 `src/qt_ui/` 与文档；未改原版 `src/` 与 `libaegisub/`。逐项审计见 [preferences-parity.md](preferences-parity.md)。
@@ -800,20 +824,20 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 ## 6. 已知限制（下一步工作）
 
 - **设置页对齐**：原版 157 项中，31A/31B/31C-1/31C-2/31C-3/31C-4 已完成全部 **121** 项适用设置（当前 HAVE 121、UI/P1/P2 0）；剩余 36 项对当前单 provider/Qt 架构不适用。逐项清单与 Stage 31C 记录见 [preferences-parity.md](preferences-parity.md)。
-- **缺失的原版菜单命令（9/130）**：原版 `default_menu.json` 共 130 个命令，Qt 侧已接入 121 个（91/91 默认热键全覆盖），尚缺 `subtitle/open/charset`、`subtitle/open/video`、`app/new_window`、`edit/line/split/by_karaoke`、`tool/time/kanji`、`audio/open/blank`、`audio/open/noise`、`app/toggle/toolbar`、`app/updates`。
+- **缺失的原版菜单命令（7/130）**：原版 `default_menu.json` 共 130 个命令，Qt 侧已接入 123 个（91/91 默认热键全覆盖），尚缺 `app/new_window`、`edit/line/split/by_karaoke`、`tool/time/kanji`、`audio/open/blank`、`audio/open/noise`、`app/toggle/toolbar`、`app/updates`。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
 - **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style、多选 `<multiple>`、完整语法高亮/背景色覆盖、Call Tips 与时间框覆盖输入已补齐；仍没有原版的时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典，边距钳制为 `0..9999`（比 wx 窄），`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）。
 - **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作 / 行折叠（含 Undo/Redo），但拖拽框选、表头点击排序、跨行拖动以及当前帧可见高亮/碰撞标红都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
-- **样式管理器限制**：Stage 29B 已实现样式库（`AssStyleStorage`）与当前脚本双栏及多选操作；仍未暴露 `ScaleX` / `ScaleY` / `Spacing` / `Angle` / `Encoding`；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
+- **样式管理器限制**：Stage 29B 已实现样式库（`AssStyleStorage`）与当前脚本双栏及多选操作，Stage 32A 已补齐 `ScaleX` / `ScaleY` / `Spacing` / `Angle` / `Encoding`；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
 - **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）；无独立主工具栏及 `app/new_window` 多窗口入口。
 - **大文件性能**：`ListView` 已复用 delegate，但尚无分页/滚动加载。
-- **打开/保存编码与格式限制**：不支持按指定编码打开（`subtitle/open/charset`）与另存编码选择器（保存固定 UTF-8）；仅支持 ASS/SSA/SRT，不含 MKV 内置字幕直接提取（`subtitle/open/video`）及 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等格式；内置 C++ 导出滤镜（`Fix Styles`、`Transform Framerate`）未接入。
+- **打开/保存编码与格式限制**：Stage 32C 已补齐指定编码打开（`subtitle/open/charset`）、另存编码选择器（`Save Subtitles with Charset...`）、MKV/MKA/MKS 内置字幕提取（`subtitle/open/video`）及 SRT `CanSave()` 有损预警告；仍不支持 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等扩展格式，内置 C++ 导出滤镜（`Fix Styles`、`Transform Framerate`）未接入。
 - **未保存确认框**：Stage 28A 已修复取消或写入失败时清除未命名文档后续动作；没有「稍后再说」以外的记忆。
 - **Properties 已补全**：8 个 Script Info 文本域、LayoutRes、YCbCr Matrix、WrapStyle、ScaledBorderAndShadow 与两个 From Video 均已接入；仍没有原版的 Help 按钮和“修改后立即生效”的逐字段提交（统一在 OK 时单次提交）。
 - **Dummy / Video Details / ColorPicker 限制**：Autosave 已在 Stage 29B 支持 `Path/Auto/Save`、`Path/Auto/Backup` 与 `?user/recovered` 三目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，ASS 输入框为只读预览，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
-- **视频预览（Stage 10A）限制**：索引视频与构建 libass 字体缓存走同步版 `QtBackgroundRunner`，**首次打开会短暂卡住 UI**（没有进度对话框/取消）；帧解码在 GUI 线程同步完成，4K/高码率播放可能掉帧；Override AR / Overscan / 缩放 / Pan 与 Detached Video 已接入，尚缺打开视频时的脚本分辨率不匹配处理（`Video/Script Resolution Mismatch`）及 `Default to Video Zoom`；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）。
+- **视频预览（Stage 10A）限制**：Stage 32B 已将 `QtBackgroundRunner` 升级为工作线程 + 可取消进度弹窗（FFMS2 建索引与 libass 字体缓存不再卡死 UI）；帧解码仍在 GUI 线程同步完成，4K/高码率播放可能掉帧；Override AR / Overscan / 缩放 / Pan 与 Detached Video 已接入，打开视频时的脚本分辨率不匹配处理与 `Default to Video Zoom` 已在 Stage 31C-2 补齐；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）。
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
 - **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；自动滚动跟随播放头（Follow Playhead）及 31A/31B 的拖拽/线宽/颜色/开关选项已接通，仍缺非活动行显示、Maximum + Average 波形样式、鼠标悬停自动聚焦与秒线自定义颜色；播放只支持活动行区间，没有循环播放与速率控制；波形/频谱配色方案跟随 Monet 主题（不提供原版静态预设）。
 - **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3），并已接入 `time/lead/in`、`time/lead/out`；但没有音视频偏移调节、单帧步进试听（`Audio/Plays When Stepping Video`）及「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
@@ -831,19 +855,19 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 #### P0 — 高频日常痛点与核心工作流（最优先）
 
-1. **异步视频索引与字体缓存进度弹窗**
-   - 替换同步 `QtBackgroundRunner`，为 FFMS2 建索引与 libass 字体索引提供可取消的进度对话框，消除打开大视频或首次加载字幕时的 UI 卡顿。
+1. **异步视频索引与字体缓存进度弹窗（已完成，Stage 32B）**
+   - 已将 `QtBackgroundRunner` 升级为工作线程执行 + 可取消的 `BackgroundProgressDialog.qml` 进度弹窗，消除 FFMS2 建索引与 libass 字体索引时的 UI 卡顿。
 2. **Stage 31C-2（网格与视频核心感知，10 项设置，已完成）**
    - 已补齐字幕网格**当前帧可见行高亮**与**活动行时间碰撞标红**，以及表头/行号列/分隔线/选中注释背景色。
    - 已接入打开视频时的**脚本分辨率不匹配处理**（`Video/Script Resolution Mismatch`：Never / Ask / Always set / Always resample，复用 `ResampleViewModel`）。
    - 已接入视觉工具悬停自动隐藏（`Tool/Visual/Autohide`）与 `Video/Default to Video Zoom`。
 3. **Stage 31C-1（音频波形打轴体验，7 项设置，已完成）**
    - 已补齐波形**非活动行边界**（含注释行开关与颜色）、**Maximum + Average 波形样式**、**秒线自定义颜色**、**鼠标悬停自动聚焦音频面板**（`Audio/Auto/Focus`）与**视频单帧步进试听音频**（`Audio/Plays When Stepping Video`）。
-4. **高频字幕文件 I/O 缺口**
-   - `subtitle/open/video`：接入原版 `subtitle_format_mkv.cpp`，支持直接从 MKV/MKA 容器提取内置字幕轨。
-   - `subtitle/open/charset` 与另存编码选择器：支持指定字符集打开和自定义编码写出；补充 SRT 导出有损预警告（`CanSave()`）。
-5. **Styles Manager 字段补齐**
-   - 补齐 `ScaleX`、`ScaleY`、`Spacing`、`Angle`、`Encoding` 五个常用 ASS 样式字段。
+4. **高频字幕文件 I/O 缺口（已完成，Stage 32C）**
+   - 已接入零 wx MKV/MKA/MKS 字幕探测与提取（`subtitle/open/video` + 多轨 `TrackPickerDialog`）。
+   - 已接入 `subtitle/open/charset`、另存编码选择器（`Save Subtitles with Charset...`）与 SRT 导出有损预警告（`CanSave()`）。
+5. **Styles Manager 字段补齐（已完成，Stage 32A）**
+   - 已补齐 `ScaleX`、`ScaleY`、`Spacing`、`Angle`、`Encoding` 五个常用 ASS 样式字段。
 
 #### P1 — 进阶排版、编辑效率与脚本生态
 

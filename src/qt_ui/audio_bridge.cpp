@@ -200,6 +200,9 @@ bool AudioBridge::OpenFile(agi::fs::path const &path, std::string *error,
         impl_->provider = std::move(provider);
         impl_->CreatePlayer();
         return true;
+    } catch (agi::UserCancelException const &) {
+        if (error)
+            error->clear();
     } catch (agi::AudioDataNotFound const &err) {
         if (error)
             *error = "The file contains no audio data: " + err.GetMessage();

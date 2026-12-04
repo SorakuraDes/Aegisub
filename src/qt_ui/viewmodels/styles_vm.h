@@ -67,6 +67,12 @@ class StylesViewModel final : public QObject {
     Q_PROPERTY(int marginL READ marginL WRITE setMarginL NOTIFY styleChanged)
     Q_PROPERTY(int marginR READ marginR WRITE setMarginR NOTIFY styleChanged)
     Q_PROPERTY(int marginV READ marginV WRITE setMarginV NOTIFY styleChanged)
+    Q_PROPERTY(double scaleX READ scaleX WRITE setScaleX NOTIFY styleChanged)
+    Q_PROPERTY(double scaleY READ scaleY WRITE setScaleY NOTIFY styleChanged)
+    Q_PROPERTY(double spacing READ spacing WRITE setSpacing NOTIFY styleChanged)
+    Q_PROPERTY(double angle READ angle WRITE setAngle NOTIFY styleChanged)
+    Q_PROPERTY(int encoding READ encoding WRITE setEncoding NOTIFY styleChanged)
+    Q_PROPERTY(QVariantList encodingOptions READ encodingOptions CONSTANT)
 
 public:
     StylesViewModel(AssFile *file, UndoManager *undoManager, QObject *parent = nullptr);
@@ -152,6 +158,17 @@ public:
     void setMarginR(int value);
     int marginV() const;
     void setMarginV(int value);
+    double scaleX() const;
+    void setScaleX(double value);
+    double scaleY() const;
+    void setScaleY(double value);
+    double spacing() const;
+    void setSpacing(double value);
+    double angle() const;
+    void setAngle(double value);
+    int encoding() const;
+    void setEncoding(int value);
+    QVariantList encodingOptions() const;
 
     Q_INVOKABLE void clearError();
 

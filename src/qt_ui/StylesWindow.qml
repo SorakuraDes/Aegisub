@@ -64,6 +64,19 @@ Window {
         id: styleColorPicker
     }
 
+    function formatDecimal(value, maxDecimals) {
+        return Number(Number(value).toFixed(maxDecimals)).toString()
+    }
+
+    function encodingIndexForCode(code) {
+        const options = stylesVM.encodingOptions
+        for (let i = 0; i < options.length; ++i) {
+            if (options[i].code === code)
+                return i
+        }
+        return 2
+    }
+
     function loadStyleForm() {
         if (!stylesVM.editing && stylesVM.currentIndex < 0)
             return
@@ -92,6 +105,11 @@ Window {
         marginLSpin.value = stylesVM.marginL
         marginRSpin.value = stylesVM.marginR
         marginVSpin.value = stylesVM.marginV
+        scaleXField.text = formatDecimal(stylesVM.scaleX, 2)
+        scaleYField.text = formatDecimal(stylesVM.scaleY, 2)
+        angleField.text = formatDecimal(stylesVM.angle, 2)
+        spacingField.text = formatDecimal(stylesVM.spacing, 3)
+        encodingCombo.currentIndex = encodingIndexForCode(stylesVM.encoding)
         loadingForm = false
     }
 
@@ -645,6 +663,103 @@ Window {
                             }
                         }
                         Item { Layout.fillWidth: true }
+                    }
+
+                    // Scale / Rotation / Spacing ---------------------------------
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 4
+                        rowSpacing: 6
+                        columnSpacing: 6
+
+                        Label { text: i18n.t("Scale X%"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                        TextField {
+                            id: scaleXField
+                            objectName: "styleScaleXField"
+                            Layout.fillWidth: true
+                            implicitHeight: stylesWindow.fieldHeight
+                            font.pixelSize: 12
+                            validator: DoubleValidator { bottom: 0; top: 10000; decimals: 2; notation: DoubleValidator.StandardNotation; locale: "C" }
+                            onEditingFinished: {
+                                if (stylesWindow.loadingForm)
+                                    return
+                                const parsed = Number(text.trim())
+                                if (isFinite(parsed))
+                                    stylesVM.scaleX = parsed
+                            }
+                        }
+
+                        Label { text: i18n.t("Scale Y%"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                        TextField {
+                            id: scaleYField
+                            objectName: "styleScaleYField"
+                            Layout.fillWidth: true
+                            implicitHeight: stylesWindow.fieldHeight
+                            font.pixelSize: 12
+                            validator: DoubleValidator { bottom: 0; top: 10000; decimals: 2; notation: DoubleValidator.StandardNotation; locale: "C" }
+                            onEditingFinished: {
+                                if (stylesWindow.loadingForm)
+                                    return
+                                const parsed = Number(text.trim())
+                                if (isFinite(parsed))
+                                    stylesVM.scaleY = parsed
+                            }
+                        }
+
+                        Label { text: i18n.t("Rotation"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                        TextField {
+                            id: angleField
+                            objectName: "styleAngleField"
+                            Layout.fillWidth: true
+                            implicitHeight: stylesWindow.fieldHeight
+                            font.pixelSize: 12
+                            validator: DoubleValidator { bottom: -360; top: 360; decimals: 2; notation: DoubleValidator.StandardNotation; locale: "C" }
+                            onEditingFinished: {
+                                if (stylesWindow.loadingForm)
+                                    return
+                                const parsed = Number(text.trim())
+                                if (isFinite(parsed))
+                                    stylesVM.angle = parsed
+                            }
+                        }
+
+                        Label { text: i18n.t("Spacing"); font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                        TextField {
+                            id: spacingField
+                            objectName: "styleSpacingField"
+                            Layout.fillWidth: true
+                            implicitHeight: stylesWindow.fieldHeight
+                            font.pixelSize: 12
+                            validator: DoubleValidator { bottom: 0; top: 1000; decimals: 3; notation: DoubleValidator.StandardNotation; locale: "C" }
+                            onEditingFinished: {
+                                if (stylesWindow.loadingForm)
+                                    return
+                                const parsed = Number(text.trim())
+                                if (isFinite(parsed))
+                                    stylesVM.spacing = parsed
+                            }
+                        }
+                    }
+
+                    // Encoding ----------------------------------------------------
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Label { text: i18n.t("Encoding"); Layout.preferredWidth: 74; font.pixelSize: 11; color: themeVM.onSurfaceVariant }
+                        ComboBox {
+                            id: encodingCombo
+                            objectName: "styleEncodingCombo"
+                            Layout.fillWidth: true
+                            implicitHeight: stylesWindow.fieldHeight
+                            font.pixelSize: 12
+                            model: stylesVM.encodingOptions.map(function(e) { return e.code + " - " + i18n.t(e.label) })
+                            onModelChanged: currentIndex = stylesWindow.encodingIndexForCode(stylesVM.encoding)
+                            onActivated: {
+                                if (!stylesWindow.loadingForm && currentIndex >= 0 && currentIndex < stylesVM.encodingOptions.length)
+                                    stylesVM.encoding = stylesVM.encodingOptions[currentIndex].code
+                            }
+                        }
                     }
                 }
             }

@@ -66,6 +66,17 @@ ApplicationWindow {
     AttachmentsDialog { id: attachmentsDialog }
     PasteOverDialog { id: pasteOverDialog; transientParent: mainWindow }
     property var trackPickerWindow: null
+    property string pendingSaveCharset: ""
+    property url pendingSrtSaveUrl: ""
+    property string pendingSrtSaveAction: ""
+    property url pendingCharsetOpenUrl: ""
+
+    Connections {
+        target: documentVM
+        function onSubtitleTrackSelectionRequired(path, tracks) {
+            mainWindow.openTrackPicker(path, "subtitle", tracks)
+        }
+    }
     property var logWindow: null
     property int workspaceLayout: 3
     readonly property bool showVideoPanel: videoVM.hasVideo && !videoVM.detached
@@ -405,6 +416,10 @@ ApplicationWindow {
             documentVM.newDocument()
         } else if (action === "open") {
             openDialog.open()
+        } else if (action === "openCharset") {
+            openCharsetFileDialog.open()
+        } else if (action === "openFromVideo") {
+            documentVM.openSubtitlesFromVideo(videoVM.filePath)
         } else if (action === "recent") {
             documentVM.openLocalPath(recentSubtitle)
         } else if (action === "autosave") {
@@ -448,7 +463,17 @@ ApplicationWindow {
     function finishSaveAs(file) {
         const action = pendingAfterSave
         pendingAfterSave = ""
-        if (documentVM.saveFileAs(file) && action !== "")
+        if (file.toString().toLowerCase().endsWith(".srt") && !documentVM.canSaveAsSrt()) {
+            pendingSrtSaveUrl = file
+            pendingSrtSaveAction = action
+            srtLossyWarningDialog.open()
+            return
+        }
+        const ok = pendingSaveCharset.length > 0
+            ? documentVM.saveFileAsWithCharset(file, pendingSaveCharset)
+            : documentVM.saveFileAs(file)
+        pendingSaveCharset = ""
+        if (ok && action !== "")
             performAction(action)
         else
             cancelPendingAction()
@@ -471,9 +496,10 @@ ApplicationWindow {
         || jumpDialog.visible || detailsDialog.visible || resampleDialog.visible || resolutionMismatchDialog.visible
         || attachmentsDialog.visible || languageDialog.visible || exportSubtitlesDialog.visible
         || automationManagerDialog.visible || automationErrorDialog.visible || automationForm.visible
-        || automationProgress.visible || openDialog.visible || saveAsDialog.visible
+        || automationProgress.visible || backgroundProgress.visible || openDialog.visible || saveAsDialog.visible
         || videoDialog.visible || audioDialog.visible
         || timecodeOpenDialog.visible || timecodeSaveDialog.visible
+        || charsetPickerDialog.visible || srtLossyWarningDialog.visible || openCharsetFileDialog.visible
         || keyframeOpenDialog.visible || keyframeSaveDialog.visible || customArDialog.visible
         || dummyVideoDialog.visible || autosaveDialog.visible || globalColorPicker.visible
 
@@ -533,6 +559,8 @@ ApplicationWindow {
         switch (commandId) {
         case "subtitle/new": mainWindow.requestAction("new"); break
         case "subtitle/open": mainWindow.requestAction("open"); break
+        case "subtitle/open/charset": mainWindow.requestAction("openCharset"); break
+        case "subtitle/open/video": mainWindow.requestAction("openFromVideo"); break
         case "subtitle/open/autosave": autosaveDialog.openDialog(); break
         case "subtitle/save": mainWindow.saveDocument(); break
         case "subtitle/save/as": saveAsDialog.open(); break
@@ -640,9 +668,16 @@ ApplicationWindow {
             delegate: ShortcutMenuItem {}
             CommandMenuItem { text: i18n.t("New Subtitles"); commandId: "subtitle/new"}
             CommandMenuItem { text: i18n.t("Open Subtitles..."); commandId: "subtitle/open"}
+            CommandMenuItem { objectName: "openCharsetMenuItem"; text: i18n.t("Open Subtitles with Charset..."); commandId: "subtitle/open/charset"}
+            CommandMenuItem { objectName: "openFromVideoMenuItem"; text: i18n.t("Open Subtitles from Video"); commandId: "subtitle/open/video"}
             CommandMenuItem { objectName: "openAutosavedMenuItem"; text: i18n.t("Open Autosaved Subtitles..."); commandId: "subtitle/open/autosave"}
             CommandMenuItem { text: i18n.t("Save Subtitles"); commandId: "subtitle/save"}
             CommandMenuItem { text: i18n.t("Save Subtitles as..."); commandId: "subtitle/save/as"}
+            MenuItem {
+                objectName: "saveWithCharsetMenuItem"
+                text: i18n.t("Save Subtitles with Charset...")
+                onTriggered: charsetPickerDialog.openForSave()
+            }
             CommandMenuItem {
                 objectName: "exportSubtitlesMenuItem"
                 text: i18n.t("Export Subtitles...")
@@ -1066,6 +1101,9 @@ ApplicationWindow {
         id: automationProgress
         visible: automationVM.progressVisible && !dismissed && !mainWindow.pendingCloseAfterAutomation
     }
+    BackgroundProgressDialog {
+        id: backgroundProgress
+    }
     AutomationFileDialog { id: automationPicker }
     ExportSubtitlesDialog { id: exportSubtitlesDialog }
     Component {
@@ -1262,23 +1300,139 @@ ApplicationWindow {
         id: openDialog
         objectName: "openSubtitleDialog"
         title: i18n.t("Open subtitle file")
-        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt)",
+        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt *.mkv *.mka *.mks)",
                       i18n.t("ASS subtitles") + " (*.ass *.ssa)",
                       i18n.t("SRT subtitles") + " (*.srt)",
+                      i18n.t("Matroska subtitles") + " (*.mkv *.mka *.mks)",
                       i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.OpenFile
         onAccepted: documentVM.openFile(selectedFile)
     }
 
     FileDialog {
+        id: openCharsetFileDialog
+        objectName: "openCharsetFileDialog"
+        title: i18n.t("Open subtitle file")
+        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt)",
+                      i18n.t("ASS subtitles") + " (*.ass *.ssa)",
+                      i18n.t("SRT subtitles") + " (*.srt)",
+                      i18n.t("All Files") + " (*)"]
+        fileMode: FileDialog.OpenFile
+        onAccepted: {
+            mainWindow.pendingCharsetOpenUrl = selectedFile
+            charsetPickerDialog.openForOpen()
+        }
+    }
+
+    FileDialog {
         id: saveAsDialog
         objectName: "saveSubtitleAsDialog"
         title: i18n.t("Save subtitle file as")
-        nameFilters: openDialog.nameFilters
+        nameFilters: [i18n.t("Subtitle files") + " (*.ass *.ssa *.srt)",
+                      i18n.t("ASS subtitles") + " (*.ass *.ssa)",
+                      i18n.t("SRT subtitles") + " (*.srt)",
+                      i18n.t("All Files") + " (*)"]
         fileMode: FileDialog.SaveFile
         defaultSuffix: "ass"
         onAccepted: mainWindow.finishSaveAs(selectedFile)
-        onRejected: mainWindow.cancelPendingAction()
+        onRejected: {
+            mainWindow.pendingSaveCharset = ""
+            mainWindow.cancelPendingAction()
+        }
+    }
+
+    Dialog {
+        id: charsetPickerDialog
+        objectName: "charsetPickerDialog"
+        property string mode: "open"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 380
+        title: mode === "save" ? i18n.t("Save Subtitles with Charset") : i18n.t("Open Subtitles with Charset")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+
+        function openForOpen() {
+            mode = "open"
+            const idx = documentVM.availableCharsets.indexOf("Unicode (UTF-8)")
+            charsetCombo.currentIndex = idx >= 0 ? idx : 0
+            open()
+        }
+
+        function openForSave() {
+            mode = "save"
+            let idx = documentVM.availableCharsets.indexOf(documentVM.encoding)
+            if (idx < 0 && documentVM.encoding.toUpperCase() === "UTF-8")
+                idx = documentVM.availableCharsets.indexOf("Unicode (UTF-8)")
+            const fallbackIdx = documentVM.availableCharsets.indexOf("Unicode (UTF-8)")
+            charsetCombo.currentIndex = idx >= 0 ? idx : (fallbackIdx >= 0 ? fallbackIdx : 0)
+            open()
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: i18n.t("Choose character encoding:")
+                wrapMode: Text.Wrap
+            }
+            ComboBox {
+                id: charsetCombo
+                objectName: "charsetPickerCombo"
+                Layout.fillWidth: true
+                model: documentVM.availableCharsets
+            }
+        }
+
+        onAccepted: {
+            const chosen = charsetCombo.currentText
+            if (mode === "open") {
+                documentVM.openFileWithCharset(mainWindow.pendingCharsetOpenUrl, chosen)
+            } else {
+                mainWindow.pendingSaveCharset = chosen
+                saveAsDialog.open()
+            }
+        }
+    }
+
+    Dialog {
+        id: srtLossyWarningDialog
+        objectName: "srtLossyWarningDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: 440
+        title: i18n.t("Save as SubRip (.srt)?")
+        standardButtons: Dialog.Save | Dialog.Cancel
+
+        contentItem: Label {
+            width: 400
+            wrapMode: Text.Wrap
+            text: i18n.t("This script uses ASS styles, attachments, or override tags that cannot be represented in SubRip (.srt) and will be lost on save. Save anyway?")
+        }
+
+        onAccepted: {
+            const url = mainWindow.pendingSrtSaveUrl
+            const action = mainWindow.pendingSrtSaveAction
+            const charset = mainWindow.pendingSaveCharset
+            mainWindow.pendingSrtSaveUrl = ""
+            mainWindow.pendingSrtSaveAction = ""
+            mainWindow.pendingSaveCharset = ""
+            const ok = charset.length > 0
+                ? documentVM.saveFileAsWithCharset(url, charset)
+                : documentVM.saveFileAs(url)
+            if (ok && action !== "")
+                mainWindow.performAction(action)
+            else
+                mainWindow.cancelPendingAction()
+        }
+
+        onRejected: {
+            mainWindow.pendingSrtSaveUrl = ""
+            mainWindow.pendingSrtSaveAction = ""
+            mainWindow.pendingSaveCharset = ""
+            mainWindow.cancelPendingAction()
+        }
     }
 
     FileDialog {

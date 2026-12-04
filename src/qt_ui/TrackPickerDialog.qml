@@ -15,7 +15,8 @@ Window {
     minimumHeight: 210
     color: themeVM.surface
     modality: Qt.ApplicationModal
-    title: root.mediaKind === "video" ? i18n.t("Select Video Track") : i18n.t("Select Audio Track")
+    title: root.mediaKind === "subtitle" ? i18n.t("Select Subtitle Track")
+           : (root.mediaKind === "video" ? i18n.t("Select Video Track") : i18n.t("Select Audio Track"))
 
     Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
     Material.accent: themeVM.primary
@@ -50,7 +51,9 @@ Window {
         var trackId = selectedTrackId
         closingForConfirm = true
         close()
-        if (kind === "video")
+        if (kind === "subtitle")
+            documentVM.openLocalPathWithSubtitleTrack(path, trackId)
+        else if (kind === "video")
             videoVM.openLocalPathWithTrack(path, trackId)
         else
             audioVM.openLocalPathWithTrack(path, trackId)
@@ -60,7 +63,9 @@ Window {
         var kind = mediaKind
         closingForConfirm = true
         close()
-        if (kind === "video")
+        if (kind === "subtitle")
+            documentVM.cancelPendingTrackSelection()
+        else if (kind === "video")
             videoVM.cancelPendingTrackSelection()
         else
             audioVM.cancelPendingTrackSelection()
@@ -68,7 +73,9 @@ Window {
 
     onClosing: {
         if (!closingForConfirm) {
-            if (mediaKind === "video")
+            if (mediaKind === "subtitle")
+                documentVM.cancelPendingTrackSelection()
+            else if (mediaKind === "video")
                 videoVM.cancelPendingTrackSelection()
             else
                 audioVM.cancelPendingTrackSelection()
@@ -96,9 +103,11 @@ Window {
 
         Label {
             Layout.fillWidth: true
-            text: root.mediaKind === "video"
-                  ? i18n.t("Multiple video tracks detected, please choose the one you wish to load:")
-                  : i18n.t("Multiple audio tracks detected, please choose the one you wish to load:")
+            text: root.mediaKind === "subtitle"
+                  ? i18n.t("Multiple subtitle tracks detected, please choose the one you wish to load:")
+                  : (root.mediaKind === "video"
+                     ? i18n.t("Multiple video tracks detected, please choose the one you wish to load:")
+                     : i18n.t("Multiple audio tracks detected, please choose the one you wish to load:"))
             font.pixelSize: 12
             wrapMode: Text.WordWrap
             color: themeVM.onSurface
