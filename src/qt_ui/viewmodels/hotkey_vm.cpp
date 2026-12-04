@@ -711,6 +711,28 @@ QString HotkeyViewModel::menuShortcut(const QString &commandId, const QString &c
     return {};
 }
 
+QString HotkeyViewModel::tooltipShortcut(const QString &commandId, const QString &context) const {
+    const QString requested = context.isEmpty() ? defaultContext : context;
+    QStringList order;
+    if (state_->always) order << alwaysContext;
+    if (!order.contains(requested)) order << requested;
+    if (!order.contains(defaultContext)) order << defaultContext;
+
+    QStringList formatted;
+    for (const auto &scope : order) {
+        const auto keys = bindings(state_->map.value(scope).toObject().value(commandId));
+        for (const auto &key : keys) {
+            if (!supportedKey(key)) continue;
+            const auto label = displayKey(key);
+            if (!formatted.contains(label))
+                formatted.append(label);
+        }
+        if (!formatted.isEmpty())
+            break;
+    }
+    return formatted.join(QLatin1Char('/'));
+}
+
 bool HotkeyViewModel::dispatch(const QString &id) {
     const auto focus = focusInfo(state_->main ? state_->main->activeFocusItem() : nullptr);
     auto *window = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());

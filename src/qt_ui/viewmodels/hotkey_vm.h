@@ -34,6 +34,7 @@ public:
 
     Q_INVOKABLE bool dispatch(const QString &id);
     Q_INVOKABLE QString menuShortcut(const QString &commandId, const QString &context) const;
+    Q_INVOKABLE QString tooltipShortcut(const QString &commandId, const QString &context = QStringLiteral("Default")) const;
     Q_INVOKABLE QString contextName(const QString &context) const;
     Q_INVOKABLE QVariantList rows(const QString &context, const QString &search) const;
     Q_INVOKABLE bool rebind(const QString &context, const QString &command, const QString &oldKey, const QString &newKey);

@@ -617,6 +617,7 @@ ApplicationWindow {
         case "audio/save/clip": saveAudioClipDialog.open(); break
         case "audio/open": audioDialog.open(); break
         case "am/manager": Qt.callLater(() => automationManagerDialog.open()); break
+        case "am/reload": Qt.callLater(() => automationVM.reloadAll()); break
         case "am/reload/autoload": Qt.callLater(() => automationVM.reloadAutoload()); break
         case "app/language": languageDialog.open(); break
         case "app/options": mainWindow.openWindow("preferences"); break
@@ -1013,6 +1014,12 @@ ApplicationWindow {
                 checked: themeVM.darkMode
                 commandId: "qt/app/dark_mode"
             }
+            MenuSeparator {}
+            CommandMenuItem {
+                objectName: "toggleToolbarMenuItem"
+                text: preferencesVM.showToolbar ? i18n.t("Hide Toolbar") : i18n.t("Show Toolbar")
+                commandId: "app/toggle/toolbar"
+            }
         }
 
         Menu {
@@ -1031,6 +1038,10 @@ ApplicationWindow {
             }
             CommandMenuItem { text: i18n.t("Log Window"); commandId: "app/log"}
         }
+    }
+
+    header: MainToolbar {
+        id: mainToolbar
     }
 
     // ---- Dialogs ---------------------------------------------------------

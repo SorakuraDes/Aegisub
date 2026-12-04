@@ -11,6 +11,8 @@
 class PreferencesViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap optionValues READ optionValues NOTIFY optionsChanged)
+    Q_PROPERTY(bool showToolbar READ showToolbar WRITE setShowToolbar NOTIFY optionsChanged)
+    Q_PROPERTY(int toolbarIconSize READ toolbarIconSize WRITE setToolbarIconSize NOTIFY optionsChanged)
     Q_PROPERTY(bool autoSave READ autoSave WRITE setAutoSave NOTIFY optionsChanged)
     Q_PROPERTY(bool syntaxHighlighting READ syntaxHighlighting NOTIFY optionsChanged)
     Q_PROPERTY(int editFontSize READ editFontSize NOTIFY optionsChanged)
@@ -41,6 +43,10 @@ public:
     QVariantMap optionValues() const;
     Q_INVOKABLE QVariant option(const QString &key) const;
     Q_INVOKABLE bool setOption(const QString &key, const QVariant &value);
+    bool showToolbar() const;
+    void setShowToolbar(bool value);
+    int toolbarIconSize() const;
+    void setToolbarIconSize(int value);
     bool autoSave() const;
     void setAutoSave(bool value);
     bool syntaxHighlighting() const;

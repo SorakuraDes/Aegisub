@@ -68,6 +68,8 @@
     command("grid/swap", "Default", [&] { gridModel.swapSelectedLines(); }, [&] { return gridModel.selectionCount() == 2; });
     command("tool/line/select", "Default", [main] { showCommandUi(main, "tool/line/select"); });
     command("subtitle/select/all", "Subtitle Grid", [&] { gridModel.selectAll(); });
+    command("subtitle/select/visible", "Default", [&] { gridModel.selectVisibleOnVideoFrame(); },
+            [&] { return videoVM.hasVideo(); });
     command("time/shift", "Default", [main] { showCommandUi(main, "time/shift"); });
     command("tool/time/postprocess", "Default", [main] { showCommandUi(main, "tool/time/postprocess"); });
     command("time/align", "Subtitle Grid", [main] { showCommandUi(main, "time/align"); },
@@ -120,9 +122,22 @@
     command("audio/stop", "Audio", [&] { audioVM.stop(); }, [&] { return audioVM.hasAudio() && audioVM.isPlaying(); });
     command("qt/audio/follow_playhead", "Default", [&] { audioVM.setFollowPlayhead(!audioVM.followPlayhead()); });
     command("am/manager", "Default", [main] { showCommandUi(main, "am/manager"); });
+    command("am/reload", "Default", [main] { showCommandUi(main, "am/reload"); });
     command("am/reload/autoload", "Default", [main] { showCommandUi(main, "am/reload/autoload"); });
+    command("am/meta", "Default", [main] {
+        const auto mods = QGuiApplication::keyboardModifiers();
+        if (mods.testFlag(Qt::ControlModifier)) {
+            if (mods.testFlag(Qt::ShiftModifier))
+                showCommandUi(main, "am/reload");
+            else
+                showCommandUi(main, "am/reload/autoload");
+        } else {
+            showCommandUi(main, "am/manager");
+        }
+    });
     command("app/language", "Default", [main] { showCommandUi(main, "app/language"); });
     command("app/options", "Default", [main] { showCommandUi(main, "app/options"); });
+    command("app/toggle/toolbar", "Default", [&] { preferencesVM.setShowToolbar(!preferencesVM.showToolbar()); });
     command("qt/app/dark_mode", "Default", [&] { themeVM.setDarkMode(!themeVM.darkMode()); });
     command("app/about", "Default", [main] { showCommandUi(main, "app/about"); });
     command("help/contents", "Default", [] { openHelpLink("http://docs.aegisub.org/3.2/Main_Page/"); });
@@ -151,6 +166,7 @@
     command("app/display/video_subs", "Default", [main] { showCommandUi(main, "app/display/video_subs"); });
     command("app/display/audio_subs", "Default", [main] { showCommandUi(main, "app/display/audio_subs"); });
     command("app/display/full", "Default", [main] { showCommandUi(main, "app/display/full"); });
+    command("grid/tag/cycle_hiding", "Default", [&] { gridModel.cycleTagDisplayMode(); });
     command("grid/tags/show", "Default", [&] { gridModel.setTagDisplayMode(0); });
     command("grid/tags/simplify", "Default", [&] { gridModel.setTagDisplayMode(1); });
     command("grid/tags/hide", "Default", [&] { gridModel.setTagDisplayMode(2); });

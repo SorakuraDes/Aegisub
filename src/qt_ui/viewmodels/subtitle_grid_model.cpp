@@ -570,6 +570,35 @@ void SubtitleGridModel::selectAll() {
     applySelection(selection, active);
 }
 
+void SubtitleGridModel::selectVisibleOnVideoFrame() {
+    if (!video_vm_ || !video_vm_->hasVideo())
+        return;
+    video_vm_->stopPlayback();
+    const int frame = video_vm_->currentFrame();
+    if (frame < 0)
+        return;
+
+    QSet<int> selection;
+    int first = -1;
+    for (int row = 0; row < int(all_rows_.size()); ++row) {
+        const AssDialogue *line = all_rows_[size_t(row)];
+        if (video_vm_->frameAtTimeMs(int(line->Start), false) <= frame
+            && video_vm_->frameAtTimeMs(int(line->End), true) >= frame) {
+            if (first < 0)
+                first = row;
+            selection.insert(row);
+        }
+    }
+
+    if (first >= 0) {
+        ensureRowVisible(first);
+        anchor_row_ = first;
+        applySelection(selection, first);
+    } else {
+        applySelection(selection, active_row_);
+    }
+}
+
 void SubtitleGridModel::setActiveRow(int row) {
     if (row < -1 || row >= int(all_rows_.size()))
         row = -1;
@@ -593,6 +622,10 @@ void SubtitleGridModel::setTagDisplayMode(int mode) {
     tag_display_mode_ = mode;
     emit tagDisplayModeChanged();
     notifyDisplayTextChanged();
+}
+
+void SubtitleGridModel::cycleTagDisplayMode() {
+    setTagDisplayMode((tag_display_mode_ + 1) % 3);
 }
 
 void SubtitleGridModel::setHideOverridesChar(const QString &marker) {

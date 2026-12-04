@@ -6,6 +6,20 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 33：主窗口顶部工具栏
+
+基线：2026-12-04 音频打轴与时间编辑修复之后。修改限定 `src/qt_ui/`、[docs/qt6-frontend.md](qt6-frontend.md) 与 [docs/preferences-parity.md](preferences-parity.md)；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **配套命令与热键/本地化补齐**：
+  - `subtitle/select/visible`：[SubtitleGridModel](../src/qt_ui/viewmodels/subtitle_grid_model.cpp) 新增 `selectVisibleOnVideoFrame()`，选中当前视频帧全部可见对话行并将首条设为活动行（视频加载时启用）；
+  - `am/reload` 与 `am/meta`：[AutomationViewModel](../src/qt_ui/automation/automation_vm.cpp) 新增 `reloadAll()` 重载自动加载与当前脚本本地自动化脚本；`am/meta` 普通点击打开 Automation Manager、`Ctrl+点击` 执行 `am/reload/autoload`、`Ctrl+Shift+点击` 执行 `am/reload`；
+  - `grid/tag/cycle_hiding`：`SubtitleGridModel::cycleTagDisplayMode()` 按 `(tagDisplayMode + 1) % 3` 在显示/简化/隐藏间循环切换；
+  - `app/toggle/toolbar`：切换 `App/Show Toolbar` 并接入 [Main.qml](../src/qt_ui/Main.qml) `View` 菜单末尾，动态本地化显示 `"Hide Toolbar"` / `"Show Toolbar"`（`隐藏工具栏` / `显示工具栏`）；
+  - [HotkeyViewModel](../src/qt_ui/viewmodels/hotkey_vm.cpp) 新增 `tooltipShortcut()` 格式化绑定热键后缀，[hotkey_commands.inc](../src/qt_ui/hotkey_commands.inc)、[hotkey_labels.inc](../src/qt_ui/hotkey_labels.inc) 与 [translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp) 补齐全部新增命令注册及简/繁中文翻译。
+- **官方 Material Symbols 图标补全**：从 `google/material-design-icons@10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` 补入 23 个官方 Material Symbols Outlined (24px) SVG，复用 4 个既有 SVG，为 `default_toolbar.json` `"main"` 的 27 个按钮（跳过未迁移的 `tool/time/kanji`）逐一配齐图标，注册至 [resources.qrc](../src/qt_ui/resources.qrc) 并更新 [src/qt_ui/icons/README.md](../src/qt_ui/icons/README.md)。
+- **主工具栏组件与偏好设置接入**：新增 [MainToolbar.qml](../src/qt_ui/MainToolbar.qml) 挂载于 [Main.qml](../src/qt_ui/Main.qml) `ApplicationWindow.header`（菜单栏正下方，`App/Show Toolbar` 为 `false` 时完全折叠为高度 0），严格按 `default_toolbar.json` 分组排列 27 个按钮与 6 条垂直分隔符（无连续分隔符），支持 `App/Toolbar Icon Size`（16–32 px）实时缩放、原版 `Validate` 启用态（`subtitle/save` 绑定 `documentVM.dirty`、`video/zoom/in|out` 在视频分离时禁用等）、实时本地化 + 热键 Tooltip（含 Monet 深浅高对比度样式）与 `Flickable` + 滚轮横向滚动防溢出（880px 窄宽无越界）。[preferences_vm.cpp](../src/qt_ui/viewmodels/preferences_vm.cpp)、[PreferencesWindow.qml](../src/qt_ui/PreferencesWindow.qml)（`General` 页）、[preferences_manifest.h](../src/qt_ui/preferences_manifest.h) 与 [preferences-parity.md](preferences-parity.md) 同步将 `App/Show Toolbar` 与 `App/Toolbar Icon Size` 由 `NA` 升为 `HAVE`（157 键统计升为 **HAVE 123 / NA 34**）。
+- **测试、视觉复验与零 wx 审计**：新增 [stage33_integration_test.cpp](../src/qt_ui/stage33_integration_test.cpp) 注册为 `qt-stage33-toolbar`（`--stage33`）。Qt 单目标与全量双轨构建均退出 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **30/30 PASS**（退出 0）；全量零 wx 审计覆盖 **154/154** 个 Qt 编译单元及依赖记录，wx 头/宏/PCH、`0/8` wx 静态库及 5 个 Qt PE 的 wx DLL 导入均为 **0**；5 张主窗口工具栏对比截图（EN/zh_CN × 浅/深 + 880px 窄宽，保存在 `.build-tools/stage33/`）实测图标对比度 14.87:1（浅色）/ 14.17:1（深色），居中清晰无截断。
+
 ## 音频打轴交互与时间编辑修复（Stage 32C 之后）
 
 基线：2026-12-04 32C 之后。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

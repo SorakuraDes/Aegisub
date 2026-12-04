@@ -107,6 +107,7 @@ public:
     Q_INVOKABLE void clearAllFolds();
     int tagDisplayMode() const { return tag_display_mode_; }
     void setTagDisplayMode(int mode);
+    Q_INVOKABLE void cycleTagDisplayMode();
     QString hideOverridesChar() const { return hide_overrides_char_; }
     void setHideOverridesChar(const QString &marker);
 
@@ -134,6 +135,8 @@ public:
     Q_INVOKABLE void selectRange(int row);
     /// Ctrl+A (when the EditBox does not have the keyboard focus).
     Q_INVOKABLE void selectAll();
+    /// Select every dialogue line visible on the current video frame (subtitle/select/visible).
+    Q_INVOKABLE void selectVisibleOnVideoFrame();
 
     // ---- Row operations --------------------------------------------------
 

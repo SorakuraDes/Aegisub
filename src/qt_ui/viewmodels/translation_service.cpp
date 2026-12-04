@@ -525,6 +525,44 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Opaque Box", traditional ? QStringLiteral("不透明方框") : QStringLiteral("不透明方框"));
         addQtLabel("Preview Text", traditional ? QStringLiteral("預覽文字") : QStringLiteral("预览文字"));
         addQtLabel("Catalog", traditional ? QStringLiteral("選擇樣式庫") : QStringLiteral("选择样式库"));
+        addQtLabel("Show Toolbar", traditional ? QStringLiteral("顯示工具列") : QStringLiteral("显示工具栏"));
+        addQtLabel("Hide Toolbar", traditional ? QStringLiteral("隱藏工具列") : QStringLiteral("隐藏工具栏"));
+        addQtLabel("Show main toolbar", traditional ? QStringLiteral("顯示主工具列") : QStringLiteral("显示主工具栏"));
+        addQtLabel("Toolbar Icon Size", traditional ? QStringLiteral("工具列圖示大小") : QStringLiteral("工具栏图标大小"));
+        addQtLabel("Main toolbar", traditional ? QStringLiteral("主工具列") : QStringLiteral("主工具栏"));
+        addQtLabel("New subtitles", traditional ? QStringLiteral("新增字幕") : QStringLiteral("新建字幕"));
+        addQtLabel("Open a subtitles file", traditional ? QStringLiteral("開啟字幕檔") : QStringLiteral("打开字幕文件"));
+        addQtLabel("Save the current subtitles", traditional ? QStringLiteral("儲存目前字幕") : QStringLiteral("保存当前字幕"));
+        addQtLabel("Jump to frame or time", traditional ? QStringLiteral("跳至影格或時間") : QStringLiteral("跳转到指定帧或时间"));
+        addQtLabel("Zoom video in", traditional ? QStringLiteral("放大視訊") : QStringLiteral("放大视频"));
+        addQtLabel("Zoom video out", traditional ? QStringLiteral("縮小視訊") : QStringLiteral("缩小视频"));
+        addQtLabel("Jump the video to the start frame of current subtitle", traditional ? QStringLiteral("將視訊跳至目前字幕的起始影格") : QStringLiteral("将视频跳转到当前字幕的起始帧"));
+        addQtLabel("Jump the video to the end frame of current subtitle", traditional ? QStringLiteral("將視訊跳至目前字幕的結束影格") : QStringLiteral("将视频跳转到当前字幕的结束帧"));
+        addQtLabel("Set start of selected subtitles to current video frame", traditional ? QStringLiteral("將所選字幕的開始時間設為目前視訊影格") : QStringLiteral("将所选字幕的开始时间设为当前视频帧"));
+        addQtLabel("Set end of selected subtitles to current video frame", traditional ? QStringLiteral("將所選字幕的結束時間設為目前視訊影格") : QStringLiteral("将所选字幕的结束时间设为当前视频帧"));
+        addQtLabel("Select all dialogue lines that are visible on the current video frame", traditional ? QStringLiteral("選取目前視訊影格上所有可見的字幕行") : QStringLiteral("选中当前视频帧上所有可见的字幕行"));
+        addQtLabel("Set start and end of subtitles to the keyframes around current video frame", traditional ? QStringLiteral("將字幕起止時間吸附至目前視訊影格前後的關鍵影格") : QStringLiteral("将字幕起止时间吸附到当前视频帧前后的关键帧"));
+        addQtLabel("Shift selection so that the active line starts at current frame", traditional ? QStringLiteral("平移所選字幕使作用中行從目前影格開始") : QStringLiteral("平移所选字幕使活动行从当前帧开始"));
+        addQtLabel("Align subtitle to video by key points", traditional ? QStringLiteral("依關鍵點將字幕對齊至影片") : QStringLiteral("按关键点将字幕对齐到视频"));
+        addQtLabel("Open the styles manager", traditional ? QStringLiteral("開啟樣式管理器") : QStringLiteral("打开样式管理器"));
+        addQtLabel("Open script properties window", traditional ? QStringLiteral("開啟腳本屬性視窗") : QStringLiteral("打开脚本属性窗口"));
+        addQtLabel("Open the attachment manager dialog", traditional ? QStringLiteral("開啟附件管理器對話方塊") : QStringLiteral("打开附件管理器对话框"));
+        addQtLabel("Open fonts collector", traditional ? QStringLiteral("開啟字體收集器") : QStringLiteral("打开字体收集器"));
+        addQtLabel("Open automation manager. Ctrl: Rescan autoload folder. Ctrl+Shift: Rescan autoload folder and reload all automation scripts",
+                   traditional ? QStringLiteral("開啟自動化管理器。Ctrl：重新掃描自動載入資料夾。Ctrl+Shift：重新掃描自動載入資料夾並重新載入所有自動化腳本")
+                               : QStringLiteral("打开自动化管理器。Ctrl：重新扫描自动加载目录。Ctrl+Shift：重新扫描自动加载目录并重新加载所有自动化脚本"));
+        addQtLabel("Shift subtitles by time or frames", traditional ? QStringLiteral("依時間或影格平移字幕") : QStringLiteral("按时间或帧平移字幕"));
+        addQtLabel("Open styling assistant", traditional ? QStringLiteral("開啟樣式助手") : QStringLiteral("打开样式助手"));
+        addQtLabel("Open translation assistant", traditional ? QStringLiteral("開啟翻譯助手") : QStringLiteral("打开翻译助手"));
+        addQtLabel("Resample subtitles to maintain their current appearance at a different script resolution",
+                   traditional ? QStringLiteral("重設字幕解析度以在不同腳本解析度下保持原有外觀")
+                               : QStringLiteral("重设字幕分辨率以在不同脚本分辨率下保持原有外观"));
+        addQtLabel("Post-process the subtitle timing to add lead-ins and lead-outs, snap timing to scene changes, etc.",
+                   traditional ? QStringLiteral("對字幕時間進行後處理以新增前後延時、吸附至鏡頭切換等")
+                               : QStringLiteral("对字幕时间进行后处理以添加前后延时、吸附到镜头切换等"));
+        addQtLabel("Open spell checker", traditional ? QStringLiteral("開啟拼寫檢查器") : QStringLiteral("打开拼写检查器"));
+        addQtLabel("Configure Aegisub", traditional ? QStringLiteral("設定 Aegisub") : QStringLiteral("配置 Aegisub"));
+        addQtLabel("Cycle through tag hiding modes", traditional ? QStringLiteral("循環切換標籤隱藏模式") : QStringLiteral("循环切换标签隐藏模式"));
     }
     catalog = std::move(next);
     return true;

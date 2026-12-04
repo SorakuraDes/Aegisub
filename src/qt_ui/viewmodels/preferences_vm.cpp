@@ -37,6 +37,7 @@ struct Setting {
     int max = 0;
 };
 constexpr Setting settings[] = {
+    {"App/Show Toolbar"}, {"App/Toolbar Icon Size", 16, 32},
     {"App/Save UI State"}, {"Limits/Undo Levels", 2, 10000}, {"Limits/MRU", 0, 16},
     {"App/Auto/Load Linked Files", 0, 2}, {"App/Dark Mode"}, {"Tool/Preferences/Page", 0, lastPreferencePage},
     {"Timing/Default Duration", 0, 36000}, {"Audio/Lock Scroll on Cursor"}, {"Audio/Snap/Enable"},
@@ -378,6 +379,10 @@ bool PreferencesViewModel::clearColorOverride(const QString &group, const QStrin
     return flushChanges();
 }
 
+bool PreferencesViewModel::showToolbar() const { return option("App/Show Toolbar").toBool(); }
+void PreferencesViewModel::setShowToolbar(bool value) { setOption(QStringLiteral("App/Show Toolbar"), value); }
+int PreferencesViewModel::toolbarIconSize() const { return std::clamp(option("App/Toolbar Icon Size").toInt(), 16, 32); }
+void PreferencesViewModel::setToolbarIconSize(int value) { setOption(QStringLiteral("App/Toolbar Icon Size"), std::clamp(value, 16, 32)); }
 bool PreferencesViewModel::autoSave() const { return option("App/Auto/Save").toBool(); }
 void PreferencesViewModel::setAutoSave(bool value) { setOption(QStringLiteral("App/Auto/Save"), value); }
 bool PreferencesViewModel::syntaxHighlighting() const { return option("Subtitle/Highlight/Syntax").toBool(); }

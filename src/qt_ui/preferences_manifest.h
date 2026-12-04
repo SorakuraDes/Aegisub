@@ -9,9 +9,9 @@ struct PreferenceManifestEntry {
 
 static constexpr PreferenceManifestEntry kPreferenceManifest[] = {
     {"App/Auto/Check For Updates", "NA"},
-    {"App/Show Toolbar", "NA"},
+    {"App/Show Toolbar", "HAVE"},
     {"App/Save UI State", "HAVE"},
-    {"App/Toolbar Icon Size", "NA"},
+    {"App/Toolbar Icon Size", "HAVE"},
     {"App/Auto/Load Linked Files", "HAVE"},
     {"Limits/Undo Levels", "HAVE"},
     {"Limits/MRU", "HAVE"},

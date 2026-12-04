@@ -630,6 +630,12 @@ void AutomationViewModel::reloadLocalScripts() {
     refresh();
 }
 
+void AutomationViewModel::reloadAll() {
+    if (impl_->busy) return;
+    reloadAutoload();
+    reloadLocalScripts();
+}
+
 void AutomationViewModel::addScripts(const QList<QUrl> &urls) {
     if (impl_->busy) return;
     {

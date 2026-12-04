@@ -2,6 +2,7 @@
   <qresource prefix="/">
     <file alias="default_hotkey.json">../libresrc/default_hotkey.json</file>
     <file>Main.qml</file>
+    <file>MainToolbar.qml</file>
     <file>AssistantKeys.qml</file>
     <file>StylingAssistantDialog.qml</file>
     <file>TranslationAssistantDialog.qml</file>
@@ -48,16 +49,30 @@
     <file>DetachedVideoWindow.qml</file>
     <file>AudioPanel.qml</file>
     <file>icons/add.svg</file>
+    <file>icons/align_horizontal_left.svg</file>
+    <file>icons/align_horizontal_right.svg</file>
     <file>icons/aspect_ratio.svg</file>
+    <file>icons/attach_file.svg</file>
+    <file>icons/brush.svg</file>
+    <file>icons/center_focus_strong.svg</file>
     <file>icons/3d_rotation.svg</file>
     <file>icons/close.svg</file>
+    <file>icons/code_off.svg</file>
     <file>icons/content_copy.svg</file>
     <file>icons/crop.svg</file>
     <file>icons/delete.svg</file>
+    <file>icons/double_arrow.svg</file>
     <file>icons/edit.svg</file>
     <file>icons/equalizer.svg</file>
+    <file>icons/extension.svg</file>
+    <file>icons/first_page.svg</file>
+    <file>icons/folder_open.svg</file>
+    <file>icons/font_download.svg</file>
     <file>icons/graphic_eq.svg</file>
+    <file>icons/last_page.svg</file>
+    <file>icons/movie.svg</file>
     <file>icons/music_note.svg</file>
+    <file>icons/note_add.svg</file>
     <file>icons/follow_playhead.svg</file>
     <file>icons/format_bold.svg</file>
     <file>icons/format_italic.svg</file>
@@ -65,17 +80,26 @@
     <file>icons/format_strikethrough.svg</file>
     <file>icons/near_me.svg</file>
     <file>icons/open_with.svg</file>
+    <file>icons/palette.svg</file>
     <file>icons/pause.svg</file>
     <file>icons/play_arrow.svg</file>
     <file>icons/polyline.svg</file>
     <file>icons/rotate_right.svg</file>
+    <file>icons/save.svg</file>
+    <file>icons/schedule.svg</file>
     <file>icons/search.svg</file>
     <file>icons/settings.svg</file>
     <file>icons/skip_next.svg</file>
     <file>icons/skip_previous.svg</file>
+    <file>icons/spellcheck.svg</file>
+    <file>icons/start.svg</file>
     <file>icons/stop.svg</file>
+    <file>icons/timer.svg</file>
     <file>icons/transform.svg</file>
+    <file>icons/translate.svg</file>
     <file>icons/trending_flat.svg</file>
+    <file>icons/tune.svg</file>
+    <file>icons/visibility.svg</file>
     <file>icons/zoom_in.svg</file>
     <file>icons/zoom_out.svg</file>
     <file>icons/LICENSE</file>

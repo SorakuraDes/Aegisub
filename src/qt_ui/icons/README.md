@@ -13,6 +13,15 @@ equivalent for a four-corner transform; upstream has no `perspective` symbol at
 this commit).
 The karaoke mode toggle uses `music_note.svg` from the same set, and the
 EditBox style shortcut uses `edit.svg`.
+Stage 33 adds 23 unmodified Material Symbols Outlined 24 px icons from the same
+upstream commit for the main window top toolbar: `note_add.svg`,
+`folder_open.svg`, `save.svg`, `double_arrow.svg`, `first_page.svg`,
+`last_page.svg`, `align_horizontal_left.svg`, `align_horizontal_right.svg`,
+`visibility.svg`, `movie.svg`, `start.svg`, `center_focus_strong.svg`,
+`palette.svg`, `tune.svg`, `attach_file.svg`, `font_download.svg`,
+`extension.svg`, `schedule.svg`, `brush.svg`, `translate.svg`, `timer.svg`,
+`spellcheck.svg`, and `code_off.svg` (alongside the existing `zoom_in.svg`,
+`zoom_out.svg`, `aspect_ratio.svg`, and `settings.svg`).
 
 Licensed under the [Apache License, Version 2.0](LICENSE). The resource bundle
 includes this notice and the upstream license alongside the icons. QML controls

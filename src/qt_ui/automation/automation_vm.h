@@ -43,6 +43,7 @@ public:
     Q_INVOKABLE void reloadScript(int index);
     Q_INVOKABLE void reloadAutoload();
     Q_INVOKABLE void reloadLocalScripts();
+    Q_INVOKABLE void reloadAll();
     Q_INVOKABLE void validateMenu();
     Q_INVOKABLE bool runMacro(int id);
     Q_INVOKABLE QString scriptInfo(int index) const;

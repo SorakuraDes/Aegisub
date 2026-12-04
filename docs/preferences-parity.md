@@ -40,7 +40,7 @@
   - `P2`：Qt 尚无对应功能，补控件前要先补功能。
   - `NA`：当前单 provider/Qt 架构不适用，或原版也是死项。
 - 基线计数（31A/31B 前）：**HAVE 65 + UI 13 + P1 13 + P2 30 + NA 36 = 157**。UI 类即 31A 的 P0。
-- **当前实现（31A/31B/31C-1/31C-2/31C-3/31C-4 全部完成）**：HAVE **121**、UI **0**、P1 **0**、P2 **0**、NA 36；§3/§4 为当前状态，记录见 §7。
+- **当前实现（31A/31B/31C-1/31C-2/31C-3/31C-4 + Stage 33）**：HAVE **123**、UI **0**、P1 **0**、P2 **0**、NA 34；§3/§4 为当前状态，记录见 §7。
 - Qt 专属项（不计入 157）：`App/Language`、主题强调色、`Audio/Medusa Timing Hotkeys`、`Colour/Audio Display/Keyframe`、4 个颜色组覆盖开关、窗口/分离视频几何。
 
 ## 3. 原版设置清单（157）
@@ -52,9 +52,9 @@
 | 键 | 原版标签 | 默认 / 类型 | 状态 | 说明 |
 | --- | --- | --- | --- | --- |
 | `App/Auto/Check For Updates` | Check for updates on startup | `true` / bool | NA | Qt 无更新检查/版本对话框 |
-| `App/Show Toolbar` | Show main toolbar | `true` / bool | NA | Qt 主窗无工具栏 |
+| `App/Show Toolbar` | Show main toolbar | `true` / bool | HAVE | 主窗口顶部工具栏显隐（Stage 33） |
 | `App/Save UI State` | Save UI state in subtitles files | `true` / bool | HAVE | 已有开关 |
-| `App/Toolbar Icon Size` | Toolbar Icon Size | `16` / int | NA | 无工具栏 |
+| `App/Toolbar Icon Size` | Toolbar Icon Size | `16` / int | HAVE | 主窗口顶部工具栏图标尺寸 16–32（Stage 33） |
 | `App/Auto/Load Linked Files` | Automatically load linked files | `2` / int | HAVE | 已有下拉 |
 | `Limits/Undo Levels` | Undo Levels | `50` / int | HAVE | 已有数值 |
 | `Limits/MRU` | Files（Recently Used Lists） | `16` / int | HAVE | 已有数值 |
@@ -640,3 +640,4 @@ meson test -C build --no-rebuild -j1 'qt-*'
 | 2026-12-04 | 31C-2 | 补齐网格与视频 10 项功能与设置控件：视觉工具 Autohide、Default to Video Zoom、Script Resolution Mismatch、帧内高亮/碰撞标红及 6 项网格颜色覆盖 | 本文件 §7.5；`src/qt_ui/stage31c2_integration_test.cpp` |
 | 2026-12-04 | 31C-3 | 补齐编辑框高亮与调用提示 12 项功能与设置控件：复用 `agi::ass::SyntaxHighlight` 补齐 10 项语法/背景色与端点下划线、`App/Call Tips` 提示、`Subtitle/Time Edit/Insert Mode` 覆盖输入 | 本文件 §7.6；`src/qt_ui/stage31c3_integration_test.cpp` |
 | 2026-12-04 | 31C-4 | 补齐 `Path/Automation/Base` 控件并实现 `AutomationViewModel` 本地脚本列表读写及 `$`/`~`/`/` 解析，适用 121 项设置全部对齐 | 本文件 §7.7；`src/qt_ui/stage31c4_integration_test.cpp` |
+| 2026-12-04 | 33 | 新增主窗口顶部工具栏并接入 `App/Show Toolbar` 与 `App/Toolbar Icon Size` 两项 General 设置控件，manifest 升为 HAVE 123 / NA 34 | `src/qt_ui/MainToolbar.qml`、`src/qt_ui/stage33_integration_test.cpp` |

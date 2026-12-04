@@ -47,7 +47,9 @@ Window {
         i === 7 ? i18n.t("Fit") : ((i + 1) * 12.5) + "%")
     readonly property var zoomStepValues: Array.from({ length: 24 }, (_, i) => i)
     readonly property var fields: [
-        [["Save UI state in subtitles files", "App/Save UI State"], ["Undo Levels", "Limits/Undo Levels", 2, 10000],
+        [["Show main toolbar", "App/Show Toolbar", "check"],
+         ["Toolbar Icon Size", "App/Toolbar Icon Size", 16, 32],
+         ["Save UI state in subtitles files", "App/Save UI State"], ["Undo Levels", "Limits/Undo Levels", 2, 10000],
          ["Recently used files", "Limits/MRU", 0, 16], ["Automatically load linked files", "App/Auto/Load Linked Files", ["Never", "Always", "Ask"], [0, 1, 2]],
          ["Default styles", "", "section"],
          ["New files", "Subtitle Format/ASS/Default Style Catalog", "catalog"],
