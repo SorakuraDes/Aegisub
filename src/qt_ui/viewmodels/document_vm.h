@@ -56,6 +56,10 @@ public:
     Q_INVOKABLE bool openSubtitlesFromVideo(const QString &videoPath);
     Q_INVOKABLE bool openLocalPathWithSubtitleTrack(const QString &path, int trackId);
     Q_INVOKABLE void cancelPendingTrackSelection();
+    Q_INVOKABLE bool hasLocalFileUrls(const QList<QUrl> &urls) const;
+    Q_INVOKABLE QVariantMap classifyDroppedUrls(const QList<QUrl> &urls) const;
+    static QVariantMap classifyLocalPaths(const QStringList &paths);
+    static QVariantMap parseCommandLineFiles(const QStringList &args);
     Q_INVOKABLE void clearError();
     void setLinkedVideoPath(const QString &path);
     void setLinkedAudioPath(const QString &path);

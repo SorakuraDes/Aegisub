@@ -314,6 +314,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage31b_integration_test.cpp',
         'stage33_integration_test.cpp',
         'stage34_integration_test.cpp',
+        'stage35a_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -484,6 +485,12 @@ test('qt-stage33-toolbar', stage15_integration_test,
 
 test('qt-stage34-titlebar', stage15_integration_test,
     args: ['--stage34'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage35a-drop-menu-editbox', stage15_integration_test,
+    args: ['--stage35a'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

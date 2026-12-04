@@ -42,6 +42,9 @@ ApplicationWindow {
     }
 
     function openPasteOver() { if (hasSelection && !pasteOverDialog.visible) pasteOverDialog.open() }
+    function openColorPicker(hex, mode, alpha, callback) {
+        globalColorPicker.openForColor(hex, mode, alpha, callback)
+    }
     function showError(message) {
         automationErrorText.text = message
         automationErrorDialog.open()
@@ -138,6 +141,7 @@ ApplicationWindow {
     // action to resume once a (possibly Save As) save finished.
     property string pendingAction: ""
     property string pendingAfterSave: ""
+    property var pendingDropBatch: null
     // Set once the user chose to discard; lets close() get through onClosing.
     property bool forceClose: false
     property bool pendingCloseAfterAutomation: false
@@ -425,6 +429,10 @@ ApplicationWindow {
             documentVM.openLocalPath(recentSubtitle)
         } else if (action === "autosave") {
             documentVM.openSelectedAutosave()
+        } else if (action === "dropBatch") {
+            const batch = pendingDropBatch
+            pendingDropBatch = null
+            applyDroppedBatch(batch)
         } else if (action === "quit") {
             forceClose = true
             mainWindow.close()
@@ -483,7 +491,46 @@ ApplicationWindow {
     function cancelPendingAction() {
         pendingAfterSave = ""
         pendingAction = ""
+        pendingDropBatch = null
         documentVM.clearSelectedAutosave()
+    }
+
+    function applyDroppedBatch(batch) {
+        if (!batch)
+            return
+        const subPath = batch.subtitle || ""
+        const vidPath = batch.video || ""
+        const audPath = batch.audio || ""
+        const tcPath = batch.timecodes || ""
+        const kfPath = batch.keyframes || ""
+        if (subPath.length > 0) {
+            mainWindow.skipLinkedVideo = vidPath.length > 0
+            mainWindow.skipLinkedAudio = audPath.length > 0
+            documentVM.openLocalPath(subPath)
+            mainWindow.skipLinkedVideo = false
+            mainWindow.skipLinkedAudio = false
+        }
+        if (vidPath.length > 0)
+            videoVM.openVideo(batch.videoUrl)
+        if (tcPath.length > 0)
+            videoVM.loadTimecodesFile(tcPath)
+        if (kfPath.length > 0)
+            videoVM.loadKeyframesFile(kfPath)
+        if (audPath.length > 0)
+            audioVM.openAudio(batch.audioUrl)
+    }
+
+    function openDroppedBatch(batch) {
+        if (!batch || !batch.hasSupported)
+            return
+        const subPath = batch.subtitle || ""
+        if (subPath.length > 0 && documentVM.dirty) {
+            pendingDropBatch = batch
+            pendingAction = "dropBatch"
+            unsavedDialog.open()
+            return
+        }
+        applyDroppedBatch(batch)
     }
 
     readonly property bool hasSelection: gridModel.selectionCount > 0
@@ -503,6 +550,7 @@ ApplicationWindow {
         || charsetPickerDialog.visible || srtLossyWarningDialog.visible || openCharsetFileDialog.visible
         || keyframeOpenDialog.visible || keyframeSaveDialog.visible || customArDialog.visible
         || dummyVideoDialog.visible || autosaveDialog.visible || globalColorPicker.visible
+        || (editBoxLoader.item ? editBoxLoader.item.fontDialogOpen : false)
 
     function findNext() {
         if (searchVM.query.length === 0)
@@ -794,7 +842,9 @@ ApplicationWindow {
                 width: 210
                 CommandMenuItem { text: i18n.t("Concatenate"); enabled: mainWindow.canJoin; commandId: "edit/line/join/concatenate"}
                 CommandMenuItem { text: i18n.t("Keep First"); enabled: mainWindow.canJoin; commandId: "edit/line/join/keep_first"}
+                CommandMenuItem { objectName: "joinAsKaraokeMenuItem"; text: i18n.t("As Karaoke"); enabled: mainWindow.canJoin; commandId: "edit/line/join/as_karaoke"}
             }
+            CommandMenuItem { objectName: "recombineLinesMenuItem"; text: i18n.t("Recombine Lines"); enabled: mainWindow.canJoin; commandId: "edit/line/recombine" }
             MenuSeparator {}
             CommandMenuItem { text: i18n.t("Open all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/open_all"}
             CommandMenuItem { text: i18n.t("Close all Folds"); enabled: gridModel.hasFolds; commandId: "grid/fold/close_all"}
@@ -1728,7 +1778,80 @@ ApplicationWindow {
                 id: editBoxLoader
                 source: "qrc:/EditBox.qml"
                 SplitView.preferredHeight: 185
-                SplitView.minimumHeight: 150
+                SplitView.minimumHeight: 164
+            }
+        }
+    }
+
+    DropArea {
+        id: workspaceDropArea
+        objectName: "workspaceDropArea"
+        anchors.fill: parent
+        z: 200
+        onEntered: function(drag) {
+            if (mainWindow.hotkeysBlocked || !drag.hasUrls || !documentVM.hasLocalFileUrls(drag.urls)) {
+                drag.accepted = false
+                return
+            }
+            drag.accepted = true
+        }
+        onDropped: function(drop) {
+            if (mainWindow.hotkeysBlocked || !drop.hasUrls)
+                return
+            const batch = documentVM.classifyDroppedUrls(drop.urls)
+            if (!batch.hasSupported)
+                return
+            drop.acceptProposedAction()
+            mainWindow.openDroppedBatch(batch)
+        }
+
+        Rectangle {
+            id: dropOverlay
+            objectName: "workspaceDropOverlay"
+            anchors.fill: parent
+            anchors.margins: 8
+            visible: workspaceDropArea.containsDrag
+            radius: themeVM.radiusMedium
+            color: Qt.rgba(themeVM.primaryContainer.r, themeVM.primaryContainer.g,
+                           themeVM.primaryContainer.b, 0.22)
+            border.width: 2
+            border.color: themeVM.primary
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, dropHintRow.implicitWidth + 32)
+                height: dropHintRow.implicitHeight + 20
+                radius: themeVM.radiusMedium
+                color: themeVM.surfaceContainerHigh
+                border.width: 1
+                border.color: themeVM.primary
+
+                RowLayout {
+                    id: dropHintRow
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    Button {
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        padding: 0
+                        implicitWidth: 22
+                        implicitHeight: 22
+                        display: AbstractButton.IconOnly
+                        icon.source: "qrc:/icons/folder_open.svg"
+                        icon.width: 20
+                        icon.height: 20
+                        icon.color: themeVM.primary
+                        background: null
+                    }
+
+                    Label {
+                        text: i18n.t("Drop files to open")
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        color: themeVM.onSurface
+                    }
+                }
             }
         }
     }

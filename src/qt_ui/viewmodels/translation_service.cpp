@@ -567,6 +567,20 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Maximize", QStringLiteral("最大化"));
         addQtLabel("Restore", traditional ? QStringLiteral("還原") : QStringLiteral("还原"));
         addQtLabel("Close", traditional ? QStringLiteral("關閉") : QStringLiteral("关闭"));
+        addQtLabel("Drop files to open", traditional ? QStringLiteral("拖放檔案以開啟") : QStringLiteral("拖放文件以打开"));
+        addQtLabel("Select Font", traditional ? QStringLiteral("選擇字型") : QStringLiteral("选择字体"));
+        addQtLabel("Font Size", traditional ? QStringLiteral("字型大小") : QStringLiteral("字体大小"));
+        addQtLabel("As Karaoke", traditional ? QStringLiteral("視為卡拉OK") : QStringLiteral("视为卡拉OK"));
+        addQtLabel("Recombine Lines", traditional ? QStringLiteral("重組行") : QStringLiteral("重组行"));
+        addQtLabel("Toggle Bold", traditional ? QStringLiteral("粗體") : QStringLiteral("加粗"));
+        addQtLabel("Toggle Italics", traditional ? QStringLiteral("斜體") : QStringLiteral("斜体"));
+        addQtLabel("Toggle Underline", traditional ? QStringLiteral("底線") : QStringLiteral("下划线"));
+        addQtLabel("Toggle Strikeout", traditional ? QStringLiteral("刪除線") : QStringLiteral("删除线"));
+        addQtLabel("Font Face", traditional ? QStringLiteral("字型") : QStringLiteral("字体"));
+        addQtLabel("Primary Color", traditional ? QStringLiteral("主要色彩") : QStringLiteral("主要颜色"));
+        addQtLabel("Secondary Color", traditional ? QStringLiteral("次要色彩") : QStringLiteral("次要颜色"));
+        addQtLabel("Outline Color", traditional ? QStringLiteral("邊框色彩") : QStringLiteral("边框颜色"));
+        addQtLabel("Shadow Color", traditional ? QStringLiteral("陰影色彩") : QStringLiteral("阴影颜色"));
     }
     catalog = std::move(next);
     return true;

@@ -68,6 +68,7 @@ class EditBoxViewModel final : public QObject {
     /// keeps this up to date so hotkey commands can insert tags at the caret.
     Q_PROPERTY(int editorCursorPosition READ editorCursorPosition WRITE
                    setEditorCursorPosition NOTIFY editorCursorPositionChanged)
+    Q_PROPERTY(int formattingRevision READ formattingRevision NOTIFY formattingStateChanged)
     Q_PROPERTY(bool callTipsEnabled READ callTipsEnabled NOTIFY callTipsEnabledChanged)
     Q_PROPERTY(bool timeEditOverwrite READ timeEditOverwrite NOTIFY timeEditOverwriteChanged)
 
@@ -148,6 +149,11 @@ public:
     /// 0 = \1c/\c, 1 = \2c, 2 = \3c, 3 = \4c. The colour is the line style's
     /// effective colour and the edit is one COMMIT_DIAG_TEXT undo step.
     Q_INVOKABLE void insertColorTag(int kind);
+    int formattingRevision() const { return formatting_revision_; }
+    Q_INVOKABLE QVariantMap formattingStateAt(int selStart) const;
+    Q_INVOKABLE bool toggleFormattingTag(const QString &tag, int selStart, int selEnd);
+    Q_INVOKABLE bool applyFontTags(const QString &fontName, int fontSize, int selStart, int selEnd);
+    Q_INVOKABLE bool setColorTag(int kind, const QString &hex, int opacity, int selStart, int selEnd);
 
     /// Move to the next line, creating one after the current line when the
     /// active line is the last one (keeps the typing flow going).
@@ -193,6 +199,8 @@ signals:
     /// The colour tag edit wrote `text`; the body editor should reload it and
     /// put the caret at `cursorPosition` (UTF-16 code units).
     void colorTagInserted(const QString &text, int cursorPosition);
+    void formattingStateChanged();
+    void textFormattingApplied(const QString &text, int selStart, int selEnd);
 
     /// Emitted when the active line changed behind this view model's back
     /// (undo/redo or a commit from another editor). The QML edit box reloads
@@ -258,6 +266,7 @@ private:
 
     QStringList available_styles_;
     int editor_cursor_position_ = 0;
+    int formatting_revision_ = 0;
 
     VideoViewModel *video_vm_ = nullptr;
     StylesViewModel *styles_vm_ = nullptr;

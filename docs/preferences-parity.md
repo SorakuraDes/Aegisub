@@ -150,7 +150,7 @@
 | `Colour/Audio Display/Line boundary Start` | Line boundary start | `rgb(216, 0, 0)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line boundary End` | Line boundary end | `rgb(0, 0, 216)` / color | HAVE | 颜色覆盖组 |
 | `Colour/Audio Display/Line Boundary Inactive Line` | Line boundary inactive line | `rgb(190,190,190)` / color | HAVE | 随非活动行绘制 |
-| `Colour/Audio Display/Syllable Boundaries` | Syllable boundaries | `rgb(255,255,0)` / color | HAVE | Colors 页漏列 |
+| `Colour/Audio Display/Syllable Boundaries` | Syllable boundaries | `rgb(255,255,0)` / color | HAVE | Colors 页已补齐（31A） |
 | `Colour/Audio Display/Seconds Line` | Seconds boundaries | `rgb(0,100,255)` / color | HAVE | 随秒线绘制 |
 | `Colour/Subtitle/Background` | Background（Edit Box） | `rgb(255, 255, 255)` / color | HAVE | 编辑框背景覆盖 |
 | `Colour/Subtitle/Syntax/Normal` | Normal | `rgb(0,0,0)` / color | HAVE | 高亮器已映射 |
@@ -263,7 +263,7 @@
 
 | 页面 | 原版 | HAVE | UI | P1 | P2 | NA |
 |---|---:|---:|---:|---:|---:|---:|
-| General | 8 | 4 | 0 | 0 | 0 | 4 |
+| General | 8 | 6 | 0 | 0 | 0 | 2 |
 | Default styles | 5 | 2 | 0 | 0 | 0 | 3 |
 | Audio | 22 | 22 | 0 | 0 | 0 | 0 |
 | Video | 14 | 14 | 0 | 0 | 0 | 0 |
@@ -274,7 +274,7 @@
 | Advanced Audio | 18 | 4 | 0 | 0 | 0 | 14 |
 | Advanced Video | 10 | 3 | 0 | 0 | 0 | 7 |
 | VapourSynth | 4 | 0 | 0 | 0 | 0 | 4 |
-| **合计** | **157** | **121** | **0** | **0** | **0** | **36** |
+| **合计** | **157** | **123** | **0** | **0** | **0** | **34** |
 
 ## 5. 缺口清单
 
@@ -378,9 +378,9 @@
 | --- | --- | --- |
 | `Path/Automation/Base` | Base path | 本地脚本 $ 解析前置 |
 
-### 5.4 不适用 / 死项（36）
+### 5.4 不适用 / 死项（34）
 
-- **更新与工具栏（3）**：`App/Auto/Check For Updates`、`App/Show Toolbar`、`App/Toolbar Icon Size`。Qt 无更新检查，主窗没有原版工具栏。
+- **更新（1）**：`App/Auto/Check For Updates`。Qt 无更新检查（`App/Show Toolbar` 与 `App/Toolbar Icon Size` 已在 Stage 33 接入并转为 HAVE）。
 - **原版死项（2）**：`Limits/Find Replace`、`Automation/Autoreload Mode`。全仓库除设置页/默认配置外无消费者。
 - **缺失导入器（3）**：`Subtitle Format/MicroDVD/Default Style Catalog`、`Subtitle Format/TTXT/Default Style Catalog`、`Subtitle Format/TXT/Default Style Catalog`。Qt 只导入 ASS/SRT。
 - **屏幕取色（1）**：`Tool/Colour Picker/Restrict to Window`。Qt 取色器没有屏幕取色器。

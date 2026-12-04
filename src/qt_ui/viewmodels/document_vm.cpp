@@ -22,6 +22,7 @@
 #include <libaegisub/charset.h>
 #include <libaegisub/charset_conv.h>
 #include <libaegisub/exception.h>
+#include <libaegisub/keyframe.h>
 #include <libaegisub/vfr.h>
 
 #include <QDateTime>
@@ -30,6 +31,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QList>
 #include <QSet>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -37,6 +39,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include <exception>
 #include <string>
@@ -800,4 +803,150 @@ bool DocumentViewModel::openSelectedAutosave() {
 
 void DocumentViewModel::clearSelectedAutosave() {
     selected_recovery_.clear();
+}
+
+bool DocumentViewModel::hasLocalFileUrls(const QList<QUrl> &urls) const {
+    for (const QUrl &url : urls) {
+        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile())
+            return true;
+    }
+    return false;
+}
+
+QVariantMap DocumentViewModel::classifyDroppedUrls(const QList<QUrl> &urls) const {
+    QStringList paths;
+    paths.reserve(urls.size());
+    for (const QUrl &url : urls) {
+        if (url.isLocalFile())
+            paths.append(url.toLocalFile());
+    }
+    return classifyLocalPaths(paths);
+}
+
+QVariantMap DocumentViewModel::classifyLocalPaths(const QStringList &paths) {
+    // Keep these lists sorted (aligned with Project::LoadList in src/project.cpp).
+    static constexpr const char *kVideoExts[] = {
+        ".asf", ".avi", ".avs", ".d2v", ".h264", ".hevc", ".m2ts",
+        ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".ogm",
+        ".rm", ".rmvb", ".ts", ".webm", ".wmv", ".y4m", ".yuv"
+    };
+    static constexpr const char *kSubsExts[] = {
+        ".ass", ".mks", ".srt", ".ssa"
+    };
+    static constexpr const char *kAudioExts[] = {
+        ".aac", ".ac3", ".ape", ".dts", ".eac3", ".flac", ".m4a",
+        ".mka", ".mp3", ".ogg", ".opus", ".w64", ".wav", ".wma"
+    };
+    const auto matches = [](const char *const *begin, const char *const *end, const QString &ext) {
+        const QByteArray utf8 = ext.toUtf8();
+        return std::binary_search(begin, end, utf8.constData(), [](const char *a, const char *b) {
+            return std::strcmp(a, b) < 0;
+        });
+    };
+
+    QString subtitle;
+    QString video;
+    QString audio;
+    QString timecodes;
+    QString keyframes;
+
+    for (const QString &rawPath : paths) {
+        const QFileInfo info(rawPath);
+        if (!info.isFile())
+            continue;
+        const QString absPath = info.absoluteFilePath();
+        const QString ext = QLatin1Char('.') + info.suffix().toLower();
+
+        if (ext == QLatin1String(".txt")) {
+            const auto native = aegisub_qt::ToNativePath(absPath);
+            if (timecodes.isEmpty()) {
+                try {
+                    const agi::vfr::Framerate tc(native);
+                    if (tc.IsLoaded()) {
+                        timecodes = absPath;
+                        continue;
+                    }
+                } catch (...) {
+                }
+            }
+            if (keyframes.isEmpty()) {
+                try {
+                    (void)agi::keyframe::Load(native);
+                    keyframes = absPath;
+                    continue;
+                } catch (...) {
+                }
+            }
+            continue;
+        }
+        if (ext == QLatin1String(".log") || ext == QLatin1String(".pass")
+            || ext == QLatin1String(".stats")) {
+            if (keyframes.isEmpty()) {
+                try {
+                    (void)agi::keyframe::Load(aegisub_qt::ToNativePath(absPath));
+                    keyframes = absPath;
+                    continue;
+                } catch (...) {
+                }
+            }
+            continue;
+        }
+
+        if (subtitle.isEmpty() && matches(std::begin(kSubsExts), std::end(kSubsExts), ext))
+            subtitle = absPath;
+        if (video.isEmpty() && matches(std::begin(kVideoExts), std::end(kVideoExts), ext))
+            video = absPath;
+        if (audio.isEmpty() && matches(std::begin(kAudioExts), std::end(kAudioExts), ext))
+            audio = absPath;
+    }
+
+    const bool hasSupported = !subtitle.isEmpty() || !video.isEmpty() || !audio.isEmpty()
+                              || !timecodes.isEmpty() || !keyframes.isEmpty();
+    return QVariantMap{
+        {QStringLiteral("subtitle"), subtitle},
+        {QStringLiteral("video"), video},
+        {QStringLiteral("videoUrl"), video.isEmpty() ? QUrl{} : QUrl::fromLocalFile(video)},
+        {QStringLiteral("audio"), audio},
+        {QStringLiteral("audioUrl"), audio.isEmpty() ? QUrl{} : QUrl::fromLocalFile(audio)},
+        {QStringLiteral("timecodes"), timecodes},
+        {QStringLiteral("keyframes"), keyframes},
+        {QStringLiteral("hasSupported"), hasSupported},
+    };
+}
+
+QVariantMap DocumentViewModel::parseCommandLineFiles(const QStringList &args) {
+    QString explicitVideo;
+    QString explicitAudio;
+    QStringList positional;
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &arg = args.at(i);
+        if (arg == QLatin1String("--video") && i + 1 < args.size()) {
+            explicitVideo = args.at(++i);
+            continue;
+        }
+        if (arg == QLatin1String("--audio") && i + 1 < args.size()) {
+            explicitAudio = args.at(++i);
+            continue;
+        }
+        if (arg.startsWith(QLatin1Char('-')))
+            continue;
+        positional.append(arg);
+    }
+
+    QVariantMap result = classifyLocalPaths(positional);
+    if (!explicitVideo.isEmpty()) {
+        result.insert(QStringLiteral("video"), explicitVideo);
+        result.insert(QStringLiteral("videoUrl"), QUrl::fromLocalFile(explicitVideo));
+    }
+    if (!explicitAudio.isEmpty()) {
+        result.insert(QStringLiteral("audio"), explicitAudio);
+        result.insert(QStringLiteral("audioUrl"), QUrl::fromLocalFile(explicitAudio));
+    }
+    const bool hasSupported = !result.value(QStringLiteral("subtitle")).toString().isEmpty()
+                              || !result.value(QStringLiteral("video")).toString().isEmpty()
+                              || !result.value(QStringLiteral("audio")).toString().isEmpty()
+                              || !result.value(QStringLiteral("timecodes")).toString().isEmpty()
+                              || !result.value(QStringLiteral("keyframes")).toString().isEmpty();
+    result.insert(QStringLiteral("hasSupported"), hasSupported);
+    return result;
 }

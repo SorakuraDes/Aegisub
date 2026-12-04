@@ -419,9 +419,11 @@ int runStage20IntegrationTest(QQmlApplicationEngine &engine) {
     // programmatic helper used by the screenshot path).
     QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
                       viewport->mapToScene(QPointF(60, 60)).toPoint());
-    settle(80);
-    CHECK(videoMenu->property("visible").toBool(), "right click did not open the video menu");
+    CHECK(QTest::qWaitFor([&] { return videoMenu->property("visible").toBool(); }, 2000),
+          "right click did not open the video menu");
     invokeVoidQObject(videoMenu, "close");
+    CHECK(QTest::qWaitFor([&] { return !videoMenu->property("visible").toBool(); }, 2000),
+          "video menu did not close");
     settle(40);
 
     // ---- Grid context menu actions --------------------------------------
@@ -431,9 +433,12 @@ int runStage20IntegrationTest(QQmlApplicationEngine &engine) {
     CHECK(gridList, "the subtitle grid list is missing");
     QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
                       gridList->mapToScene(QPointF(90, 40)).toPoint());
-    settle(80);
-    CHECK(gridMenu->property("visible").toBool(), "right click did not open the grid menu");
+    CHECK(QTest::qWaitFor([&] { return gridMenu->property("visible").toBool(); }, 2000),
+          "right click did not open the grid menu"
+              << "gridList:" << gridList->size() << "scenePt:" << gridList->mapToScene(QPointF(90, 40)));
     invokeVoidQObject(gridMenu, "close");
+    CHECK(QTest::qWaitFor([&] { return !gridMenu->property("visible").toBool(); }, 2000),
+          "grid menu did not close");
     settle(40);
 
     const QString line1 = lineText(grid, 1);

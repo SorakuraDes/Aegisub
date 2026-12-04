@@ -6,6 +6,24 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 35A：文件拖放打开、命令行多文件分派、顶层菜单补挂与 EditBox 排版快捷栏
+
+基线：Stage 34B 之后。修改严格限定 `src/qt_ui/`、[docs/qt6-frontend.md](qt6-frontend.md) 与 [preferences-parity.md](preferences-parity.md)；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **文件拖放打开（`DropArea`）与命令行多文件分派**：
+  - [document_vm.h](../src/qt_ui/viewmodels/document_vm.h) / [document_vm.cpp](../src/qt_ui/viewmodels/document_vm.cpp)：新增 `hasLocalFileUrls()`、`classifyDroppedUrls()`、`classifyLocalPaths()` 与 `parseCommandLineFiles()`，按原版 `Project::LoadList` 扩展名分类规则识别本地单/多文件（含中文/Unicode 路径）：字幕（`.ass`/`.ssa`/`.srt` 等）、视频（`.mkv`/`.mp4`/`.avi`/`.mov`/`.webm`/`.ts`/`.flv` 等）、纯音频（`.wav`/`.flac`/`.mp3`/`.m4a`/`.aac`/`.ogg`/`.opus` 等）、`.txt`/`.log` 时间码/关键帧头识别（并忽略未知扩展名）。
+  - [Main.qml](../src/qt_ui/Main.qml)：挂载覆盖主工作区的 `DropArea`（`workspaceDropArea`）及 Monet 拖放提示遮罩（`workspaceDropOverlay`），经 `openDroppedBatch()` / `applyDroppedBatch()` 将字幕打开接入 Dirty Guard（`unsavedDialog`），并支持字幕 + 视频/音频/时间码/关键帧同批加载。
+  - [main.cpp](../src/qt_ui/main.cpp)：在保留 `--video` / `--audio` 显式参数的前提下，接入 `DocumentViewModel::parseCommandLineFiles()` 分派多个位置文件路径。
+- **补挂 `Main.qml` 顶层菜单（113/119）**：
+  - 对照 `src/libresrc/default_menu.json`，在 `Main.qml` 的 `Subtitle → Join Lines` 子菜单补挂 `joinAsKaraokeMenuItem`（`edit/line/join/as_karaoke`），在 `Subtitle` 主菜单补挂 `recombineLinesMenuItem`（`edit/line/recombine`），并在 [translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp) 补齐 `As Karaoke`、`Recombine Lines` 与新增提示文案的简/繁中本地化（同步更新 [stage15b_integration_test.cpp](../src/qt_ui/stage15b_integration_test.cpp) 菜单期望列表）。
+- **EditBox 排版快捷按钮栏（对齐 `src/subs_edit_box.cpp` / `src/command/edit.cpp`）**：
+  - [edit_box_vm.h](../src/qt_ui/viewmodels/edit_box_vm.h) / [edit_box_vm.cpp](../src/qt_ui/viewmodels/edit_box_vm.cpp)：新增 `formattingRevision`、`formattingStateAt()`、`toggleFormattingTag()`、`applyFontTags()`、`setColorTag()` 与 `textFormattingApplied` 信号；实现与原版一致的 `{}` 覆写块解析、选区/光标处 `\b`/`\i`/`\u`/`\s` 插入/反转/闭合标签恢复、`\fn`/`\fs` 写入及 `\1c`–`\4c`（含 alpha）单步撤销更新，同时保留 `Alt+1..4`（`insertColorTag()`）即时路径兼容。
+  - [EditBox.qml](../src/qt_ui/EditBox.qml)：在编辑框上方增加紧凑排版栏 `editBoxFormattingBar`（复用既有 Material Symbols SVG `format_bold.svg`、`format_italic.svg`、`format_underlined.svg`、`format_strikethrough.svg`、`font_download.svg` 及 `FontFamilyComboBox` 字体选择弹窗 `editBoxFontDialog`、共享 `ColorPickerDialog.qml` 颜色按钮 `1c`–`4c`，字符计数 `editBoxCharacterCount` 右对齐同行），按钮使用 `focusPolicy: Qt.NoFocus` 保持文本选区；`EditBox` 保持 `185px` 默认高度以兼顾 880px 窄宽布局与视频工作区垂直拆分空间。
+- **文档同步清理与验证**：
+  - 已清理本文 §6 / §6.1 及 [preferences-parity.md](preferences-parity.md) §3 / §4 / §5.4 过时限制与旧统计数字（同步为 `HAVE 123 / NA 34`、顶层菜单 `113/119`、Stage 31C-1/2/3/4 与 33/34/35A 完成状态）。
+  - 新增 [stage35a_integration_test.cpp](../src/qt_ui/stage35a_integration_test.cpp) 并注册到 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage35a-drop-menu-editbox`，`--stage35a`）；同步加固 [stage20_integration_test.cpp](../src/qt_ui/stage20_integration_test.cpp) 右键菜单关闭过渡等待（`qWaitFor`）。
+  - **构建与回归结果**：Qt 单目标与全量双轨构建（[qt-build.log](../.build-tools/stage35a/qt-build.log)、[full-build.log](../.build-tools/stage35a/full-build.log)）均 EXIT 0；全量离屏 Qt 测试 `meson test -C build --no-rebuild -j1 'qt-*'` **32/32 PASS**（[qt-tests.log](../.build-tools/stage35a/qt-tests.log)）；全量零 wx 审计（[wx-audit.log](../.build-tools/stage35a/wx-audit.log)）覆盖 **158/158** 个 Qt 编译单元与有效依赖记录、wx 头/宏/PCH、`0/8` `libwx*.a` 及 `5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）；6 张 EditBox 截图（EN/zh_CN × Light/Dark + 880px 窄宽，存放在 `.build-tools/stage35a/`）视觉复验无裁切溢出，对比度达标（`>= 7.0` 断言通过）。
+
 ## Stage 34B：修复便携版 Windows 原生双标题栏问题
 
 基线：`feature@06a9ea17c`（Stage 34 之后）。修改限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
@@ -876,15 +894,15 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 ## 6. 已知限制（下一步工作）
 
-- **设置页对齐**：原版 157 项中，31A/31B/31C-1/31C-2/31C-3/31C-4 已完成全部 **121** 项适用设置（当前 HAVE 121、UI/P1/P2 0）；剩余 36 项对当前单 provider/Qt 架构不适用。逐项清单与 Stage 31C 记录见 [preferences-parity.md](preferences-parity.md)。
-- **缺失的原版菜单命令（7/130）**：原版 `default_menu.json` 共 130 个命令，Qt 侧已接入 123 个（91/91 默认热键全覆盖），尚缺 `app/new_window`、`edit/line/split/by_karaoke`、`tool/time/kanji`、`audio/open/blank`、`audio/open/noise`、`app/toggle/toolbar`、`app/updates`。
+- **设置页对齐**：原版 157 项中，31A/31B/31C-1/31C-2/31C-3/31C-4（121 项）与 Stage 33（2 项工具栏设置）已完成全部 **123** 项适用设置（当前 `HAVE 123 / UI 0 / P1 0 / P2 0 / NA 34`）；剩余 34 项对当前单 provider/Qt 架构不适用或为原版死项。逐项清单与记录见 [preferences-parity.md](preferences-parity.md)。
+- **缺失的原版菜单命令（6/119）**：原版 `default_menu.json` 顶层 `main` 菜单共 119 个命令条目（另有上下文/工具栏条目），Stage 33 接入 `app/toggle/toolbar`、Stage 35A 补挂 `edit/line/join/as_karaoke` 与 `edit/line/recombine` 后，顶层菜单已接入 **113/119**（91/91 默认热键全覆盖），尚缺 `app/new_window`、`app/updates`、`audio/open/blank`、`audio/open/noise`、`edit/line/split/by_karaoke`、`tool/time/kanji`。
 - **Save As 的原生对话框自动化**：Stage 11A 起已覆盖——Windows 的 `FileDialog.SaveFile` 会弹出 `#32770` 原生窗口，自动化流程是「File 菜单 → Down×4 → Enter → 找到 `#32770` → 用控件 id 1001 `WM_SETTEXT` 写入绝对路径 → 点控件 id 1（保存）」，之后弹窗关闭、标题切到新文件名（见 §7）。仍依赖 Windows 原生对话框；换成非原生实现的环境需要另写。
 - **撤销粒度**：快照式 undo 每次提交都深拷贝整个 `AssFile`（1000ms 合并窗口内只保留一份），大文件 + 高频输入时内存/CPU 有开销；栈上限 100 步，保存点被挤出后文档会一直显示「已修改」。
-- **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style、多选 `<multiple>`、完整语法高亮/背景色覆盖、Call Tips 与时间框覆盖输入已补齐；仍没有原版的时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典，边距钳制为 `0..9999`（比 wx 窄），`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）。
-- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作 / 行折叠（含 Undo/Redo），但拖拽框选、表头点击排序、跨行拖动以及当前帧可见高亮/碰撞标红都没做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
+- **EditBox 剩余缺口**：三边距、Time/Frame 按帧编辑、Show Original、Edit Style、多选 `<multiple>`、完整语法高亮/背景色覆盖、Call Tips、时间框覆盖输入以及排版快捷按钮栏（`\b`/`\i`/`\u`/`\s`、`\fn`/`\fs`、`\1c`–`\4c`）已补齐；仍没有原版的时间微调按钮（±10ms/±帧）、自动定位到视频时间、同义词词典，边距钳制为 `0..9999`（比 wx 窄），`availableStyles` 只来自当前文件的 `[V4+ Styles]`（不读样式库）。
+- **网格操作仍有缺口**：已支持插行 / 复制 / 删行 / 多选批量操作 / 行折叠（含 Undo/Redo）以及当前帧可见高亮与时间碰撞标红（Stage 31C-2），但拖拽框选、表头点击排序与跨行拖动仍未做；`refresh()` / 撤销后的 `refreshPreservingActiveRow()` 仍是全量 `beginResetModel`，行数很多时每次增删都要整体重绘。
 - **查找替换限制**：只在当前文件内搜索（没有跨文件/批量目录替换）；命中只是选中整行，网格里不会高亮具体匹配片段；普通模式替换是字面量（正则模式用 `\1` 反向引用，不支持 `$1` 写法）；`In selection` 只在有多选时生效。
 - **样式管理器限制**：Stage 29B 已实现样式库（`AssStyleStorage`）与当前脚本双栏及多选操作，Stage 32A 已补齐 `ScaleX` / `ScaleY` / `Spacing` / `Angle` / `Encoding`；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
-- **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）；无独立主工具栏及 `app/new_window` 多窗口入口。
+- **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）；主工具栏（`app/toggle/toolbar`）、工作区文件拖放（`DropArea`）与命令行多文件分派已分别在 Stage 33 与 Stage 35A 补齐，仍缺 `app/new_window` 多窗口入口。
 - **大文件性能**：`ListView` 已复用 delegate，但尚无分页/滚动加载。
 - **打开/保存编码与格式限制**：Stage 32C 已补齐指定编码打开（`subtitle/open/charset`）、另存编码选择器（`Save Subtitles with Charset...`）、MKV/MKA/MKS 内置字幕提取（`subtitle/open/video`）及 SRT `CanSave()` 有损预警告；仍不支持 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等扩展格式，内置 C++ 导出滤镜（`Fix Styles`、`Transform Framerate`）未接入。
 - **未保存确认框**：Stage 28A 已修复取消或写入失败时清除未命名文档后续动作；没有「稍后再说」以外的记忆。
@@ -892,13 +910,13 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **Dummy / Video Details / ColorPicker 限制**：Autosave 已在 Stage 29B 支持 `Path/Auto/Save`、`Path/Auto/Backup` 与 `?user/recovered` 三目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，ASS 输入框为只读预览，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
 - **视频预览（Stage 10A）限制**：Stage 32B 已将 `QtBackgroundRunner` 升级为工作线程 + 可取消进度弹窗（FFMS2 建索引与 libass 字体缓存不再卡死 UI）；帧解码仍在 GUI 线程同步完成，4K/高码率播放可能掉帧；Override AR / Overscan / 缩放 / Pan 与 Detached Video 已接入，打开视频时的脚本分辨率不匹配处理与 `Default to Video Zoom` 已在 Stage 31C-2 补齐；Dummy 视频是固定棋盘格，不随时间变化（用于验证字幕叠加而不是动态画面）。
 - **视频/字幕状态**：`VideoViewModel` 只在有视频时维护 libass track；关闭视频后不会保留最后一帧；`Sync` 勾选时切行会强制 seek（播放中不 seek），没有 Aegisub 的“自动滚动”与“按帧编辑”联动。
-- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；自动滚动跟随播放头（Follow Playhead）及 31A/31B 的拖拽/线宽/颜色/开关选项已接通，仍缺非活动行显示、Maximum + Average 波形样式、鼠标悬停自动聚焦与秒线自定义颜色；播放只支持活动行区间，没有循环播放与速率控制；波形/频谱配色方案跟随 Monet 主题（不提供原版静态预设）。
-- **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3），并已接入 `time/lead/in`、`time/lead/out`；但没有音视频偏移调节、单帧步进试听（`Audio/Plays When Stepping Video`）及「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
+- **音频波形（Stage 10B）限制**：只支持单声道 S16（经 `CreateConvertAudioProvider` 统一转换），没有立体声波形；峰值是整段可见范围一次性读取，超长音频（数小时）+ 高缩放下每次视口变化会重算，没有多级 mipmap 缓存；RAM 缓存按 `Audio/Cache/Type` 默认 1 会把整条音轨解码进内存（与 wx 版一致，长视频音频内存占用高）；`Audio/Cache/Type=2`（HD 缓存）未接，桥里回退到 Lock 模式；多音轨用户交互已由 Stage 11B 的 Qt `TrackPickerDialog` 接管；自动滚动跟随播放头（Follow Playhead）、31A/31B 的拖拽/线宽/颜色/开关选项以及 31C-1 的非活动行边界、`Maximum + Average` 波形样式、悬停自动聚焦与秒线自定义颜色均已接通；播放只支持活动行区间，没有循环播放与速率控制；波形/频谱配色方案跟随 Monet 主题（不提供原版静态预设）。
+- **音频与视频的联动（Stage 11A 已接通，仍有缺口）**：打开真实视频会自动加载同文件音轨，播放以音频时钟为准、暂停/定位/关闭双向同步（见 §3），并已接入 `time/lead/in`、`time/lead/out` 与单帧步进试听（`Audio/Plays When Stepping Video`，Stage 31C-1）；但仍没有音视频偏移调节及「按帧对齐/吸附」；`Play Line` 只播当前活动行、不播选区外的连续音频；音频比视频短时播到音频结尾会停掉视频（反之视频到最后一帧也会停音频），没有「循环/续播」策略；多音轨文件已由 Qt `TrackPickerDialog` 处理（Stage 11B），但不会记住每个文件上次选中的轨道。
 - **Karaoke 打轴（Stage 19B）限制**：与原版一致不支持 `\kt`（它要求相邻音节首尾严格相接）；`Audio/Auto/Commit` 自动提交开关、按音节拆分行（`edit/line/split/by_karaoke`）与 Kanji Timer（`tool/time/kanji`）未接；切分条用 `Flickable` 水平滚动，没有原版左右箭头的按住连滚；Karaoke 模式退出时丢弃未提交的时间/切分草稿（不写文档，因此不会产生额外的撤销步）；音节试听复用 `playRangeMs()`，仍受 `Audio/Cache/Type` 与 XAudio2/静音降级策略约束。
-- **纯 Qt 多轨选轨（Stage 11B）限制**：只对 ffms2 能枚举出多轨的容器生效（AVI/MKV/MP4 等）；每次 open 会多做一次轻量 `FFMS_Indexer` probe（只读头，成本低）；命令行 `--video/--audio` 与开视频自动加载音轨固定选第一条，暂不支持 `--audio-track N` 之类的参数；`Audio → Select Audio Track...` 会在当前文件上重新 probe 并重开（会停止播放、重解码/波形，不保留播放位置）；取消选轨会保留原来已打开的文件和面板状态，但不会把"已关闭的旧文件"恢复回来；选轨结果没有持久化（关闭/重开文件会回到第一条）；多轨标签只在音频面板较宽（>620px）时显示。
+- **纯 Qt 多轨选轨（Stage 11B）限制**：只对 ffms2 能枚举出多轨的容器生效（AVI/MKV/MKS/MP4 等）；每次 open 会多做一次轻量 `FFMS_Indexer` probe（只读头，成本低）；Stage 35A 已补齐命令行多位置文件按扩展名自动分派（字幕/视频/音频/时间码/关键帧），与 `--video`/`--audio` 及开视频自动加载音轨一样固定选第一条，暂不支持 `--audio-track N` 之类的参数；`Audio → Select Audio Track...` 会在当前文件上重新 probe 并重开（会停止播放、重解码/波形，不保留播放位置）；取消选轨会保留原来已打开的文件和面板状态，但不会把"已关闭的旧文件"恢复回来；选轨结果没有持久化（关闭/重开文件会回到第一条）；多轨标签只在音频面板较宽（>620px）时显示。
 - **关键帧显示/吸附（Stage 11B）限制**：关键帧完全来自 `VideoProvider::GetKeyFrames()`——Dummy 视频没有关键帧（紫线与吸附自然不可用），部分容器/编码没有关键帧信息时同样为空；不提供"按帧吸附"或"吸附到帧边界"，只吸附关键帧；吸附开关、距离（`Audio/Snap/Enable`、`Audio/Snap/Distance`）与对话/卡拉 OK 模式关键帧显示开关已接入设置页，按住 `Shift` 可临时禁用吸附；关键帧只影响 Start/End 手动打轴，不影响视频跳转/定位逻辑；全关键帧素材（如未压缩 AVI）在波形上会呈现密集紫线（技术上是正确的，未做密度过滤）。
 - **Shift Times（Stage 11A）限制**：只平移 Start/End（不动样式/文本/图层），没有原版的 `shift_history.json`（最近 50 条历史）；没有预览/试算；时间输入按厘秒取整（`agi::Time` 的 int 转换），亚厘秒会丢；`Selection onward` 以首个选中行起算（无选中时用活动行），与原版「从第一个命中行往后全部行」一致；帧模式完全依赖已打开视频的帧率/时间戳映射（VFR 用 `FrameAtTime`/`TimeAtFrame` 的 START/END 语义），没有视频时该选项禁用；`Apply` 不关闭窗口（原版 Apply 即关窗），可连续调整多次，每次都是一条独立 Undo。
-- **SRT 读写（Stage 11A）限制**：写出固定 UTF-8（没有编码选择器，读入时仍自动检测）；ASS→SRT 会按原版规则丢样式/注释行、拆分或合并重叠/相同行（样式全部落到 `Default`，SRT 本身没有样式）；`SRTSubtitleFormat::CanSave()` 只在 `GetWriter` 时代替不了——Qt 侧直接实例化写出，不兼容的脚本（附件/非 Default 样式/不支持的覆写标签）不会提前弹警告，只是内容有损；没有 SRT 专属导入/导出选项（帧率、编码、默认样式目录仍走 `agi::Options` 默认值）；SRT 的 `<font color=...>` 等标签按原版 `SrtTagParser` 能力处理，不支持全部 HTML。
+- **SRT 读写（Stage 11A / 32C）限制**：`Save Subtitles` 默认写出 UTF-8，另存编码需求可走 Stage 32C 补齐的 `Save Subtitles with Charset...` 与 `SRTSubtitleFormat::CanSave()` 有损预警告；ASS→SRT 仍会按原版规则丢样式/注释行、拆分或合并重叠/相同行（样式全部落到 `Default`，SRT 本身没有样式）；没有 SRT 专属导入/导出选项（帧率、默认样式目录仍走 `agi::Options`）；SRT 的 `<font color=...>` 等标签按原版 `SrtTagParser` 能力处理，不支持全部 HTML。
 - **跨平台与多引擎**：Fonts Collector 仅实现 Windows（GDI/DirectWrite），未接入 fontconfig / CoreText；音频输出仅接入 XAudio2；**bestsource** 在本机构建中被禁用（子模块 `libp2p` 在 bitbucket 需要认证），视频源只有 ffms2，不含 AviSynth / VapourSynth / YUV4MPEG。
 - **视频视觉工具（Stage 22/27B）限制**：Rotate XY 不提供拖动 `\org` 的原点三角手柄，角度按 1 位小数写 `\frx`/`\fry`；Vector Clip 没有原版的手绘/平滑手绘/框选子工具，也没有“取反后填充”的原版多边形着色（用奇偶填充近似），路径隐式闭合且高精度坐标会被重写成 2 位小数；Perspective 只有 org mode center，没有 nofax/keep 与外部平面，文本 bbox 是 `QFontMetricsF` 近似值（特殊字体引导框可能略偏移）；工具网格按设计意图对称绘制，原版颜色数组只让部分线段可见。
 
@@ -924,19 +942,19 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 
 #### P1 — 进阶排版、编辑效率与脚本生态
 
-6. **Stage 31C-3（EditBox 高亮、Call Tips 与时间框覆盖，12 项设置）**
-   - 将 [ass_syntax_highlighter.cpp](../src/qt_ui/ass_syntax_highlighter.cpp) 迁移至复用 `agi::ass::SyntaxHighlight` / `SyntaxStyle`，补齐注释、绘图命令/坐标、端点下划线、标点斜杠、错误背景与卡拉 OK 模板/变量高亮及 EditBox 背景色覆盖。
-   - 接入 `agi::GetCalltip` 光标处标签提示（`App/Call Tips`）与时间框覆盖输入模式（`Subtitle/Time Edit/Insert Mode`）。
+6. **Stage 31C-3（EditBox 高亮、Call Tips 与时间框覆盖，12 项设置，已完成）**
+   - 已将 [ass_syntax_highlighter.cpp](../src/qt_ui/ass_syntax_highlighter.cpp) 迁移至复用 `agi::ass::SyntaxHighlight` / `SyntaxStyle`，补齐注释、绘图命令/坐标、端点下划线、标点斜杠、错误背景与卡拉 OK 模板/变量高亮及 EditBox 背景色覆盖。
+   - 已接入 `agi::GetCalltip` 光标处标签提示（`App/Call Tips`）与时间框覆盖输入模式（`Subtitle/Time Edit/Insert Mode`）。
 7. **字幕网格交互与大文件性能**
    - 支持鼠标拖拽框选、表头点击排序、跨行拖动；将增删行从全量 `beginResetModel` 改为局部 `beginInsertRows` / `beginRemoveRows`（或区间刷新），降低长剧本重绘开销。
 8. **卡拉 OK 进阶工具**
    - 接入按卡拉 OK 音节拆分行（`edit/line/split/by_karaoke`）、**Kanji Timer**（`tool/time/kanji`）以及 `Audio/Auto/Commit` 自动提交开关。
 9. **视频视觉工具高级模式**
    - 补齐 Rotate XY `\org` 原点手柄、Vector Clip 手绘/平滑手绘/框选子工具、Perspective `nofax/keep` 与外部平面模式。
-10. **主工具栏与工作区入口**
-    - 补齐主窗口顶部可开关工具栏（`app/toggle/toolbar`），并同步接入 `App/Show Toolbar` 与 `App/Toolbar Icon Size` 设置项。
-11. **Stage 31C-4 与内置导出滤镜**
-    - 若实现脚本内本地脚本列表与 `$`/`~`/`/` 路径解析，则接入 `Path/Automation/Base`；迁移原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜。
+10. **主工具栏与工作区入口（大部分已完成：Stage 33 / 34 / 35A）**
+    - Stage 33 已补齐主窗口顶部可开关工具栏（`app/toggle/toolbar`）及 `App/Show Toolbar`、`App/Toolbar Icon Size` 设置项；Stage 34 已补齐 Windows 自绘标题栏；Stage 35A 已补齐工作区文件拖放（`DropArea`）、命令行多文件按扩展名分派、顶层 `Subtitle` 菜单 `edit/line/join/as_karaoke` / `edit/line/recombine` 与 EditBox 排版快捷按钮栏（`B/I/U/S`、`Font`、`\1c`–`\4c`）。
+11. **Stage 31C-4（已完成）与内置导出滤镜**
+    - Stage 31C-4 已实现脚本内本地脚本列表、`$`/`~`/`/` 路径解析与 `Path/Automation/Base`；剩余工作为迁移原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜。
 
 #### P2 — 中低频辅助工具与体验打磨
 

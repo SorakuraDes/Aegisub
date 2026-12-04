@@ -165,6 +165,7 @@ int runStage32BIntegrationTest(QQmlApplicationEngine &engine);
 int runStage32CIntegrationTest(QQmlApplicationEngine &engine);
 int runStage33IntegrationTest(QQmlApplicationEngine &engine);
 int runStage34IntegrationTest(QQmlApplicationEngine &engine);
+int runStage35AIntegrationTest(QQmlApplicationEngine &engine);
 #endif
 
 int main(int argc, char *argv[]) {
@@ -214,6 +215,7 @@ int main(int argc, char *argv[]) {
     bool stage32CTest = false;
     bool stage33Test = false;
     bool stage34Test = false;
+    bool stage35ATest = false;
     bool stage26BTest = false;
     bool stage26BRestart = false;
     for (int i = 1; i < argc; ++i) {
@@ -257,6 +259,7 @@ int main(int argc, char *argv[]) {
         stage32CTest |= QByteArray(argv[i]) == "--stage32c";
         stage33Test |= QByteArray(argv[i]) == "--stage33";
         stage34Test |= QByteArray(argv[i]) == "--stage34";
+        stage35ATest |= QByteArray(argv[i]) == "--stage35a";
         stage26BTest |= QByteArray(argv[i]) == "--stage26b";
         stage26BRestart |= QByteArray(argv[i]) == "--stage26b-restart";
     }
@@ -489,27 +492,15 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("shiftTimesVM", &shiftTimesVM);
     engine.rootContext()->setContextProperty("resampleVM", &resampleVM);
 
-    // Command line: an optional subtitle file plus "--video <path>" and
-    // "--audio <path>", which lets the automated checks open everything at once.
-    const QStringList args = QCoreApplication::arguments();
-    QString startup_file;
-    QString startup_video;
-    QString startup_audio;
-    for (int i = 1; i < args.size(); ++i) {
-        const QString &arg = args.at(i);
-        if (arg == QLatin1String("--video") && i + 1 < args.size()) {
-            startup_video = args.at(++i);
-            continue;
-        }
-        if (arg == QLatin1String("--audio") && i + 1 < args.size()) {
-            startup_audio = args.at(++i);
-            continue;
-        }
-        if (arg.startsWith(QLatin1Char('-')))
-            continue;
-        if (startup_file.isEmpty())
-            startup_file = arg;
-    }
+    // Command line: positional files (subtitles, video, audio, timecodes,
+    // keyframes) dispatched by extension per Project::LoadList, plus explicit
+    // "--video <path>" and "--audio <path>" overrides.
+    const QVariantMap cliFiles = DocumentViewModel::parseCommandLineFiles(QCoreApplication::arguments());
+    const QString startup_file = cliFiles.value(QStringLiteral("subtitle")).toString();
+    const QString startup_video = cliFiles.value(QStringLiteral("video")).toString();
+    const QString startup_audio = cliFiles.value(QStringLiteral("audio")).toString();
+    const QString startup_timecodes = cliFiles.value(QStringLiteral("timecodes")).toString();
+    const QString startup_keyframes = cliFiles.value(QStringLiteral("keyframes")).toString();
 
     const bool hasStartupSubtitle = !startup_file.isEmpty() && QFileInfo(startup_file).isFile();
     if (!hasStartupSubtitle && !documentVM.newDocument())
@@ -558,6 +549,34 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (!startup_timecodes.isEmpty() && QFileInfo(startup_timecodes).isFile()) {
+        try {
+            if (!videoVM.loadTimecodesFile(startup_timecodes))
+                qWarning() << "Failed to load timecodes" << startup_timecodes << ":" << videoVM.lastError();
+        } catch (agi::Exception const &ex) {
+            qWarning() << "Failed to load timecodes" << startup_timecodes << ":"
+                       << QString::fromStdString(ex.GetMessage());
+        } catch (std::exception const &ex) {
+            qWarning() << "Failed to load timecodes" << startup_timecodes << ":" << ex.what();
+        } catch (...) {
+            qWarning() << "Failed to load timecodes" << startup_timecodes << ": unknown error";
+        }
+    }
+
+    if (!startup_keyframes.isEmpty() && QFileInfo(startup_keyframes).isFile()) {
+        try {
+            if (!videoVM.loadKeyframesFile(startup_keyframes))
+                qWarning() << "Failed to load keyframes" << startup_keyframes << ":" << videoVM.lastError();
+        } catch (agi::Exception const &ex) {
+            qWarning() << "Failed to load keyframes" << startup_keyframes << ":"
+                       << QString::fromStdString(ex.GetMessage());
+        } catch (std::exception const &ex) {
+            qWarning() << "Failed to load keyframes" << startup_keyframes << ":" << ex.what();
+        } catch (...) {
+            qWarning() << "Failed to load keyframes" << startup_keyframes << ": unknown error";
+        }
+    }
+
     if (!startup_audio.isEmpty() && QFileInfo(startup_audio).isFile()) {
         try {
             if (!audioVM.openLocalPath(startup_audio))
@@ -596,6 +615,7 @@ int main(int argc, char *argv[]) {
     if (stage32CTest) return runStage32CIntegrationTest(engine);
     if (stage33Test) return runStage33IntegrationTest(engine);
     if (stage34Test) return runStage34IntegrationTest(engine);
+    if (stage35ATest) return runStage35AIntegrationTest(engine);
     if (stage23Test) return runStage23IntegrationTest(engine);
     if (stage25Test) return runStage25IntegrationTest(engine);
     if (stage26ATest || stage26ARestart) return runStage26AIntegrationTest(engine, stage26ARestart);

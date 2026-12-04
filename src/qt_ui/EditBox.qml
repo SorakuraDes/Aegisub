@@ -36,15 +36,44 @@ Rectangle {
         primary: themeVM.primary
         darkMode: themeVM.darkMode
     }
-    implicitHeight: 176
+    implicitHeight: 185
 
     property bool editorReady: false
+    property int pendingFontSelStart: 0
+    property int pendingFontSelEnd: 0
+    readonly property bool fontDialogOpen: fontDialog.visible
     readonly property int fieldHeight: themeVM.controlHeight
     readonly property int labelSize: 11
     readonly property int marginWidth: 46
     readonly property bool compactFields: width < 940
     readonly property int timeFieldWidth: compactFields ? 88 : 104
     readonly property int timeFieldPadding: compactFields ? 4 : 8
+
+    function openColorPickerForKind(kind) {
+        if (gridModel.activeRow < 0)
+            return
+        const selStart = textArea.selectionStart
+        const selEnd = textArea.selectionEnd
+        const state = editBoxVM.formattingStateAt(selStart)
+        const hex = state["color" + kind + "Hex"] || "#FFFFFF"
+        const opacity = state["color" + kind + "Opacity"] !== undefined
+            ? state["color" + kind + "Opacity"] : 255
+        mainWindow.openColorPicker(hex, 2, opacity, function(newHex, newOpacity) {
+            editBoxVM.setColorTag(kind, newHex, newOpacity, selStart, selEnd)
+        })
+    }
+
+    function openFontPicker() {
+        if (gridModel.activeRow < 0)
+            return
+        preferencesVM.refreshInstalledFontFamilies()
+        pendingFontSelStart = textArea.selectionStart
+        pendingFontSelEnd = textArea.selectionEnd
+        const state = editBoxVM.formattingStateAt(pendingFontSelStart)
+        fontDialogCombo.family = state.fontName || "Arial"
+        fontDialogSizeSpin.value = Math.max(1, Math.min(500, Math.round(state.fontSize || 20)))
+        fontDialog.open()
+    }
 
     function marginText(value, mixed) {
         return mixed ? "" : String(value)
@@ -588,6 +617,217 @@ Rectangle {
             Item { Layout.fillWidth: true }
         }
 
+        // ---- Row 3: ASS formatting shortcuts + character counter ----------
+        RowLayout {
+            id: formattingBar
+            objectName: "editBoxFormattingBar"
+            Layout.fillWidth: true
+            spacing: 4
+
+            readonly property bool canFormat: gridModel.activeRow >= 0
+            readonly property var fmtState: {
+                editBoxVM.formattingRevision
+                return editBoxVM.formattingStateAt(textArea.selectionStart)
+            }
+
+            component FormatColorButton: Button {
+                id: cbtn
+                property int colorKind: 0
+                property string tagLabel: "1c"
+                property string swatchHex: "#FFFFFF"
+                property string commandId: ""
+                property string helpLabel: ""
+                property bool isEditBoxField: true
+                flat: true
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 40
+                implicitHeight: 26
+                padding: 0
+                leftPadding: 4
+                rightPadding: 4
+                topPadding: 0
+                bottomPadding: 0
+                leftInset: 0
+                rightInset: 0
+                topInset: 0
+                bottomInset: 0
+                enabled: formattingBar.canFormat
+                readonly property string tooltipText: {
+                    hotkeyVM.revision
+                    const base = i18n.t(helpLabel)
+                    const keys = commandId.length > 0
+                        ? hotkeyVM.tooltipShortcut(commandId, "Subtitle Edit Box") : ""
+                    return keys.length > 0 ? base + " (" + keys + ")" : base
+                }
+                Accessible.name: tooltipText
+                ToolTip {
+                    visible: cbtn.enabled && (cbtn.hovered || cbtn.visualFocus)
+                    text: cbtn.tooltipText
+                    delay: 450
+                }
+                contentItem: Row {
+                    spacing: 4
+                    anchors.centerIn: parent
+                    Rectangle {
+                        width: 11
+                        height: 11
+                        radius: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: cbtn.swatchHex
+                        border.width: 1
+                        border.color: themeVM.outline
+                    }
+                    Label {
+                        text: cbtn.tagLabel
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        color: cbtn.enabled ? themeVM.onSurface : themeVM.onSurfaceVariant
+                        opacity: cbtn.enabled ? 1 : 0.5
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                background: Rectangle {
+                    radius: themeVM.radiusSmall
+                    color: cbtn.down ? themeVM.surfaceContainerHighest
+                         : cbtn.hovered && cbtn.enabled ? themeVM.surfaceContainerHigh : "transparent"
+                    border.color: cbtn.visualFocus ? themeVM.primary : "transparent"
+                }
+                onClicked: editBox.openColorPickerForKind(colorKind)
+            }
+
+            CompactIconButton {
+                objectName: "editBoxBoldButton"
+                implicitWidth: 26
+                implicitHeight: 26
+                icon.source: "qrc:/icons/format_bold.svg"
+                icon.width: 16
+                icon.height: 16
+                focusPolicy: Qt.NoFocus
+                checkable: true
+                checked: formattingBar.fmtState.bold === true
+                enabled: formattingBar.canFormat
+                actionDescription: i18n.t("Toggle Bold")
+                property bool isEditBoxField: true
+                onClicked: editBoxVM.toggleFormattingTag("\\b", textArea.selectionStart, textArea.selectionEnd)
+            }
+            CompactIconButton {
+                objectName: "editBoxItalicButton"
+                implicitWidth: 26
+                implicitHeight: 26
+                icon.source: "qrc:/icons/format_italic.svg"
+                icon.width: 16
+                icon.height: 16
+                focusPolicy: Qt.NoFocus
+                checkable: true
+                checked: formattingBar.fmtState.italic === true
+                enabled: formattingBar.canFormat
+                actionDescription: i18n.t("Toggle Italics")
+                property bool isEditBoxField: true
+                onClicked: editBoxVM.toggleFormattingTag("\\i", textArea.selectionStart, textArea.selectionEnd)
+            }
+            CompactIconButton {
+                objectName: "editBoxUnderlineButton"
+                implicitWidth: 26
+                implicitHeight: 26
+                icon.source: "qrc:/icons/format_underlined.svg"
+                icon.width: 16
+                icon.height: 16
+                focusPolicy: Qt.NoFocus
+                checkable: true
+                checked: formattingBar.fmtState.underline === true
+                enabled: formattingBar.canFormat
+                actionDescription: i18n.t("Toggle Underline")
+                property bool isEditBoxField: true
+                onClicked: editBoxVM.toggleFormattingTag("\\u", textArea.selectionStart, textArea.selectionEnd)
+            }
+            CompactIconButton {
+                objectName: "editBoxStrikeoutButton"
+                implicitWidth: 26
+                implicitHeight: 26
+                icon.source: "qrc:/icons/format_strikethrough.svg"
+                icon.width: 16
+                icon.height: 16
+                focusPolicy: Qt.NoFocus
+                checkable: true
+                checked: formattingBar.fmtState.strikeout === true
+                enabled: formattingBar.canFormat
+                actionDescription: i18n.t("Toggle Strikeout")
+                property bool isEditBoxField: true
+                onClicked: editBoxVM.toggleFormattingTag("\\s", textArea.selectionStart, textArea.selectionEnd)
+            }
+            CompactIconButton {
+                objectName: "editBoxFontButton"
+                implicitWidth: 26
+                implicitHeight: 26
+                icon.source: "qrc:/icons/font_download.svg"
+                icon.width: 16
+                icon.height: 16
+                focusPolicy: Qt.NoFocus
+                enabled: formattingBar.canFormat
+                actionDescription: i18n.t("Font Face")
+                property bool isEditBoxField: true
+                onClicked: editBox.openFontPicker()
+            }
+
+            Rectangle {
+                width: 1
+                height: 16
+                color: themeVM.outlineVariant
+            }
+
+            FormatColorButton {
+                objectName: "editBoxPrimaryColorButton"
+                colorKind: 0
+                tagLabel: "1c"
+                swatchHex: formattingBar.fmtState.color0Hex || "#FFFFFF"
+                commandId: "edit/color/primary"
+                helpLabel: "Primary Color"
+            }
+            FormatColorButton {
+                objectName: "editBoxSecondaryColorButton"
+                colorKind: 1
+                tagLabel: "2c"
+                swatchHex: formattingBar.fmtState.color1Hex || "#FF0000"
+                commandId: "edit/color/secondary"
+                helpLabel: "Secondary Color"
+            }
+            FormatColorButton {
+                objectName: "editBoxOutlineColorButton"
+                colorKind: 2
+                tagLabel: "3c"
+                swatchHex: formattingBar.fmtState.color2Hex || "#000000"
+                commandId: "edit/color/outline"
+                helpLabel: "Outline Color"
+            }
+            FormatColorButton {
+                objectName: "editBoxShadowColorButton"
+                colorKind: 3
+                tagLabel: "4c"
+                swatchHex: formattingBar.fmtState.color3Hex || "#000000"
+                commandId: "edit/color/shadow"
+                helpLabel: "Shadow Color"
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Label {
+                id: characterCount
+                objectName: "editBoxCharacterCount"
+                visible: gridModel.activeRow >= 0
+                font.pixelSize: editBox.labelSize
+                // Refer to the real settings properties so edits invalidate the binding.
+                readonly property int count: {
+                    const ignoreWhitespace = preferencesVM.ignoreWhitespace
+                    const ignorePunctuation = preferencesVM.ignorePunctuation
+                    return editBoxVM.longestVisibleLineLength(textArea.text)
+                }
+                readonly property int limit: preferencesVM.characterLimit
+                text: limit > 0 ? count + " / " + limit : String(count)
+                color: limit > 0 && count > limit ? themeVM.danger : themeVM.onSurfaceVariant
+                Accessible.name: i18n.t("Characters in longest line")
+            }
+        }
+
         // ---- Body: the panel lives on the ScrollView so the TextArea can keep
         // its own (zero-inset) geometry: text then always stays inside the
         // background. With Show Original enabled the reference pane sits next
@@ -600,7 +840,7 @@ Rectangle {
             id: bodyArea
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 36
+            Layout.minimumHeight: 42
 
             ScrollView {
                 id: originalScroll
@@ -852,22 +1092,71 @@ Rectangle {
                 }
             }
         }
-        Label {
-            id: characterCount
-            objectName: "editBoxCharacterCount"
-            Layout.alignment: Qt.AlignRight
-            visible: gridModel.activeRow >= 0
-            // Refer to the real settings properties so edits invalidate the binding.
-            readonly property int count: {
-                const ignoreWhitespace = preferencesVM.ignoreWhitespace
-                const ignorePunctuation = preferencesVM.ignorePunctuation
-                return editBoxVM.longestVisibleLineLength(textArea.text)
+    }
+
+    Dialog {
+        id: fontDialog
+        objectName: "editBoxFontDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(380, parent && parent.width > 0 ? parent.width - 16 : 380)
+        title: i18n.t("Select Font")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
+        Material.accent: themeVM.primary
+        Material.background: themeVM.surfaceContainer
+        Material.foreground: themeVM.onSurface
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    text: i18n.t("Font")
+                    font.pixelSize: 12
+                    color: themeVM.onSurfaceVariant
+                }
+                FontFamilyComboBox {
+                    id: fontDialogCombo
+                    objectName: "editBoxFontCombo"
+                    editorObjectName: "editBoxFontField"
+                    Layout.fillWidth: true
+                    implicitHeight: editBox.fieldHeight
+                    font.pixelSize: 12
+                }
             }
-            readonly property int limit: preferencesVM.characterLimit
-            text: limit > 0 ? count + " / " + limit : String(count)
-            color: limit > 0 && count > limit ? themeVM.danger : themeVM.onSurfaceVariant
-            Accessible.name: i18n.t("Characters in longest line")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    text: i18n.t("Font Size")
+                    font.pixelSize: 12
+                    color: themeVM.onSurfaceVariant
+                }
+                SpinBox {
+                    id: fontDialogSizeSpin
+                    objectName: "editBoxFontSizeSpin"
+                    from: 1
+                    to: 500
+                    editable: true
+                    implicitHeight: editBox.fieldHeight
+                    implicitWidth: 100
+                    font.pixelSize: 12
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
+
+        onAccepted: {
+            const chosenFamily = fontDialogCombo.editText.trim().length > 0
+                ? fontDialogCombo.editText.trim()
+                : fontDialogCombo.family
+            editBoxVM.applyFontTags(chosenFamily, fontDialogSizeSpin.value,
+                                    editBox.pendingFontSelStart, editBox.pendingFontSelEnd)
+        }
+        onRejected: textArea.forceActiveFocus()
     }
 
     // Reload the editors when the selection changes or the model is reset
@@ -899,6 +1188,11 @@ Rectangle {
         function onColorTagInserted(text, cursorPosition) {
             textArea.text = text
             textArea.cursorPosition = cursorPosition
+            textArea.forceActiveFocus()
+        }
+        function onTextFormattingApplied(text, selStart, selEnd) {
+            textArea.text = text
+            textArea.select(selStart, selEnd)
             textArea.forceActiveFocus()
         }
         function onBodyEditorFocusRequested() {

@@ -18,11 +18,17 @@
 #include <libaegisub/ass/dialogue_parser.h>
 #include <libaegisub/ass/time.h>
 #include <libaegisub/calltip_provider.h>
+#include <libaegisub/color.h>
+#include <libaegisub/format.h>
 #include <libaegisub/vfr.h>
+
+#include <QColor>
 
 #include <algorithm>
 #include <boost/algorithm/string/trim.hpp>
 #include <cctype>
+#include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -53,97 +59,187 @@ int byteOffsetToUtf16(QString const &text, int offset) {
     return QString::fromUtf8(bytes.left(offset)).size();
 }
 
-bool isTagChar(char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0;
+int normalizePos(std::string const &text, int pos) {
+    int plain_len = 0;
+    bool in_block = false;
+    const int limit = std::clamp(pos, 0, int(text.size()));
+    for (int i = 0; i < limit; ++i) {
+        if (text[size_t(i)] == '{')
+            in_block = true;
+        if (!in_block)
+            ++plain_len;
+        if (text[size_t(i)] == '}' && in_block)
+            in_block = false;
+    }
+    return plain_len;
 }
 
-/// Insert or update `tag` in the override block containing `cursor`. Mirrors
-/// the original parsed_line::set_tag() behaviour: an existing tag inside the
-/// same block is updated in place (duplicates removed), otherwise the tag is
-/// appended to that block or a new block is inserted at the caret.
-std::string applyColorTag(std::string const &text, size_t cursor,
-                          std::string const &tag, std::string const &alias,
-                          std::string const &value, size_t *new_cursor) {
-    const size_t open = [&]() -> size_t {
-        for (size_t i = cursor; i > 0; --i) {
-            const char c = text[i - 1];
-            if (c == '}')
-                break;
-            if (c == '{')
-                return i - 1;
-        }
-        return std::string::npos;
-    }();
-    const size_t close = open == std::string::npos ? std::string::npos : text.find('}', cursor);
+/// Mirror of src/command/edit.cpp's parsed_line for override tag lookup and
+/// insertion/toggling without wxWidgets dependencies.
+struct ParsedLine {
+    AssDialogue *line;
+    std::vector<std::unique_ptr<AssDialogueBlock>> blocks;
 
-    if (open == std::string::npos || close == std::string::npos) {
-        const std::string insertion = "{" + tag + value + "}";
-        *new_cursor = cursor + insertion.size();
-        return text.substr(0, cursor) + insertion + text.substr(cursor);
-    }
+    explicit ParsedLine(AssDialogue *line)
+    : line(line)
+    , blocks(line ? line->ParseTags() : std::vector<std::unique_ptr<AssDialogueBlock>>{}) {}
 
-    const std::string block = text.substr(open + 1, close - open - 1);
-    struct Match { size_t start; size_t end; };
-    std::vector<Match> matches;
-    for (size_t i = 0; i < block.size();) {
-        if (block[i] != '\\') {
-            ++i;
-            continue;
-        }
-        size_t j = i + 1;
-        while (j < block.size() && isTagChar(block[j]))
-            ++j;
-        const std::string name = block.substr(i, j - i);
-        if (name != tag && name != alias) {
-            i = j;
-            continue;
-        }
-        size_t v = j;
-        while (v < block.size() && std::isspace(static_cast<unsigned char>(block[v])))
-            ++v;
-        if (v + 1 >= block.size() || block[v] != '&'
-            || (block[v + 1] != 'H' && block[v + 1] != 'h')) {
-            i = j;
-            continue;
-        }
-        size_t e = v + 2;
-        while (e < block.size() && block[e] != '&' && block[e] != '\\')
-            ++e;
-        if (e < block.size() && block[e] == '&')
-            ++e;
-        matches.push_back({i, e});
-        i = e;
-    }
-
-    std::string new_block = block;
-    if (matches.empty()) {
-        new_block += tag + value;
-    } else {
-        // Replace the first match's value, keeping its tag spelling; drop the
-        // duplicate colour tags in the same block.
-        for (size_t index = matches.size(); index-- > 0;) {
-            const auto &match = matches[index];
-            if (index == 0) {
-                const size_t name_end = block.find_first_of(" &\\", match.start);
-                const std::string name = block.substr(match.start,
-                                                      (name_end == std::string::npos ? block.size() : name_end)
-                                                          - match.start);
-                new_block.replace(match.start, match.end - match.start, name + value);
-            } else {
-                new_block.erase(match.start, match.end - match.start);
+    const AssOverrideTag *findTag(int blockn, std::string const &tag_name,
+                                  std::string const &alt = {}) const {
+        if (blocks.empty() || blockn < 0)
+            return nullptr;
+        const int clamped = std::min(blockn, int(blocks.size()) - 1);
+        for (int i = clamped; i >= 0; --i) {
+            if (blocks[size_t(i)]->GetType() != AssBlockType::OVERRIDE)
+                continue;
+            const auto *ovr = static_cast<const AssDialogueBlockOverride *>(blocks[size_t(i)].get());
+            for (auto it = ovr->Tags.rbegin(); it != ovr->Tags.rend(); ++it) {
+                if (it->Name == tag_name || (!alt.empty() && it->Name == alt))
+                    return &(*it);
             }
         }
+        return nullptr;
     }
 
-    const std::string result = text.substr(0, open + 1) + new_block + text.substr(close);
-    const long long delta = static_cast<long long>(new_block.size()) - static_cast<long long>(block.size());
-    long long adjusted = static_cast<long long>(cursor);
-    if (cursor > open + 1)
-        adjusted += delta;
-    adjusted = std::clamp<long long>(adjusted, static_cast<long long>(open + 1),
-                                     static_cast<long long>(open + 1 + new_block.size()));
-    *new_cursor = static_cast<size_t>(adjusted);
-    return result;
+    template <typename T>
+    T getValue(int blockn, T initial, std::string const &tag_name,
+               std::string const &alt = {}) const {
+        if (const auto *tag = findTag(blockn, tag_name, alt)) {
+            if (!tag->Params.empty())
+                return tag->Params[0].template Get<T>(initial);
+        }
+        return initial;
+    }
+
+    int blockAtPos(int pos) const {
+        if (!line)
+            return 0;
+        auto const &text = line->Text.get();
+        int n = 0;
+        const int max = int(text.size()) - 1;
+        bool in_block = false;
+
+        for (int i = 0; i <= max; ++i) {
+            if (text[size_t(i)] == '{') {
+                if (!in_block && i > 0 && pos >= 0)
+                    ++n;
+                in_block = true;
+            } else if (text[size_t(i)] == '}' && in_block) {
+                in_block = false;
+                if (pos > 0 && (i + 1 == max || text[size_t(i + 1)] != '{'))
+                    ++n;
+            } else if (!in_block) {
+                if (--pos == 0)
+                    return n + (i < max && text[size_t(i + 1)] == '{');
+            }
+        }
+        return n - (in_block ? 1 : 0);
+    }
+
+    int setTag(std::string const &tag, std::string const &value, int norm_pos,
+               int orig_pos, std::string const &alt = {}) {
+        if (!line)
+            return 0;
+        if (blocks.empty())
+            blocks = line->ParseTags();
+        if (blocks.empty())
+            return 0;
+
+        int blockn = std::clamp(blockAtPos(norm_pos), 0, int(blocks.size()) - 1);
+        AssDialogueBlockPlain *plain = nullptr;
+        AssDialogueBlockOverride *ovr = nullptr;
+        while (blockn >= 0 && !plain && !ovr) {
+            AssDialogueBlock *block = blocks[size_t(blockn)].get();
+            switch (block->GetType()) {
+            case AssBlockType::PLAIN:
+                plain = static_cast<AssDialogueBlockPlain *>(block);
+                break;
+            case AssBlockType::DRAWING:
+                --blockn;
+                break;
+            case AssBlockType::COMMENT: {
+                --blockn;
+                const size_t open = line->Text.get().rfind('{', size_t(std::max(0, orig_pos)));
+                orig_pos = open == std::string::npos ? 0 : int(open);
+                break;
+            }
+            case AssBlockType::OVERRIDE:
+                ovr = static_cast<AssDialogueBlockOverride *>(block);
+                break;
+            }
+        }
+
+        if (blockn < 0)
+            orig_pos = 0;
+
+        const std::string insert = tag + value;
+        if (plain || blockn < 0) {
+            const std::string &cur = line->Text.get();
+            const size_t pos = std::min(size_t(std::max(0, orig_pos)), cur.size());
+            line->Text = cur.substr(0, pos) + "{" + insert + "}" + cur.substr(pos);
+            blocks = line->ParseTags();
+            return int(insert.size()) + 2;
+        }
+
+        std::string resolved_alt = alt;
+        if (resolved_alt.empty() && tag == "\\c")
+            resolved_alt = "\\1c";
+        else if (resolved_alt.empty() && tag == "\\1c")
+            resolved_alt = "\\c";
+
+        const size_t before_len = line->Text.get().size();
+        bool found = false;
+        for (size_t i = 0; i < ovr->Tags.size(); ++i) {
+            std::string const &name = ovr->Tags[i].Name;
+            if (tag == name || (!resolved_alt.empty() && resolved_alt == name)) {
+                if (found) {
+                    ovr->Tags.erase(ovr->Tags.begin() + ptrdiff_t(i));
+                    --i;
+                } else {
+                    if (!ovr->Tags[i].Params.empty())
+                        ovr->Tags[i].Params[0].Set(value);
+                    found = true;
+                }
+            }
+        }
+        if (!found)
+            ovr->AddTag(insert);
+
+        line->UpdateText(blocks);
+        blocks = line->ParseTags();
+        return int(line->Text.get().size()) - int(before_len);
+    }
+};
+
+QString colorToHex(agi::Color const &c) {
+    return QStringLiteral("#%1%2%3")
+        .arg(int(c.r), 2, 16, QChar('0'))
+        .arg(int(c.g), 2, 16, QChar('0'))
+        .arg(int(c.b), 2, 16, QChar('0'))
+        .toUpper();
+}
+
+agi::Color styleColorForKind(AssStyle const &style, int kind) {
+    switch (kind) {
+    case 0: return style.primary;
+    case 1: return style.secondary;
+    case 2: return style.outline;
+    default: return style.shadow;
+    }
+}
+
+const char *colorTagForKind(int kind) {
+    static constexpr const char *kTags[4] = {"\\1c", "\\2c", "\\3c", "\\4c"};
+    return kTags[std::clamp(kind, 0, 3)];
+}
+
+const char *colorAltTagForKind(int kind) {
+    return kind == 0 ? "\\c" : "";
+}
+
+const char *alphaTagForKind(int kind) {
+    static constexpr const char *kTags[4] = {"\\1a", "\\2a", "\\3a", "\\4a"};
+    return kTags[std::clamp(kind, 0, 3)];
 }
 
 /// Keeps in_self_commit_ balanced even if Commit ever throws.
@@ -280,6 +376,8 @@ void EditBoxViewModel::reload() {
     emit marginRChanged();
     emit marginVChanged();
     emit mixChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
 }
 
 void EditBoxViewModel::resetCoalescing() {
@@ -318,8 +416,11 @@ void EditBoxViewModel::onFileCommitted(int type, const AssDialogue *) {
         return;
 
     // Style names may have changed even though the line list did not.
-    if (type == AssFile::COMMIT_NEW || (type & AssFile::COMMIT_STYLES))
+    if (type == AssFile::COMMIT_NEW || (type & AssFile::COMMIT_STYLES)) {
         refreshAvailableStyles();
+        ++formatting_revision_;
+        emit formattingStateChanged();
+    }
 
     // Structural changes (line inserted/deleted/reordered) invalidate the grid
     // model's row index. The grid rebuilds it in its own AnnounceCommit slot,
@@ -512,6 +613,8 @@ void EditBoxViewModel::setText(const QString &value) {
     commitEdit(QStringLiteral("Edit text"), AssFile::COMMIT_DIAG_TEXT,
                targets.size() > 1 ? nullptr : targets.first(), kFieldText);
     emit textChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
 }
 
 int EditBoxViewModel::editorCursorByteOffset() const {
@@ -524,37 +627,266 @@ void EditBoxViewModel::setEditorCursorPosition(int position) {
         return;
     editor_cursor_position_ = position;
     emit editorCursorPositionChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
+}
+
+QVariantMap EditBoxViewModel::formattingStateAt(int selStart) const {
+    AssDialogue *line = active();
+    AssStyle defaultStyle;
+    const AssStyle *style = (line && file_) ? file_->GetStyle(line->Style) : nullptr;
+    if (!style)
+        style = &defaultStyle;
+
+    bool bold = style->bold;
+    bool italic = style->italic;
+    bool underline = style->underline;
+    bool strikeout = style->strikeout;
+    std::string fontName = style->font;
+    double fontSize = style->fontsize;
+    agi::Color colors[4] = {style->primary, style->secondary, style->outline, style->shadow};
+
+    if (line) {
+        const QString lineQ = toQString(line->Text.get());
+        const int bytePos = utf16ToByteOffset(lineQ, selStart);
+        const int normPos = normalizePos(line->Text.get(), bytePos);
+        ParsedLine parsed(line);
+        const int blockn = parsed.blockAtPos(normPos);
+        bold = parsed.getValue(blockn, bold, "\\b");
+        italic = parsed.getValue(blockn, italic, "\\i");
+        underline = parsed.getValue(blockn, underline, "\\u");
+        strikeout = parsed.getValue(blockn, strikeout, "\\s");
+        fontName = parsed.getValue(blockn, fontName, "\\fn");
+        fontSize = parsed.getValue(blockn, fontSize, "\\fs");
+        for (int kind = 0; kind < 4; ++kind) {
+            agi::Color c = parsed.getValue(blockn, colors[kind],
+                                           colorTagForKind(kind), colorAltTagForKind(kind));
+            const int a = parsed.getValue(blockn, int(colors[kind].a),
+                                          alphaTagForKind(kind), "\\alpha");
+            c.a = static_cast<unsigned char>(std::clamp(a, 0, 255));
+            colors[kind] = c;
+        }
+    }
+
+    return QVariantMap{
+        {QStringLiteral("bold"), bold},
+        {QStringLiteral("italic"), italic},
+        {QStringLiteral("underline"), underline},
+        {QStringLiteral("strikeout"), strikeout},
+        {QStringLiteral("fontName"), toQString(fontName)},
+        {QStringLiteral("fontSize"), int(std::lround(fontSize))},
+        {QStringLiteral("color0Hex"), colorToHex(colors[0])},
+        {QStringLiteral("color1Hex"), colorToHex(colors[1])},
+        {QStringLiteral("color2Hex"), colorToHex(colors[2])},
+        {QStringLiteral("color3Hex"), colorToHex(colors[3])},
+        {QStringLiteral("color0Opacity"), 255 - int(colors[0].a)},
+        {QStringLiteral("color1Opacity"), 255 - int(colors[1].a)},
+        {QStringLiteral("color2Opacity"), 255 - int(colors[2].a)},
+        {QStringLiteral("color3Opacity"), 255 - int(colors[3].a)},
+    };
+}
+
+bool EditBoxViewModel::toggleFormattingTag(const QString &tag, int selStart, int selEnd) {
+    AssDialogue *line = active();
+    if (!line)
+        return false;
+
+    bool AssStyle::*field = nullptr;
+    QString desc;
+    if (tag == QLatin1String("\\b")) {
+        field = &AssStyle::bold;
+        desc = QStringLiteral("toggle bold");
+    } else if (tag == QLatin1String("\\i")) {
+        field = &AssStyle::italic;
+        desc = QStringLiteral("toggle italic");
+    } else if (tag == QLatin1String("\\u")) {
+        field = &AssStyle::underline;
+        desc = QStringLiteral("toggle underline");
+    } else if (tag == QLatin1String("\\s")) {
+        field = &AssStyle::strikeout;
+        desc = QStringLiteral("toggle strikeout");
+    } else {
+        return false;
+    }
+
+    const QString oldQ = toQString(line->Text.get());
+    int u16Start = std::clamp(selStart, 0, int(oldQ.size()));
+    int u16End = std::clamp(selEnd, 0, int(oldQ.size()));
+    if (u16Start > u16End)
+        std::swap(u16Start, u16End);
+
+    const int selStartBytes = utf16ToByteOffset(oldQ, u16Start);
+    const int selEndBytes = utf16ToByteOffset(oldQ, u16End);
+    const int normStart = normalizePos(line->Text.get(), selStartBytes);
+    const int normEnd = normalizePos(line->Text.get(), selEndBytes);
+
+    AssStyle const *const style = file_ ? file_->GetStyle(line->Style) : nullptr;
+    bool state = style ? style->*field : AssStyle().*field;
+
+    ParsedLine parsed(line);
+    const int blockn = parsed.blockAtPos(normStart);
+    const std::string tagStr = toStdString(tag);
+    state = parsed.getValue(blockn, state, tagStr);
+
+    const int shift = parsed.setTag(tagStr, state ? "0" : "1", normStart, selStartBytes);
+    if (selStartBytes != selEndBytes)
+        parsed.setTag(tagStr, state ? "1" : "0", normEnd, selEndBytes + shift);
+
+    resetCoalescing();
+    commitEdit(desc, AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
+    resetCoalescing();
+
+    const QString result = toQString(line->Text.get());
+    const int newStart = byteOffsetToUtf16(result, selStartBytes + shift);
+    const int newEnd = byteOffsetToUtf16(result, selEndBytes + shift);
+    editor_cursor_position_ = newEnd;
+    emit editorCursorPositionChanged();
+    emit textChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
+    emit textFormattingApplied(result, newStart, newEnd);
+    return true;
+}
+
+bool EditBoxViewModel::applyFontTags(const QString &fontName, int fontSize,
+                                     int selStart, int selEnd) {
+    AssDialogue *line = active();
+    if (!line)
+        return false;
+
+    const QString trimmedFamily = fontName.trimmed();
+    const QString oldQ = toQString(line->Text.get());
+    int u16Start = std::clamp(selStart, 0, int(oldQ.size()));
+    int u16End = std::clamp(selEnd, 0, int(oldQ.size()));
+    if (u16Start > u16End)
+        std::swap(u16Start, u16End);
+
+    const int selStartBytes = utf16ToByteOffset(oldQ, u16Start);
+    const int selEndBytes = utf16ToByteOffset(oldQ, u16End);
+    const int normStart = normalizePos(line->Text.get(), selStartBytes);
+
+    AssStyle defaultStyle;
+    const AssStyle *style = file_ ? file_->GetStyle(line->Style) : nullptr;
+    if (!style)
+        style = &defaultStyle;
+
+    ParsedLine parsed(line);
+    const int blockn = parsed.blockAtPos(normStart);
+    const std::string currentFont = parsed.getValue(blockn, style->font, "\\fn");
+    const int currentSize = int(std::lround(parsed.getValue(blockn, style->fontsize, "\\fs")));
+
+    const std::string beforeText = line->Text.get();
+    int shift = 0;
+    if (!trimmedFamily.isEmpty() && toStdString(trimmedFamily) != currentFont)
+        shift += parsed.setTag("\\fn", toStdString(trimmedFamily), normStart, selStartBytes + shift);
+    if (fontSize > 0 && fontSize != currentSize)
+        shift += parsed.setTag("\\fs", std::to_string(fontSize), normStart, selStartBytes + shift);
+
+    if (line->Text.get() == beforeText)
+        return false;
+
+    resetCoalescing();
+    commitEdit(QStringLiteral("set font"), AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
+    resetCoalescing();
+
+    const QString result = toQString(line->Text.get());
+    const int newStart = byteOffsetToUtf16(result, selStartBytes + shift);
+    const int newEnd = byteOffsetToUtf16(result, selEndBytes + shift);
+    editor_cursor_position_ = newEnd;
+    emit editorCursorPositionChanged();
+    emit textChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
+    emit textFormattingApplied(result, newStart, newEnd);
+    return true;
+}
+
+bool EditBoxViewModel::setColorTag(int kind, const QString &hex, int opacity,
+                                   int selStart, int selEnd) {
+    AssDialogue *line = active();
+    if (!line || kind < 0 || kind >= 4)
+        return false;
+
+    const QColor qcolor(hex);
+    if (!qcolor.isValid())
+        return false;
+
+    const int assAlpha = std::clamp(255 - opacity, 0, 255);
+    const agi::Color newColor(static_cast<unsigned char>(qcolor.red()),
+                              static_cast<unsigned char>(qcolor.green()),
+                              static_cast<unsigned char>(qcolor.blue()),
+                              static_cast<unsigned char>(assAlpha));
+
+    const QString oldQ = toQString(line->Text.get());
+    int u16Start = std::clamp(selStart, 0, int(oldQ.size()));
+    int u16End = std::clamp(selEnd, 0, int(oldQ.size()));
+    if (u16Start > u16End)
+        std::swap(u16Start, u16End);
+
+    const int selStartBytes = utf16ToByteOffset(oldQ, u16Start);
+    const int selEndBytes = utf16ToByteOffset(oldQ, u16End);
+    const int normStart = normalizePos(line->Text.get(), selStartBytes);
+
+    AssStyle defaultStyle;
+    const AssStyle *style = file_ ? file_->GetStyle(line->Style) : nullptr;
+    if (!style)
+        style = &defaultStyle;
+
+    ParsedLine parsed(line);
+    const int blockn = parsed.blockAtPos(normStart);
+    const int initialAlpha = parsed.getValue(blockn, int(styleColorForKind(*style, kind).a),
+                                             alphaTagForKind(kind), "\\alpha");
+
+    const std::string beforeText = line->Text.get();
+    int shift = parsed.setTag(colorTagForKind(kind), newColor.GetAssOverrideFormatted(),
+                              normStart, selStartBytes, colorAltTagForKind(kind));
+    if (int(newColor.a) != initialAlpha) {
+        shift += parsed.setTag(alphaTagForKind(kind), agi::format("&H%02X&", int(newColor.a)),
+                               normStart, selStartBytes + shift);
+    }
+
+    if (line->Text.get() == beforeText)
+        return false;
+
+    resetCoalescing();
+    commitEdit(QStringLiteral("set color"), AssFile::COMMIT_DIAG_TEXT, line, kFieldText);
+    resetCoalescing();
+
+    const QString result = toQString(line->Text.get());
+    const int newStart = byteOffsetToUtf16(result, selStartBytes + shift);
+    const int newEnd = byteOffsetToUtf16(result, selEndBytes + shift);
+    editor_cursor_position_ = newEnd;
+    emit editorCursorPositionChanged();
+    emit textChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
+    emit colorTagInserted(result, newEnd);
+    emit textFormattingApplied(result, newStart, newEnd);
+    return true;
 }
 
 void EditBoxViewModel::insertColorTag(int kind) {
     AssDialogue *line = active();
-    if (!line)
+    if (!line || kind < 0 || kind >= 4)
         return;
 
-    static const char *const tags[4] = {"\\1c", "\\2c", "\\3c", "\\4c"};
-    static const char *const aliases[4] = {"\\c", "", "", ""};
-    if (kind < 0 || kind >= 4)
-        return;
-
+    AssStyle defaultStyle;
     AssStyle const *style = file_ ? file_->GetStyle(line->Style) : nullptr;
-    agi::Color color;
-    switch (kind) {
-    case 0: color = style ? style->primary : AssStyle().primary; break;
-    case 1: color = style ? style->secondary : AssStyle().secondary; break;
-    case 2: color = style ? style->outline : AssStyle().outline; break;
-    default: color = style ? style->shadow : AssStyle().shadow; break;
-    }
+    if (!style)
+        style = &defaultStyle;
 
+    const agi::Color color = styleColorForKind(*style, kind);
     const QString old_text = toQString(line->Text.get());
-    const size_t cursor = size_t(utf16ToByteOffset(old_text, editor_cursor_position_));
-    size_t new_cursor = cursor;
-    const std::string new_text = applyColorTag(line->Text.get(), cursor, tags[kind],
-                                               aliases[kind], color.GetAssOverrideFormatted(),
-                                               &new_cursor);
-    if (new_text == line->Text.get())
+    const int cursorBytes = utf16ToByteOffset(old_text, editor_cursor_position_);
+    const int normPos = normalizePos(line->Text.get(), cursorBytes);
+
+    ParsedLine parsed(line);
+    const std::string beforeText = line->Text.get();
+    const int shift = parsed.setTag(colorTagForKind(kind), color.GetAssOverrideFormatted(),
+                                    normPos, cursorBytes, colorAltTagForKind(kind));
+    if (line->Text.get() == beforeText)
         return;
 
-    line->Text = new_text;
     // A colour command is always its own undo step, not folded into the text
     // edit that happened just before it.
     resetCoalescing();
@@ -562,9 +894,12 @@ void EditBoxViewModel::insertColorTag(int kind) {
     resetCoalescing();
 
     const QString result = toQString(line->Text.get());
-    const int new_position = byteOffsetToUtf16(result, int(new_cursor));
-    setEditorCursorPosition(new_position);
+    const int new_position = byteOffsetToUtf16(result, cursorBytes + shift);
+    editor_cursor_position_ = new_position;
+    emit editorCursorPositionChanged();
     emit textChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
     emit colorTagInserted(result, new_position);
 }
 
@@ -833,6 +1168,8 @@ void EditBoxViewModel::setStyle(const QString &value) {
     commitMetadata(QStringLiteral("Edit style"), kFieldStyle, targets);
     emit styleChanged();
     emit mixChanged();
+    ++formatting_revision_;
+    emit formattingStateChanged();
 }
 
 QString EditBoxViewModel::actor() const {
