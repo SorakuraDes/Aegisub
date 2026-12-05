@@ -127,6 +127,7 @@ public:
     agi::vfr::Framerate providerFramerateSnapshot() const;
     agi::vfr::Framerate effectiveFramerateSnapshot() const;
     bool decodeRawFrame(int frame, VideoFrame &output) const;
+    bool decodeFrame(int frame, bool withSubtitles, VideoFrame &output) const;
     int videoWidth() const;
     int videoHeight() const;
     double sourceDisplayAspectRatio() const;

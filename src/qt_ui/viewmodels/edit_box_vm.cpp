@@ -56,6 +56,10 @@ int utf16ToByteOffset(QString const &text, int cursor) {
 int byteOffsetToUtf16(QString const &text, int offset) {
     const QByteArray bytes = text.toUtf8();
     offset = std::clamp(offset, 0, int(bytes.size()));
+    while (offset > 0 && offset < int(bytes.size())
+           && (static_cast<unsigned char>(bytes.at(offset)) & 0xC0) == 0x80) {
+        --offset;
+    }
     return QString::fromUtf8(bytes.left(offset)).size();
 }
 
@@ -627,6 +631,13 @@ int EditBoxViewModel::editorCursorByteOffset() const {
     return utf16ToByteOffset(text(), editor_cursor_position_);
 }
 
+std::pair<int, int> EditBoxViewModel::editorSelectionByteRange() const {
+    const QString current = text();
+    const int start = utf16ToByteOffset(current, editor_selection_start_);
+    const int end = utf16ToByteOffset(current, editor_selection_end_);
+    return {std::min(start, end), std::max(start, end)};
+}
+
 void EditBoxViewModel::setEditorCursorPosition(int position) {
     position = std::max(0, position);
     if (position == editor_cursor_position_)
@@ -635,6 +646,26 @@ void EditBoxViewModel::setEditorCursorPosition(int position) {
     emit editorCursorPositionChanged();
     ++formatting_revision_;
     emit formattingStateChanged();
+}
+
+void EditBoxViewModel::setEditorSelection(int start, int end) {
+    const int limit = int(text().size());
+    const int normStart = std::clamp(std::min(start, end), 0, limit);
+    const int normEnd = std::clamp(std::max(start, end), 0, limit);
+    if (normStart == editor_selection_start_ && normEnd == editor_selection_end_)
+        return;
+    editor_selection_start_ = normStart;
+    editor_selection_end_ = normEnd;
+    emit editorSelectionChanged();
+}
+
+void EditBoxViewModel::setAutomationTextSelection(int anchorByte, int cursorByte) {
+    const QString current = text();
+    const int utf16Anchor = byteOffsetToUtf16(current, anchorByte);
+    const int utf16Cursor = byteOffsetToUtf16(current, cursorByte);
+    setEditorSelection(utf16Anchor, utf16Cursor);
+    setEditorCursorPosition(utf16Cursor);
+    emit textSelectionRequested(utf16Anchor, utf16Cursor);
 }
 
 QVariantMap EditBoxViewModel::formattingStateAt(int selStart) const {

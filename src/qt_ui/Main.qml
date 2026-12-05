@@ -1917,7 +1917,21 @@ ApplicationWindow {
                 color: themeVM.onSurfaceVariant
             }
 
-            Item { Layout.fillWidth: true }
+            Label {
+                objectName: "mainStatusTextLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: automationVM.statusText
+                font.pixelSize: 11
+                color: themeVM.onSurface
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignLeft
+            }
+
+            Item {
+                Layout.fillWidth: true
+                visible: automationVM.statusText.length === 0
+            }
 
             Label {
                 text: documentVM.encoding + " | Aegisub " + appInfo.version

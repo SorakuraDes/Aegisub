@@ -27,6 +27,7 @@ struct AutomationJob {
     std::optional<QVariantMap> answer;
     QString title;
     QString task;
+    std::optional<QString> statusText;
     QList<QPair<int, QString>> log;
     double progress = 0;
 

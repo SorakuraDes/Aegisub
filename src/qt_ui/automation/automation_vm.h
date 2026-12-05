@@ -9,6 +9,7 @@
 class AssFile;
 class AudioViewModel;
 class DocumentViewModel;
+class EditBoxViewModel;
 class SubtitleGridModel;
 class TranslationService;
 class VideoViewModel;
@@ -27,6 +28,7 @@ class AutomationViewModel final : public QObject {
     Q_PROPERTY(QString progressTask READ progressTask NOTIFY operationChanged)
     Q_PROPERTY(double progressValue READ progressValue NOTIFY operationChanged)
     Q_PROPERTY(QString progressLog READ progressLog NOTIFY operationChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QVariantList exportFilters READ exportFilters NOTIFY exportFiltersChanged)
     Q_PROPERTY(QStringList exportEncodings READ exportEncodings CONSTANT)
     Q_PROPERTY(QString exportEncoding READ exportEncoding NOTIFY exportFiltersChanged)
@@ -36,7 +38,8 @@ class AutomationViewModel final : public QObject {
     Q_PROPERTY(bool transformFramerateOutputIsVfr READ transformFramerateOutputIsVfr NOTIFY transformFramerateDefaultsChanged)
 public:
     AutomationViewModel(AssFile &file, SubtitleGridModel &grid, DocumentViewModel &document,
-                        VideoViewModel &video, AudioViewModel &audio, TranslationService &i18n);
+                        VideoViewModel &video, AudioViewModel &audio, TranslationService &i18n,
+                        EditBoxViewModel *editBox = nullptr);
     ~AutomationViewModel() override;
 
     QVariantList scripts() const;
@@ -58,6 +61,8 @@ public:
     QString progressTask() const;
     double progressValue() const;
     QString progressLog() const;
+    QString statusText() const;
+    Q_INVOKABLE void clearStatusText();
     QVariantList exportFilters() const;
     QStringList exportEncodings() const;
     QString exportEncoding() const;
@@ -82,6 +87,7 @@ signals:
     void scriptsChanged();
     void menuChanged();
     void executionError(const QString &message);
+    void statusTextChanged();
 
 private:
     struct Impl;
@@ -89,6 +95,7 @@ private:
     void refresh();
     void rebuildMenu(bool validate);
     void pollOperation();
+    void setStatusText(const QString &text);
     bool reportError(const QString &name, const QString &error);
 };
 

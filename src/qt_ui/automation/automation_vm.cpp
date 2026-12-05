@@ -13,8 +13,10 @@
 #include "lua_runtime.h"
 #include "commit_bridge.h"
 #include "qt_path.h"
+#include "video_frame.h"
 #include "viewmodels/audio_vm.h"
 #include "viewmodels/document_vm.h"
+#include "viewmodels/edit_box_vm.h"
 #include "viewmodels/subtitle_grid_model.h"
 #include "viewmodels/translation_service.h"
 #include "viewmodels/video_vm.h"
@@ -256,6 +258,8 @@ struct AutomationViewModel::Impl {
     VideoViewModel &video;
     AudioViewModel &audio;
     TranslationService &i18n;
+    EditBoxViewModel *editBox = nullptr;
+    AutomationViewModel *owner = nullptr;
     std::vector<Entry> entries;
     QVariantList menu;
     bool busy = false;
@@ -265,6 +269,8 @@ struct AutomationViewModel::Impl {
     agi::signal::Connection commitConnection;
     quint64 revision = 0;
     QTimer pollTimer{nullptr};
+    QTimer statusTimer{nullptr};
+    QString statusText;
     QElapsedTimer elapsed;
     std::shared_ptr<AutomationJob> job;
     std::thread worker;
@@ -342,6 +348,30 @@ struct AutomationViewModel::Impl {
         h.fileName = [this] { return QFileInfo(document.filePath()).fileName(); };
         h.progressTask = [log = h.log](const QString &msg) { log(3, msg); };
         h.progressTitle = h.progressTask;
+        h.currentFrame = [this]() -> std::optional<int> {
+            return video.hasVideo() ? std::optional<int>(video.currentFrame()) : std::nullopt;
+        };
+        h.getFrame = [this](int frameNumber, bool withSubtitles) -> std::shared_ptr<VideoFrame> {
+            if (!video.hasVideo()) return nullptr;
+            auto frame = std::make_shared<VideoFrame>();
+            return video.decodeFrame(frameNumber, withSubtitles, *frame) ? frame : nullptr;
+        };
+        h.audioSelection = [this]() -> std::optional<std::pair<int, int>> {
+            if (!audio.hasAudio() || grid.activeRow() < 0) return std::nullopt;
+            const int start = audio.activeStartMs();
+            const int end = audio.activeEndMs();
+            if (start < 0 || end <= start) return std::nullopt;
+            return std::pair{start, end};
+        };
+        h.setStatusText = [this, log = h.log](const QString &msg) {
+            if (!msg.isEmpty()) log(3, msg);
+            if (owner) owner->setStatusText(msg);
+        };
+        h.getTextCursor = [this] { return editBox ? editBox->editorCursorByteOffset() : 0; };
+        h.getTextSelection = [this] {
+            return editBox ? editBox->editorSelectionByteRange() : std::pair<int, int>{0, 0};
+        };
+        h.isModified = [this] { return document.dirty(); };
         return h;
     }
 
@@ -352,6 +382,8 @@ struct AutomationViewModel::Impl {
         const auto live = host(scriptPath);
         const auto frames = live.keyframes();
         const auto size = live.videoSize();
+        const auto frame = live.currentFrame();
+        const auto audioSel = live.audioSelection();
         const auto props = properties();
         const auto paths = projectPaths();
         const auto filename = live.fileName();
@@ -368,6 +400,30 @@ struct AutomationViewModel::Impl {
         h.properties = [props] { return props; };
         h.decodePath = [paths](const QString &path) { return pathString(paths.Decode(path.toStdString())); };
         h.fileName = [filename] { return filename; };
+        h.currentFrame = [frame] { return frame; };
+        h.getFrame = [state, getFrame = live.getFrame](int frameNumber, bool withSubtitles) -> std::shared_ptr<VideoFrame> {
+            auto result = std::make_shared<std::shared_ptr<VideoFrame>>();
+            const auto reply = state->ask({AutomationJob::Kind::Gui, {}, [result, getFrame, frameNumber, withSubtitles] {
+                *result = getFrame(frameNumber, withSubtitles);
+            }});
+            return reply.contains(QStringLiteral("ok")) ? *result : nullptr;
+        };
+        h.audioSelection = [audioSel] { return audioSel; };
+        h.getTextCursor = [state, read = live.getTextCursor] {
+            auto result = std::make_shared<int>(0);
+            const auto reply = state->ask({AutomationJob::Kind::Gui, {}, [result, read] { *result = read(); }});
+            return reply.contains(QStringLiteral("ok")) ? *result : 0;
+        };
+        h.getTextSelection = [state, read = live.getTextSelection] {
+            auto result = std::make_shared<std::pair<int, int>>(0, 0);
+            const auto reply = state->ask({AutomationJob::Kind::Gui, {}, [result, read] { *result = read(); }});
+            return reply.contains(QStringLiteral("ok")) ? *result : std::pair<int, int>{0, 0};
+        };
+        h.isModified = [state, read = live.isModified] {
+            auto result = std::make_shared<bool>(false);
+            const auto reply = state->ask({AutomationJob::Kind::Gui, {}, [result, read] { *result = read(); }});
+            return reply.contains(QStringLiteral("ok")) && *result;
+        };
         h.onGui = [state](std::function<void()> action) {
             state->ask({AutomationJob::Kind::Gui, {}, std::move(action)});
         };
@@ -390,6 +446,15 @@ struct AutomationViewModel::Impl {
             std::lock_guard lock(state->mutex);
             if (state->log.size() == 200) state->log.pop_front();
             state->log.push_back({level, (prefix.isEmpty() ? msg : prefix + QStringLiteral(": ") + msg).left(2048)});
+        };
+        h.setStatusText = [state, prefix](const QString &msg) {
+            std::lock_guard lock(state->mutex);
+            state->task = msg;
+            state->statusText = msg;
+            if (!msg.isEmpty()) {
+                if (state->log.size() == 200) state->log.pop_front();
+                state->log.push_back({3, (prefix.isEmpty() ? msg : prefix + QStringLiteral(": ") + msg).left(2048)});
+            }
         };
         h.allowDialogs = true;
         h.dialog = [state](const QVariantMap &model) { return state->ask({AutomationJob::Kind::Form, model, {}}); };
@@ -475,8 +540,9 @@ struct AutomationViewModel::Impl {
 };
 
 AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid, DocumentViewModel &document,
-                                         VideoViewModel &video, AudioViewModel &audio, TranslationService &i18n)
-: impl_(new Impl{file, grid, document, video, audio, i18n}) {
+                                         VideoViewModel &video, AudioViewModel &audio, TranslationService &i18n,
+                                         EditBoxViewModel *editBox)
+: impl_(new Impl{file, grid, document, video, audio, i18n, editBox, this}) {
     auto invalidate = [this] { impl_->menuDirty = true; };
     auto invalidateDocument = [this, invalidate] { ++impl_->revision; invalidate(); };
     impl_->commitConnection = file.AddCommitListener([invalidateDocument](int, const AssDialogue *) { invalidateDocument(); });
@@ -486,6 +552,9 @@ AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid,
     connect(&grid, &SubtitleGridModel::gridStructureUpdated, this, invalidateDocument);
     impl_->pollTimer.setInterval(16);
     connect(&impl_->pollTimer, &QTimer::timeout, this, &AutomationViewModel::pollOperation);
+    impl_->statusTimer.setSingleShot(true);
+    impl_->statusTimer.setInterval(10000);
+    connect(&impl_->statusTimer, &QTimer::timeout, this, &AutomationViewModel::clearStatusText);
     connect(&document, &DocumentViewModel::filePathChanged, this, invalidate);
     connect(&document, &DocumentViewModel::documentReloaded, this, &AutomationViewModel::reloadLocalScripts);
     connect(&video, &VideoViewModel::videoInfoChanged, this, invalidate);
@@ -516,6 +585,25 @@ QString AutomationViewModel::progressTitle() const { return impl_->shownTitle; }
 QString AutomationViewModel::progressTask() const { return impl_->shownTask; }
 double AutomationViewModel::progressValue() const { return impl_->shownProgress; }
 QString AutomationViewModel::progressLog() const { return impl_->shownLog; }
+QString AutomationViewModel::statusText() const { return impl_->statusText; }
+
+void AutomationViewModel::clearStatusText() {
+    impl_->statusTimer.stop();
+    if (impl_->statusText.isEmpty()) return;
+    impl_->statusText.clear();
+    emit statusTextChanged();
+}
+
+void AutomationViewModel::setStatusText(const QString &text) {
+    if (text.isEmpty()) {
+        clearStatusText();
+        return;
+    }
+    impl_->statusTimer.start(10000);
+    if (impl_->statusText == text) return;
+    impl_->statusText = text;
+    emit statusTextChanged();
+}
 
 void AutomationViewModel::cancelOperation() {
     if (!impl_->job) return;
@@ -550,15 +638,20 @@ void AutomationViewModel::pollOperation() {
     if (!job) return;
     std::optional<AutomationJob::Request> request;
     QList<QPair<int, QString>> newLogs;
+    std::optional<QString> newStatusText;
     bool dirty = false;
     {
         std::lock_guard lock(job->mutex);
         request = std::exchange(job->pending, std::nullopt);
         newLogs.swap(job->log);
+        newStatusText = std::exchange(job->statusText, std::nullopt);
         dirty = impl_->shownTitle != job->title || impl_->shownTask != job->task || impl_->shownProgress != job->progress;
         impl_->shownTitle = job->title;
         impl_->shownTask = job->task;
         impl_->shownProgress = job->progress;
+    }
+    if (newStatusText) {
+        setStatusText(*newStatusText);
     }
     if (!newLogs.isEmpty()) {
         for (const auto &[level, line] : newLogs) {
@@ -898,6 +991,10 @@ bool AutomationViewModel::runMacro(int id) {
             const int flags = snapshot.publish(impl_->file);
             if (flags) commit(&impl_->file, label, flags, -1, nullptr);
             if (flags || result.selection || result.active) impl_->grid.setAutomationSelection(rows, target);
+            if (result.textSelection && impl_->editBox) {
+                impl_->editBox->setAutomationTextSelection(result.textSelection->first,
+                                                           result.textSelection->second);
+            }
             return true;
             });
             guard.commit();

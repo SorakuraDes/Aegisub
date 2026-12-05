@@ -3,12 +3,14 @@
 #include "lua_ass_file.h"
 #include "qt_path.h"
 #include "version.h"
+#include "video_frame.h"
 
 #include <libaegisub/color.h>
 #include <libaegisub/lua/modules.h>
 #include <libaegisub/lua/script_reader.h>
 #include <libaegisub/lua/utils.h>
 
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -397,6 +399,7 @@ struct LuaScript::State {
     bool runningMacro = false;
     bool cancelled = false;
     int cancelledHookTicks = 0;
+    std::optional<std::pair<int, int>> stagedTextSelection;
 
     struct Invocation {
         State& state;
@@ -409,6 +412,7 @@ struct LuaScript::State {
             state.runningMacro = macro;
             state.cancelled = false;
             state.cancelledHookTicks = 0;
+            state.stagedTextSelection.reset();
         }
 
         ~Invocation()
@@ -417,6 +421,7 @@ struct LuaScript::State {
             state.invoking = false;
             state.runningMacro = false;
             state.undoLabel.clear();
+            state.stagedTextSelection.reset();
         }
     };
 
@@ -669,9 +674,243 @@ struct LuaScript::State {
         return 1;
     }
 
-    static int noValue(lua_State* L)
+    static int clipboardGet(lua_State* L)
     {
+        QString text;
+        bool ok = false;
+        auto read = [&] {
+            if (auto* clipboard = QGuiApplication::clipboard()) {
+                ok = true;
+                text = clipboard->text();
+            }
+        };
+        if (const auto& onGui = get(L).currentHost().onGui) onGui(read);
+        else read();
+        if (!ok || text.isEmpty()) {
+            lua_pushnil(L);
+            return 1;
+        }
+        pushString(L, text);
+        return 1;
+    }
+
+    static int clipboardSet(lua_State* L)
+    {
+        if (lua_type(L, 1) != LUA_TSTRING) return agi::lua::typerror(L, 1, "string");
+        const QString text = stringAt(L, 1);
+        bool succeeded = false;
+        auto write = [&] {
+            if (auto* clipboard = QGuiApplication::clipboard()) {
+                clipboard->setText(text);
+                succeeded = true;
+            }
+        };
+        if (const auto& onGui = get(L).currentHost().onGui) onGui(write);
+        else write();
+        lua_pushboolean(L, succeeded);
+        return 1;
+    }
+
+    static int clipboardInit(lua_State* L)
+    {
+        lua_createtable(L, 0, 2);
+        setFunction<clipboardGet>(L, "get");
+        setFunction<clipboardSet>(L, "set");
+        return 1;
+    }
+
+    static std::shared_ptr<VideoFrame>* checkVideoFrame(lua_State* L)
+    {
+        return static_cast<std::shared_ptr<VideoFrame>*>(luaL_checkudata(L, 1, "VideoFrame"));
+    }
+
+    static int frameWidth(lua_State* L)
+    {
+        const auto frame = *checkVideoFrame(L);
+        lua_pushinteger(L, static_cast<lua_Integer>(frame->width));
+        return 1;
+    }
+
+    static int frameHeight(lua_State* L)
+    {
+        const auto frame = *checkVideoFrame(L);
+        lua_pushinteger(L, static_cast<lua_Integer>(frame->height));
+        return 1;
+    }
+
+    static int framePixel(lua_State* L)
+    {
+        const auto frame = *checkVideoFrame(L);
+        const lua_Integer rawX = lua_tointeger(L, 2);
+        const lua_Integer rawY = lua_tointeger(L, 3);
+        if (rawX >= 0 && rawY >= 0
+            && static_cast<size_t>(rawX) < frame->width
+            && static_cast<size_t>(rawY) < frame->height) {
+            const size_t x = static_cast<size_t>(rawX);
+            const size_t y = frame->flipped
+                ? frame->height - 1 - static_cast<size_t>(rawY)
+                : static_cast<size_t>(rawY);
+            const size_t pos = y * frame->pitch + x * 4;
+            if (pos + 3 < frame->data.size()) {
+                lua_pushinteger(L, frame->data[pos + 2]);
+                lua_pushinteger(L, frame->data[pos + 1]);
+                lua_pushinteger(L, frame->data[pos]);
+                return 3;
+            }
+        }
         lua_pushnil(L);
+        return 1;
+    }
+
+    static int framePixelFormatted(lua_State* L)
+    {
+        const auto frame = *checkVideoFrame(L);
+        const lua_Integer rawX = lua_tointeger(L, 2);
+        const lua_Integer rawY = lua_tointeger(L, 3);
+        if (rawX >= 0 && rawY >= 0
+            && static_cast<size_t>(rawX) < frame->width
+            && static_cast<size_t>(rawY) < frame->height) {
+            const size_t x = static_cast<size_t>(rawX);
+            const size_t y = frame->flipped
+                ? frame->height - 1 - static_cast<size_t>(rawY)
+                : static_cast<size_t>(rawY);
+            const size_t pos = y * frame->pitch + x * 4;
+            if (pos + 3 < frame->data.size()) {
+                const agi::Color color(frame->data[pos + 2], frame->data[pos + 1],
+                                       frame->data[pos], frame->data[pos + 3]);
+                agi::lua::push_value(L, color.GetAssOverrideFormatted());
+                return 1;
+            }
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    static int frameData(lua_State* L)
+    {
+        const auto frame = *checkVideoFrame(L);
+        lua_pushlightuserdata(L, const_cast<unsigned char*>(frame->data.data()));
+        lua_pushinteger(L, static_cast<lua_Integer>(frame->pitch));
+        lua_pushboolean(L, frame->flipped);
+        return 3;
+    }
+
+    static int frameDestroy(lua_State* L)
+    {
+        checkVideoFrame(L)->~shared_ptr<VideoFrame>();
+        return 0;
+    }
+
+    static int getFrame(lua_State* L)
+    {
+        const auto& host = get(L).currentHost();
+        if (lua_gettop(L) == 0 || lua_isnoneornil(L, 1)) {
+            pushOptional(L, host.currentFrame ? host.currentFrame() : std::nullopt);
+            return 1;
+        }
+        if (!lua_isnumber(L, 1)) return agi::lua::typerror(L, 1, "number");
+        const int frameNumber = static_cast<int>(lua_tointeger(L, 1));
+        const bool withSubtitles = lua_gettop(L) >= 2 && lua_toboolean(L, 2);
+
+        if (luaL_newmetatable(L, "VideoFrame")) {
+            lua_pushvalue(L, -1);
+            lua_setfield(L, -2, "__index");
+            setFunction<frameWidth>(L, "width");
+            setFunction<frameHeight>(L, "height");
+            setFunction<framePixel>(L, "getPixel");
+            setFunction<framePixelFormatted>(L, "getPixelFormatted");
+            setFunction<frameData>(L, "data");
+            setFunction<frameDestroy>(L, "__gc");
+        }
+        lua_pop(L, 1);
+
+        std::shared_ptr<VideoFrame> frame = host.getFrame ? host.getFrame(frameNumber, withSubtitles) : nullptr;
+        if (frame) {
+            void* userData = lua_newuserdata(L, sizeof(std::shared_ptr<VideoFrame>));
+            new(userData) std::shared_ptr<VideoFrame>(std::move(frame));
+            luaL_getmetatable(L, "VideoFrame");
+            lua_setmetatable(L, -2);
+        }
+        else {
+            lua_pushnil(L);
+        }
+        return 1;
+    }
+
+    static int getAudioSelection(lua_State* L)
+    {
+        const auto& callback = get(L).currentHost().audioSelection;
+        if (auto range = callback ? callback() : std::nullopt) {
+            lua_pushinteger(L, range->first);
+            lua_pushinteger(L, range->second);
+            return 2;
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    static int setStatusText(lua_State* L)
+    {
+        const auto& callback = get(L).currentHost().setStatusText;
+        if (!callback) {
+            lua_pushnil(L);
+            return 1;
+        }
+        callback(checkedString(L, 1));
+        return 0;
+    }
+
+    static int getTextCursor(lua_State* L)
+    {
+        const auto& self = get(L);
+        if (self.stagedTextSelection) {
+            lua_pushinteger(L, self.stagedTextSelection->second + 1);
+            return 1;
+        }
+        const auto& callback = self.currentHost().getTextCursor;
+        lua_pushinteger(L, (callback ? callback() : 0) + 1);
+        return 1;
+    }
+
+    static int setTextCursor(lua_State* L)
+    {
+        if (!lua_isnumber(L, 1)) return agi::lua::typerror(L, 1, "number");
+        const int point = std::max(0, static_cast<int>(lua_tointeger(L, 1)) - 1);
+        get(L).stagedTextSelection = std::pair{point, point};
+        return 0;
+    }
+
+    static int getTextSelection(lua_State* L)
+    {
+        const auto& self = get(L);
+        int start = 0;
+        int end = 0;
+        if (self.stagedTextSelection) {
+            start = self.stagedTextSelection->first;
+            end = self.stagedTextSelection->second;
+        }
+        else if (const auto& callback = self.currentHost().getTextSelection) {
+            std::tie(start, end) = callback();
+        }
+        lua_pushinteger(L, std::min(start, end) + 1);
+        lua_pushinteger(L, std::max(start, end) + 1);
+        return 2;
+    }
+
+    static int setTextSelection(lua_State* L)
+    {
+        if (!lua_isnumber(L, 1)) return agi::lua::typerror(L, 1, "number");
+        if (!lua_isnumber(L, 2)) return agi::lua::typerror(L, 2, "number");
+        const int start = std::max(0, static_cast<int>(lua_tointeger(L, 1)) - 1);
+        const int end = std::max(0, static_cast<int>(lua_tointeger(L, 2)) - 1);
+        get(L).stagedTextSelection = std::pair{start, end};
+        return 0;
+    }
+
+    static int isModified(lua_State* L)
+    {
+        const auto& callback = get(L).currentHost().isModified;
+        lua_pushboolean(L, callback && callback());
         return 1;
     }
 
@@ -913,10 +1152,22 @@ struct LuaScript::State {
         setFunction<textExtents>(L, "text_extents");
         lua_pushcfunction(L, LuaAssFile::parseKaraokeData);
         lua_setfield(L, -2, "parse_karaoke_data");
-        setFunction<noValue>(L, "get_frame");
-        setFunction<noValue>(L, "get_audio_selection");
-        setFunction<progressText<&Host::progressTask>>(L, "set_status_text");
+        setFunction<clipboardInit>(L, "__init_clipboard");
+        setFunction<getFrame>(L, "get_frame");
+        setFunction<getAudioSelection>(L, "get_audio_selection");
+        setFunction<setStatusText>(L, "set_status_text");
 
+        lua_newtable(L);
+        setFunction<clipboardGet>(L, "get");
+        setFunction<clipboardSet>(L, "set");
+        lua_setfield(L, -2, "clipboard");
+        lua_newtable(L);
+        setFunction<getTextCursor>(L, "get_cursor");
+        setFunction<setTextCursor>(L, "set_cursor");
+        setFunction<getTextSelection>(L, "get_selection");
+        setFunction<setTextSelection>(L, "set_selection");
+        setFunction<isModified>(L, "is_modified");
+        lua_setfield(L, -2, "gui");
         lua_newtable(L);
         setFunction<log>(L, "out");
         lua_setfield(L, -2, "debug");
@@ -1140,10 +1391,14 @@ Outcome LuaScript::run(int macro, LuaAssFile& subs, const QVector<int>& selectio
         indexes.erase(std::unique(indexes.begin(), indexes.end()), indexes.end());
         result.selection = std::move(indexes);
     });
-    if (!result.cancelled && result.error.isEmpty()) result.undoLabel = self.undoLabel;
+    if (!result.cancelled && result.error.isEmpty()) {
+        result.undoLabel = self.undoLabel;
+        result.textSelection = self.stagedTextSelection;
+    }
     else {
         result.selection.reset();
         result.active.reset();
+        result.textSelection.reset();
     }
     return result;
 }

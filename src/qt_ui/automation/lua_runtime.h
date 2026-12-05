@@ -8,6 +8,9 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
+
+struct VideoFrame;
 
 namespace aegisub_qt::automation {
 
@@ -38,6 +41,13 @@ struct Host {
     std::function<QString()> fileName;
     std::function<QVariantMap(const QVariantMap&)> dialog;
     std::function<QStringList(const QVariantMap&)> chooseFile;
+    std::function<std::optional<int>()> currentFrame;
+    std::function<std::shared_ptr<VideoFrame>(int, bool)> getFrame;
+    std::function<std::optional<std::pair<int, int>>()> audioSelection;
+    std::function<void(const QString&)> setStatusText;
+    std::function<int()> getTextCursor;
+    std::function<std::pair<int, int>()> getTextSelection;
+    std::function<bool()> isModified;
     bool allowDialogs = false;
     std::function<void(std::function<void()>)> onGui;
     std::function<int()> traceLevel;
@@ -72,6 +82,7 @@ struct Outcome {
     // selection or active row unchanged; the caller resolves this on commit.
     std::optional<QVector<int>> selection;
     std::optional<int> active;
+    std::optional<std::pair<int, int>> textSelection;
     bool enabled = true;
     bool checked = false;
     QString description;

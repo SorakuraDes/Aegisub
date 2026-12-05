@@ -22,6 +22,7 @@
 #include "../qt_path.h"
 #include "../aegisub_core.h"
 #include "../ffmpegsource_common_qt.h"
+#include "../../video_frame.h"
 #include "../../video_provider_dummy.h"
 
 #include <QColor>
@@ -329,6 +330,22 @@ agi::vfr::Framerate VideoViewModel::effectiveFramerateSnapshot() const {
 
 bool VideoViewModel::decodeRawFrame(int frame, VideoFrame &output) const {
     return bridge_->DecodeFrameRaw(frame, output, nullptr);
+}
+
+bool VideoViewModel::decodeFrame(int frame, bool withSubtitles, VideoFrame &output) const {
+    if (!hasVideo())
+        return false;
+    if (!withSubtitles)
+        return bridge_->DecodeFrameRaw(frame, output, nullptr);
+    const int clamped = std::clamp(frame, 0, std::max(0, frameCount() - 1));
+    if (!bridge_->DecodeFrame(clamped, bridge_->TimeAtFrame(clamped), nullptr))
+        return false;
+    output.width = size_t(bridge_->FrameWidth());
+    output.height = size_t(bridge_->FrameHeight());
+    output.pitch = output.width * 4;
+    output.flipped = bridge_->FrameFlipped();
+    output.data = bridge_->FrameData();
+    return output.width > 0 && output.height > 0 && !output.data.empty();
 }
 int VideoViewModel::videoWidth() const { return bridge_->Width(); }
 double VideoViewModel::sourceDisplayAspectRatio() const { return bridge_->DisplayAspectRatio(); }

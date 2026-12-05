@@ -68,6 +68,8 @@ class EditBoxViewModel final : public QObject {
     /// keeps this up to date so hotkey commands can insert tags at the caret.
     Q_PROPERTY(int editorCursorPosition READ editorCursorPosition WRITE
                    setEditorCursorPosition NOTIFY editorCursorPositionChanged)
+    Q_PROPERTY(int editorSelectionStart READ editorSelectionStart NOTIFY editorSelectionChanged)
+    Q_PROPERTY(int editorSelectionEnd READ editorSelectionEnd NOTIFY editorSelectionChanged)
     Q_PROPERTY(int formattingRevision READ formattingRevision NOTIFY formattingStateChanged)
     Q_PROPERTY(bool callTipsEnabled READ callTipsEnabled NOTIFY callTipsEnabledChanged)
     Q_PROPERTY(bool timeEditOverwrite READ timeEditOverwrite NOTIFY timeEditOverwriteChanged)
@@ -144,7 +146,12 @@ public:
     QStringList availableStyles() const;
     int editorCursorPosition() const { return editor_cursor_position_; }
     int editorCursorByteOffset() const;
+    int editorSelectionStart() const { return editor_selection_start_; }
+    int editorSelectionEnd() const { return editor_selection_end_; }
+    std::pair<int, int> editorSelectionByteRange() const;
     void setEditorCursorPosition(int position);
+    Q_INVOKABLE void setEditorSelection(int start, int end);
+    void setAutomationTextSelection(int anchorByte, int cursorByte);
     /// Insert or update a colour override tag at the body caret:
     /// 0 = \1c/\c, 1 = \2c, 2 = \3c, 3 = \4c. The colour is the line style's
     /// effective colour and the edit is one COMMIT_DIAG_TEXT undo step.
@@ -194,6 +201,7 @@ signals:
     void styleEditorRequested(const QString &styleName);
     void availableStylesChanged();
     void editorCursorPositionChanged();
+    void editorSelectionChanged();
     void callTipsEnabledChanged();
     void timeEditOverwriteChanged();
     /// The colour tag edit wrote `text`; the body editor should reload it and
@@ -201,6 +209,7 @@ signals:
     void colorTagInserted(const QString &text, int cursorPosition);
     void formattingStateChanged();
     void textFormattingApplied(const QString &text, int selStart, int selEnd);
+    void textSelectionRequested(int anchor, int cursor);
 
     /// Emitted when the active line changed behind this view model's back
     /// (undo/redo or a commit from another editor). The QML edit box reloads
@@ -266,6 +275,8 @@ private:
 
     QStringList available_styles_;
     int editor_cursor_position_ = 0;
+    int editor_selection_start_ = 0;
+    int editor_selection_end_ = 0;
     int formatting_revision_ = 0;
 
     VideoViewModel *video_vm_ = nullptr;

@@ -6,6 +6,25 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 36B：Automation 4 缺失 Lua API 补全
+
+基线：Stage 36A 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **`aegisub.clipboard` / `aegisub.__init_clipboard`**：
+  - [lua_runtime.cpp](../src/qt_ui/automation/lua_runtime.cpp) 新增 `clipboardInit`、`clipboardGet`、`clipboardSet`，通过 `Host::onGui` 安全封送至 GUI 线程调用 `QGuiApplication::clipboard()`，支持 UTF-8 多字节文本与空剪贴板返回 `nil`，同时兼容 `require 'aegisub.clipboard'`（`automation/include/aegisub/clipboard.lua` 调用 `aegisub.__init_clipboard()`）与 `aegisub.clipboard.{get,set}` 直接访问。
+- **`aegisub.get_frame()` / `aegisub.get_frame(frame, withSubtitles)`**：
+  - [lua_runtime.h](../src/qt_ui/automation/lua_runtime.h) / [lua_runtime.cpp](../src/qt_ui/automation/lua_runtime.cpp)、[video_vm.h](../src/qt_ui/viewmodels/video_vm.h) / [video_vm.cpp](../src/qt_ui/viewmodels/video_vm.cpp) 与 [automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp) 替换 `noValue` 占位：无参调用在已加载视频时返回当前整型帧号（未加载时返回 `nil`），传帧号参数时在 GUI 线程解码并返回完整 `VideoFrame` userdata（`width`/`height`/`getPixel`/`getPixelFormatted`/`data`/`__gc`）。
+- **`aegisub.get_audio_selection()`**：
+  - `Host::audioSelection` 与 `LuaScript::State::getAudioSelection` 在音频已加载且存在有效活动行选区（`activeRow >= 0` 且 `end_ms > start_ms`）时返回 `(start_ms, end_ms)` 两个整数，否则返回 `nil`。
+- **`aegisub.gui.*`（`get_cursor`、`set_cursor`、`get_selection`、`set_selection`、`is_modified`）**：
+  - 对齐原版 `src/auto4_lua.cpp` 与 `automation/v4-docs/gui.txt` 契约：全部索引为 **1-based UTF-8 字节偏移**，支持宏运行期暂存（`stagedTextSelection`，含 `end < start` 反向选区与读回最新暂存值），仅在宏成功提交字幕与网格选区后才应用于 EditBox，失败或取消时自动丢弃。
+  - [edit_box_vm.h](../src/qt_ui/viewmodels/edit_box_vm.h) / [edit_box_vm.cpp](../src/qt_ui/viewmodels/edit_box_vm.cpp) 与 [EditBox.qml](../src/qt_ui/EditBox.qml) 同步 `editorSelectionStart`/`editorSelectionEnd` 并通过 `utf16ToByteOffset`/`byteOffsetToUtf16`（含 UTF-8 续字节边界回退对齐与代理对安全处理）实现多字节中文与 QML `TextArea` UTF-16 索引双向换算；[automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp) 通过 `Host::onGui` 将 `get_cursor`、`get_selection`、`is_modified` 同步封送到 GUI 线程执行，在 [main.cpp](../src/qt_ui/main.cpp) 传入 `&editBoxVM`。
+- **`aegisub.set_status_text(text)`**：
+  - [automation_job.h](../src/qt_ui/automation/automation_job.h)、[automation_vm.h](../src/qt_ui/automation/automation_vm.h) / [automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp) 与 [Main.qml](../src/qt_ui/Main.qml) 为宏运行期（同步更新 `progressTask`、`statusText` 与日志）及加载/空闲/宏结束后接入主窗口底部状态栏 `mainStatusTextLabel` 与 10 秒单次清除定时器（对齐原版 `FrameMain::StatusTimeout(..., 10000)`，传空串立即清除）。
+- **测试、构建与零 wx 审计**：
+  - 新增 [stage36b_integration_test.cpp](../src/qt_ui/stage36b_integration_test.cpp) 并注册到 [main.cpp](../src/qt_ui/main.cpp) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage36b-automation-api`，`--stage36b`），通过真实执行的 Lua 宏工作线程脚本自动化验证上述 5 组 API（含中文 UTF-8 与空值剪贴板、无视频/Dummy 视频跳转帧与 `VideoFrame`、无音频/Dummy 音频选区与边界、`aegisub.gui.*` 混排多字节换算/反向选区/脏状态/失败回滚、`set_status_text` 进度框+主状态栏+日志联动，以及跨线程/QML 零警告断言）。
+  - Qt 单目标与全量双轨构建（[qt-build.log](../.build-tools/stage36b/qt-build.log)、[full-build.log](../.build-tools/stage36b/full-build.log)）均 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **35/35 PASS**（[qt-tests.log](../.build-tools/stage36b/qt-tests.log)）；全量零 wx 审计（[wx-audit.log](../.build-tools/stage36b/wx-audit.log)）覆盖 **162/162** 个 Qt 编译单元与有效依赖记录、wx 头/宏/PCH、`0/8` `libwx*.a` 及 `5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）。
+
 ## Stage 36A：SubtitleGridModel 局部增量更新、鼠标左键拖拽多选与表头点击排序
 
 基线：Stage 35B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

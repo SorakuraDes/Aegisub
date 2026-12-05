@@ -138,6 +138,7 @@ Rectangle {
             textArea.text = editBoxVM.text
 
         editBoxVM.editorCursorPosition = textArea.cursorPosition
+        editBoxVM.setEditorSelection(textArea.selectionStart, textArea.selectionEnd)
     }
 
     function commitMargin(margin, value) {
@@ -930,6 +931,8 @@ Rectangle {
                     placeholderText: i18n.t("No line selected")
                     onTextChanged: if (editBox.editorReady && editBoxVM.text !== text) editBoxVM.text = text
                     onCursorPositionChanged: editBoxVM.editorCursorPosition = cursorPosition
+                    onSelectionStartChanged: editBoxVM.setEditorSelection(selectionStart, selectionEnd)
+                    onSelectionEndChanged: editBoxVM.setEditorSelection(selectionStart, selectionEnd)
 
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -1194,6 +1197,9 @@ Rectangle {
             textArea.text = text
             textArea.select(selStart, selEnd)
             textArea.forceActiveFocus()
+        }
+        function onTextSelectionRequested(anchor, cursor) {
+            textArea.select(anchor, cursor)
         }
         function onBodyEditorFocusRequested() {
             textArea.forceActiveFocus()
