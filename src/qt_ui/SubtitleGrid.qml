@@ -29,6 +29,15 @@ Rectangle {
     readonly property int openFoldStart: 1
     readonly property int closedFoldStart: 2
     readonly property int foldEnd: 4
+
+    // Values matching SubtitleGridModel::SortField.
+    readonly property int sortStart: 0
+    readonly property int sortEnd: 1
+    readonly property int sortStyle: 2
+    readonly property int sortActor: 3
+    readonly property int sortEffect: 4
+    readonly property int sortLayer: 5
+    readonly property int sortText: 6
     readonly property int colTime: Math.max(92, Math.ceil(gridMetrics.advanceWidth("0:00:00.00") + 4))
     readonly property int colLayer: 52
     readonly property int colStyle: 110
@@ -139,6 +148,69 @@ Rectangle {
         }
     }
 
+    component SortableHeaderCell: Item {
+        id: headerCell
+        property string labelText: ""
+        property int sortField: -1
+        property int horizontalAlign: Text.AlignLeft
+        readonly property bool sortable: sortField >= 0
+        readonly property bool isSorted: sortable && gridModel.lastSortField === sortField
+        readonly property bool hovered: headerMouse.containsMouse
+
+        implicitHeight: headerLabel.implicitHeight
+        implicitWidth: headerLabel.implicitWidth
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -2
+            radius: themeVM.radiusSmall
+            visible: headerCell.sortable && (headerCell.hovered || headerCell.isSorted)
+            color: headerCell.isSorted
+                ? Qt.rgba(themeVM.primary.r, themeVM.primary.g, themeVM.primary.b, 0.12)
+                : Qt.rgba(themeVM.onSurface.r, themeVM.onSurface.g, themeVM.onSurface.b, 0.06)
+        }
+
+        Label {
+            id: headerLabel
+            anchors.fill: parent
+            text: headerCell.labelText
+            font.pixelSize: 11
+            font.bold: true
+            horizontalAlignment: headerCell.horizontalAlign
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: headerCell.isSorted
+                ? themeVM.primary
+                : (grid.gridColors["Standard"] || themeVM.onSurfaceVariant)
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: -2
+            height: 2
+            visible: headerCell.isSorted
+            color: themeVM.primary
+        }
+
+        MouseArea {
+            id: headerMouse
+            anchors.fill: parent
+            enabled: headerCell.sortable
+            hoverEnabled: headerCell.sortable
+            cursorShape: headerCell.sortable ? Qt.PointingHandCursor : Qt.ArrowCursor
+            acceptedButtons: Qt.LeftButton
+            onClicked: {
+                grid.takeGridFocus()
+                gridModel.sortAllLines(headerCell.sortField)
+            }
+        }
+        ToolTip.visible: headerCell.sortable && headerMouse.containsMouse
+        ToolTip.delay: 450
+        ToolTip.text: i18n.t("Sort") + ": " + headerCell.labelText
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 8
@@ -162,71 +234,60 @@ Rectangle {
                     Layout.minimumWidth: grid.colFold
                     Layout.maximumWidth: grid.colFold
                 }
-                Label {
-                    text: "#"
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderRowNumber"
+                    labelText: "#"
                     Layout.minimumWidth: grid.colRow
                     Layout.maximumWidth: grid.colRow
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Start")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderStart"
+                    labelText: i18n.t("Start")
+                    sortField: grid.sortStart
                     Layout.preferredWidth: grid.colTime
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("End")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderEnd"
+                    labelText: i18n.t("End")
+                    sortField: grid.sortEnd
                     Layout.preferredWidth: grid.colTime
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Layer")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderLayer"
+                    labelText: i18n.t("Layer")
+                    sortField: grid.sortLayer
                     Layout.preferredWidth: grid.colLayer
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Style")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderStyle"
+                    labelText: i18n.t("Style")
+                    sortField: grid.sortStyle
                     Layout.preferredWidth: grid.colStyle
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Actor")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderActor"
+                    labelText: i18n.t("Actor")
+                    sortField: grid.sortActor
                     Layout.preferredWidth: grid.colActor
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Effect")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderEffect"
+                    labelText: i18n.t("Effect")
+                    sortField: grid.sortEffect
                     Layout.preferredWidth: grid.colEffect
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("CPS")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderCps"
+                    labelText: i18n.t("CPS")
+                    horizontalAlign: Text.AlignHCenter
                     Layout.minimumWidth: grid.colCps
                     Layout.maximumWidth: grid.colCps
-                    font.pixelSize: 11
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
-                Label {
-                    text: i18n.t("Text")
+                SortableHeaderCell {
+                    objectName: "subtitleGridHeaderText"
+                    labelText: i18n.t("Text")
+                    sortField: grid.sortText
                     Layout.fillWidth: true
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: grid.gridColors["Standard"] || themeVM.onSurfaceVariant
                 }
             }
         }
@@ -270,8 +331,11 @@ Rectangle {
             Connections {
                 target: gridModel
                 function onActiveRowChanged() {
-                    if (!listView.restoringScroll)
+                    if (!listView.restoringScroll && !gridMouseArea.dragging)
                         Qt.callLater(listView.locateActiveRow)
+                }
+                function onModelReset() {
+                    gridMouseArea.stopDrag()
                 }
             }
             onContentYChanged: {
@@ -282,12 +346,14 @@ Rectangle {
                 target: documentVM
                 function onDocumentAboutToReload() {
                     listView.restoringScroll = true
-                    // Cancel outstanding delegate requests against the old model.
+                    // Discard pooled delegates from the old document before clearing model.
+                    listView.reuseItems = false
                     listView.model = null
                 }
                 function onDocumentReloaded() {
                     // Native scroll_position already stores a visible index.
                     listView.savedVisibleRow = documentVM.gridScrollPosition()
+                    listView.reuseItems = true
                     listView.model = gridModel
                     Qt.callLater(listView.restoreScroll)
                 }
@@ -297,13 +363,192 @@ Rectangle {
             clip: true
             model: gridModel
             reuseItems: true
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: ScrollBar { z: 2 }
+
+            MouseArea {
+                id: gridMouseArea
+                objectName: "subtitleGridMouseArea"
+                anchors.fill: parent
+                z: 1
+                preventStealing: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+                property bool dragging: false
+                property real lastMouseY: 0
+                property int autoScrollDirection: 0
+                property int autoScrollStep: 4
+
+                function visibleRowAtY(y) {
+                    if (listView.count <= 0)
+                        return -1
+                    const raw = Math.floor((y + listView.contentY - listView.originY) / grid.rowHeight)
+                    return Math.max(0, Math.min(listView.count - 1, raw))
+                }
+
+                function hitVisibleRowAtY(y) {
+                    if (listView.count <= 0)
+                        return -1
+                    const raw = Math.floor((y + listView.contentY - listView.originY) / grid.rowHeight)
+                    if (raw < 0 || raw >= listView.count)
+                        return -1
+                    return raw
+                }
+
+                function updateAutoScroll(y) {
+                    if (!dragging || listView.count <= 0 || listView.contentHeight <= listView.height) {
+                        autoScrollDirection = 0
+                        autoScrollTimer.stop()
+                        return
+                    }
+                    const edgeMargin = Math.min(grid.rowHeight, Math.max(8, listView.height * 0.15))
+                    if (y < edgeMargin) {
+                        autoScrollDirection = -1
+                        autoScrollStep = Math.max(2, Math.min(24, Math.round((edgeMargin - y) * 0.35 + 4)))
+                        if (!autoScrollTimer.running)
+                            autoScrollTimer.start()
+                    } else if (y > listView.height - edgeMargin) {
+                        autoScrollDirection = 1
+                        autoScrollStep = Math.max(2, Math.min(24, Math.round((y - (listView.height - edgeMargin)) * 0.35 + 4)))
+                        if (!autoScrollTimer.running)
+                            autoScrollTimer.start()
+                    } else {
+                        autoScrollDirection = 0
+                        autoScrollTimer.stop()
+                    }
+                }
+
+                function stopDrag() {
+                    autoScrollDirection = 0
+                    autoScrollTimer.stop()
+                    if (dragging) {
+                        dragging = false
+                        gridModel.endDragSelection()
+                    }
+                }
+
+                onVisibleChanged: if (!visible) stopDrag()
+
+                onPressed: function(mouse) {
+                    if (mouse.button === Qt.RightButton) {
+                        grid.takeGridFocus()
+                        stopDrag()
+                        return
+                    }
+                    if (mouse.button !== Qt.LeftButton) {
+                        mouse.accepted = false
+                        return
+                    }
+                    const vis = hitVisibleRowAtY(mouse.y)
+                    if (vis < 0) {
+                        grid.takeGridFocus()
+                        mouse.accepted = false
+                        return
+                    }
+                    const rowItem = listView.itemAtIndex(vis)
+                    if (rowItem && rowItem.foldButton && rowItem.foldButton.visible) {
+                        const pt = gridMouseArea.mapToItem(rowItem.foldButton, mouse.x, mouse.y)
+                        if (pt.x >= 0 && pt.x <= rowItem.foldButton.width
+                            && pt.y >= 0 && pt.y <= rowItem.foldButton.height) {
+                            mouse.accepted = false
+                            return
+                        }
+                    }
+                    grid.takeGridFocus()
+                    lastMouseY = mouse.y
+                    dragging = true
+                    gridModel.beginDragSelection(vis,
+                                                 !!(mouse.modifiers & Qt.ControlModifier),
+                                                 !!(mouse.modifiers & Qt.ShiftModifier))
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!dragging || !(mouse.buttons & Qt.LeftButton))
+                        return
+                    lastMouseY = mouse.y
+                    const vis = visibleRowAtY(mouse.y)
+                    if (vis >= 0)
+                        gridModel.updateDragSelection(vis)
+                    updateAutoScroll(mouse.y)
+                }
+
+                onReleased: function(mouse) {
+                    if (mouse.button === Qt.LeftButton && dragging) {
+                        lastMouseY = mouse.y
+                        const vis = visibleRowAtY(mouse.y)
+                        stopDrag()
+                        if (vis >= 0) {
+                            listView.forceLayout()
+                            listView.positionViewAtIndex(vis, ListView.Contain)
+                        }
+                    }
+                }
+
+                onCanceled: stopDrag()
+
+                onClicked: function(mouse) {
+                    if (mouse.button !== Qt.RightButton)
+                        return
+                    grid.takeGridFocus()
+                    const vis = hitVisibleRowAtY(mouse.y)
+                    if (vis < 0)
+                        return
+                    const docRow = gridModel.docRowForVisibleRow(vis)
+                    if (docRow < 0)
+                        return
+                    const pos = listView.mapToItem(grid, mouse.x, mouse.y)
+                    rowMenu.contextDocRow = docRow
+                    if (!gridModel.isRowSelected(docRow))
+                        gridModel.selectSingle(docRow)
+                    rowMenu.popup(pos.x, pos.y)
+                }
+
+                onDoubleClicked: function(mouse) {
+                    stopDrag()
+                    if (mouse.button !== Qt.LeftButton)
+                        return
+                    if (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+                        return
+                    const vis = hitVisibleRowAtY(mouse.y)
+                    if (vis < 0)
+                        return
+                    const docRow = gridModel.docRowForVisibleRow(vis)
+                    if (docRow < 0)
+                        return
+                    gridModel.selectSingle(docRow)
+                    if (videoVM.hasVideo)
+                        videoVM.seekToActiveLine()
+                    if (audioVM.hasAudio)
+                        audioVM.centerOnActiveLine()
+                }
+            }
+
+            Timer {
+                id: autoScrollTimer
+                objectName: "subtitleGridAutoScrollTimer"
+                interval: 16
+                repeat: true
+                onTriggered: {
+                    if (!gridMouseArea.dragging || !gridMouseArea.pressed || gridMouseArea.autoScrollDirection === 0) {
+                        gridMouseArea.stopDrag()
+                        return
+                    }
+                    const minY = listView.originY
+                    const maxY = Math.max(minY, listView.originY + listView.contentHeight - listView.height)
+                    const nextY = Math.max(minY, Math.min(maxY, listView.contentY + gridMouseArea.autoScrollDirection * gridMouseArea.autoScrollStep))
+                    if (nextY !== listView.contentY)
+                        listView.contentY = nextY
+                    const vis = gridMouseArea.visibleRowAtY(gridMouseArea.lastMouseY)
+                    if (vis >= 0)
+                        gridModel.updateDragSelection(vis)
+                }
+            }
 
             delegate: Rectangle {
                 id: rowDelegate
                 objectName: "subtitleGridRow"
                 width: listView.width
                 height: grid.rowHeight
+                readonly property Item foldButton: foldMarker
                 readonly property int docRow: model.docRow
                 readonly property bool isActive: model.isActive
                 readonly property bool isSelected: model.isSelected
@@ -354,37 +599,6 @@ Rectangle {
                     visible: rowDelegate.isActive && grid.gridColors["Active Border"] !== undefined
                     color: "transparent"
                     border.color: grid.gridColors["Active Border"] || "transparent"
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: function(mouse) {
-                        // Clicking the grid takes keyboard focus away from the
-                        // EditBox fields so that Delete/Insert/Ctrl+D act on
-                        // rows, and Ctrl+A selects rows instead of text.
-                        grid.takeGridFocus()
-
-                        if (mouse.button === Qt.RightButton) {
-                            // Right-clicking a row that is already part of the
-                            // selection keeps that selection; otherwise make the
-                            // row the selection first.
-                            const pos = rowDelegate.mapToItem(grid, mouse.x, mouse.y)
-                            rowMenu.contextDocRow = rowDelegate.docRow
-                            if (!rowDelegate.isSelected)
-                                gridModel.selectSingle(rowMenu.contextDocRow)
-                            rowMenu.popup(pos.x, pos.y)
-                            return
-                        }
-
-                        if (mouse.modifiers & Qt.ShiftModifier)
-                            gridModel.selectRangeVisible(index)
-                        else if (mouse.modifiers & Qt.ControlModifier)
-                            gridModel.toggleSelect(rowDelegate.docRow)
-                        else
-                            gridModel.selectSingle(rowDelegate.docRow)
-                    }
                 }
 
                 RowLayout {

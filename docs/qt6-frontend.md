@@ -6,6 +6,23 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 36A：SubtitleGridModel 局部增量更新、鼠标左键拖拽多选与表头点击排序
+
+基线：Stage 35B 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **`SubtitleGridModel` 局部增量更新**：
+  - [subtitle_grid_model.h](../src/qt_ui/viewmodels/subtitle_grid_model.h) / [subtitle_grid_model.cpp](../src/qt_ui/viewmodels/subtitle_grid_model.cpp)：新增 `CachedRow` 行快照与 `syncIncrementalStructureAndFolds()` / `syncIncrementalContent()` / `emitDataChangedForVisibleRows()`，在单行或连续区间文本/时间/元数据提交（含 `single_line == nullptr` 的批量编辑）、行插入/复制/删除/合并/拆分、Folds 展开/收起及 `UndoManager::restored()` 时按旧/新可见行索引精准发射 `beginRemoveRows`/`endRemoveRows`、`beginInsertRows`/`endInsertRows` 与局部 `dataChanged`（消除常规操作的全量 `beginResetModel()`，仅在整文档 `refresh()`/`COMMIT_NEW` 或 `COMMIT_ORDER` 排序重排时回退重置）；`applySelection()` 改用选区对称差集发射局部 `SelectedRole` `dataChanged`。
+  - 新增 `gridStructureUpdated()` 信号并接入 [edit_box_vm.cpp](../src/qt_ui/viewmodels/edit_box_vm.cpp)、[audio_vm.cpp](../src/qt_ui/viewmodels/audio_vm.cpp)、[karaoke_vm.cpp](../src/qt_ui/viewmodels/karaoke_vm.cpp)、[visual_tools_vm.cpp](../src/qt_ui/viewmodels/visual_tools_vm.cpp) 与 [automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp)，确保在无 `modelReset` 的增量结构更新与撤销恢复后仍同步刷新 EditBox、音频起止、卡拉 OK 草稿、视觉工具覆盖层与自动化状态。
+  - [SubtitleGrid.qml](../src/qt_ui/SubtitleGrid.qml) 在 `onDocumentAboutToReload()` / `onDocumentReloaded()` 间暂时禁用 `reuseItems` 以清理上一文档的复用池绑定，防止跨文档复用保留旧 `docRow` 绑定；同文档增量更新保留 `reuseItems: true` 与当前滚动位置。
+- **鼠标左键拖拽多行选择与双击跳转（对齐 `src/base_grid.cpp`）**：
+  - `SubtitleGridModel` 新增 `isRowSelected()`、`beginDragSelection()`、`updateDragSelection()` 与 `endDragSelection()`，在拖拽期间维持锚点与 `[anchor, hoverRow]` 闭区间（跨折叠行同步选中隐藏行），并保留 `Ctrl`+点击/拖动追加反选与 `Shift`+点击/`Shift+↑/↓` 原有锚点语义。
+  - [SubtitleGrid.qml](../src/qt_ui/SubtitleGrid.qml) 在 `ListView` 上接入统一 `gridMouseArea`（`preventStealing: true`）与 `autoScrollTimer`：普通左键拖动跨行扫选、顶/底边缘平滑自动滚动，松手/取消/隐藏/清表可靠停止定时器；按下命中 `foldMarker` 时透传给折叠按钮，右键上下文菜单保留既有不破坏多选的弹出语义，左键双击（无修饰键）触发 `seekToActiveLine()` / `centerOnActiveLine()` 跳转视频与音频。
+- **表头点击排序（对齐 `src/command/grid.cpp`）**：
+  - `SubtitleGridModel` 新增 `lastSortField` 属性与 `lastSortFieldChanged()` 信号（`sortAllLines()` 更新并在文档重载/非排序提交/撤销时复位）；[SubtitleGrid.qml](../src/qt_ui/SubtitleGrid.qml) 抽象 `SortableHeaderCell` 为 `Start`、`End`、`Layer`、`Style`、`Actor`、`Effect`、`Text` 接入点击排序与高亮/下划线/Tooltip 反馈（保持表头紧凑高度与列宽），`#` 与 `CPS` 点击无副作用，单次 `COMMIT_ORDER` 提交可一步 `Ctrl+Z` 完整还原。
+- **测试、构建与零 wx 审计**：
+  - 新增 [stage36a_integration_test.cpp](../src/qt_ui/stage36a_integration_test.cpp) 并注册到 [main.cpp](../src/qt_ui/main.cpp) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage36a-grid-incremental-drag-sort`，`--stage36a`），覆盖 2200 行脚本的 `QSignalSpy`（`modelReset == 0`、精准 `rowsInserted`/`rowsRemoved`/`dataChanged`、折叠与长列表滚动不漂移）、鼠标左键跨折叠拖拽扫选/反向收缩/`Ctrl`/`Shift`/边缘自动滚动与定时器停止/折叠按钮/右键/双击，以及全部 7 个可排序列头排序与一步 `Ctrl+Z` 还原。
+  - Qt 单目标与全量双轨构建（[qt-build.log](../.build-tools/stage36a/qt-build.log)、[full-build.log](../.build-tools/stage36a/full-build.log)）均 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **34/34 PASS**（[qt-tests.log](../.build-tools/stage36a/qt-tests.log)）；全量零 wx 审计（[wx-audit.log](../.build-tools/stage36a/wx-audit.log)）覆盖 **161/161** 个 Qt 编译单元与有效依赖记录、wx 头/宏/PCH、`0/8` `libwx*.a` 及 `5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）。
+
 ## Stage 35B：Transform Framerate 导出滤镜、Resample 完整对齐与失配弹窗策略记忆
 
 基线：Stage 35A 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。

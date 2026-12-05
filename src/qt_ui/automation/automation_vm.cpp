@@ -483,6 +483,7 @@ AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid,
     connect(&grid, &SubtitleGridModel::selectionCountChanged, this, invalidate);
     connect(&grid, &SubtitleGridModel::activeRowChanged, this, invalidate);
     connect(&grid, &QAbstractItemModel::modelReset, this, invalidateDocument);
+    connect(&grid, &SubtitleGridModel::gridStructureUpdated, this, invalidateDocument);
     impl_->pollTimer.setInterval(16);
     connect(&impl_->pollTimer, &QTimer::timeout, this, &AutomationViewModel::pollOperation);
     connect(&document, &DocumentViewModel::filePathChanged, this, invalidate);

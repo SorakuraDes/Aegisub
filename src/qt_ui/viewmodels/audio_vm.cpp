@@ -108,6 +108,10 @@ AudioViewModel::AudioViewModel(AssFile *file, SubtitleGridModel *gridModel,
             refreshActiveTimes();
             emit activeTimesChanged();
         });
+        connect(grid_model_, &SubtitleGridModel::gridStructureUpdated, this, [this] {
+            refreshActiveTimes();
+            emit activeTimesChanged();
+        });
     }
 }
 

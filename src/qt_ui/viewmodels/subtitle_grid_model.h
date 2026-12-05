@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QString>
 
+#include <string>
 #include <vector>
 
 class AssDialogue;
@@ -40,6 +41,7 @@ class SubtitleGridModel final : public QAbstractListModel {
     Q_PROPERTY(bool selectionHasFolds READ selectionHasFolds NOTIFY selectionHasFoldsChanged)
     Q_PROPERTY(int tagDisplayMode READ tagDisplayMode WRITE setTagDisplayMode NOTIFY tagDisplayModeChanged)
     Q_PROPERTY(QString hideOverridesChar READ hideOverridesChar WRITE setHideOverridesChar NOTIFY hideOverridesCharChanged)
+    Q_PROPERTY(int lastSortField READ lastSortField NOTIFY lastSortFieldChanged)
 
 public:
     enum Roles {
@@ -93,6 +95,10 @@ public:
     bool selectionHasFolds() const;
     Q_INVOKABLE int visibleRowForDocRow(int docRow) const;
     Q_INVOKABLE int docRowForVisibleRow(int visibleRow) const;
+    Q_INVOKABLE bool isRowSelected(int docRow) const;
+    Q_INVOKABLE void beginDragSelection(int visibleRow, bool ctrl, bool shift);
+    Q_INVOKABLE void updateDragSelection(int visibleRow);
+    Q_INVOKABLE void endDragSelection();
     Q_INVOKABLE void selectRangeVisible(int visibleRow);
     Q_INVOKABLE void extendSelectionByVisibleRow(int direction);
     Q_INVOKABLE void ensureRowVisible(int docRow);
@@ -110,6 +116,7 @@ public:
     Q_INVOKABLE void cycleTagDisplayMode();
     QString hideOverridesChar() const { return hide_overrides_char_; }
     void setHideOverridesChar(const QString &marker);
+    int lastSortField() const { return last_sort_field_; }
 
     /// The AssDialogue behind the selected row, or nullptr.
     AssDialogue *getActiveDialogue();
@@ -196,8 +203,22 @@ signals:
     void hideOverridesCharChanged();
     void foldsChanged();
     void selectionHasFoldsChanged();
+    void gridStructureUpdated();
+    void lastSortFieldChanged();
 
 private:
+    struct CachedRow {
+        int start_ms = 0;
+        int end_ms = 0;
+        int layer = 0;
+        bool comment = false;
+        std::string style;
+        std::string actor;
+        std::string effect;
+        std::string text;
+    };
+    enum DragMode { DragNone, DragRangeReplace, DragRangeAdd };
+
     void notifyDisplayTextChanged();
     void notifyInFrameChanged();
     void notifyCollisionChanged();
@@ -206,6 +227,12 @@ private:
     QString hide_overrides_char_ = QStringLiteral("\u2600");
     void rebuildRows();
     void rebuildFolds();
+    void rebuildRowCache();
+    void setLastSortField(int field);
+    void emitDataChangedForVisibleRows(const std::vector<int> &visibleRows,
+                                       const QList<int> &roles = {});
+    bool syncIncrementalStructureAndFolds(int commitType);
+    void syncIncrementalContent(int commitType, const AssDialogue *singleLine);
     void refreshFoldVisibility();
     void emitActiveChanged(int previous);
     void moveActiveToVisibleFold();
@@ -248,8 +275,14 @@ private:
     std::vector<AssDialogue *> all_rows_;
     std::vector<int> visible_to_doc_;
     std::vector<int> doc_to_visible_;
+    std::vector<CachedRow> row_cache_;
     FoldState folds_;
     int active_row_ = -1;
+    int last_sort_field_ = -1;
+    bool in_sort_all_ = false;
+    DragMode drag_mode_ = DragNone;
+    int drag_anchor_doc_row_ = -1;
+    QSet<int> drag_base_selection_;
     bool cps_ignore_whitespace_ = true;
     bool cps_ignore_punctuation_ = true;
     bool highlight_in_frame_ = true;

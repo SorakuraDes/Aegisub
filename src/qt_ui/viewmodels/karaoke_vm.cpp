@@ -127,6 +127,10 @@ KaraokeViewModel::KaraokeViewModel(AssFile *file, SubtitleGridModel *gridModel,
             if (karaoke_mode_)
                 reloadActiveLine();
         });
+        connect(grid_model_, &SubtitleGridModel::gridStructureUpdated, this, [this] {
+            if (karaoke_mode_)
+                reloadActiveLine();
+        });
     }
     // UndoManager::restored swaps the whole AssFile; defer like the audio view
     // model so the grid has rebuilt its row index first.

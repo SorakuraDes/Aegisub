@@ -19,14 +19,16 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QScopedValueRollback>
 #include <QStringList>
 
 #include <algorithm>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/regex.hpp>
-#include <set>
 #include <memory>
+#include <set>
 #include <string>
+#include <unordered_map>
 
 namespace {
 
@@ -43,6 +45,24 @@ int defaultDurationMs() {
 std::string toUtf8StdString(const QString &s) {
     const QByteArray utf8 = s.toUtf8();
     return std::string(utf8.constData(), size_t(utf8.size()));
+}
+
+int foldDisplayForDoc(const FoldState &folds, int doc, int *depthOut = nullptr, int *hiddenOut = nullptr) {
+    const auto *row = folds.row(doc);
+    if (!row) {
+        if (depthOut) *depthOut = 0;
+        if (hiddenOut) *hiddenOut = 0;
+        return SubtitleGridModel::NoFold;
+    }
+    if (depthOut)
+        *depthOut = row->depth - int(row->start);
+    const auto *fold = row->start ? folds.fold(row->innermost) : nullptr;
+    if (hiddenOut)
+        *hiddenOut = (fold && fold->collapsed) ? (fold->end - fold->start) : 0;
+    if (fold)
+        return fold->collapsed ? SubtitleGridModel::StartCollapsed : SubtitleGridModel::StartOpen;
+    return row->end ? SubtitleGridModel::EndFold
+         : (row->parent >= 0 ? SubtitleGridModel::InsideFold : SubtitleGridModel::NoFold);
 }
 
 } // namespace
@@ -118,7 +138,58 @@ void SubtitleGridModel::rebuildRows() {
         for (auto &line : file_->Events)
             all_rows_.push_back(&line);
     }
+    rebuildRowCache();
     rebuildFolds();
+}
+
+void SubtitleGridModel::rebuildRowCache() {
+    row_cache_.resize(all_rows_.size());
+    for (size_t i = 0; i < all_rows_.size(); ++i) {
+        const AssDialogue *line = all_rows_[i];
+        row_cache_[i] = CachedRow{
+            int(line->Start),
+            int(line->End),
+            line->Layer,
+            line->Comment,
+            line->Style.get(),
+            line->Actor.get(),
+            line->Effect.get(),
+            line->Text.get(),
+        };
+    }
+}
+
+void SubtitleGridModel::setLastSortField(int field) {
+    if (last_sort_field_ == field)
+        return;
+    last_sort_field_ = field;
+    emit lastSortFieldChanged();
+}
+
+void SubtitleGridModel::emitDataChangedForVisibleRows(const std::vector<int> &visibleRows,
+                                                      const QList<int> &roles) {
+    if (visibleRows.empty())
+        return;
+    std::vector<int> sorted = visibleRows;
+    std::sort(sorted.begin(), sorted.end());
+    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+
+    const int count = rowCount();
+    size_t i = 0;
+    while (i < sorted.size()) {
+        const int first = sorted[i];
+        if (first < 0 || first >= count) {
+            ++i;
+            continue;
+        }
+        int last = first;
+        while (i + 1 < sorted.size() && sorted[i + 1] == last + 1 && sorted[i + 1] < count) {
+            ++i;
+            last = sorted[i];
+        }
+        emit dataChanged(index(first), index(last), roles);
+        ++i;
+    }
 }
 
 void SubtitleGridModel::rebuildFolds() {
@@ -137,17 +208,19 @@ void SubtitleGridModel::moveActiveToVisibleFold() {
 }
 
 void SubtitleGridModel::refreshFoldVisibility() {
-    const int previous = active_row_;
-    const int oldCount = selectionCount();
-    beginResetModel();
-    rebuildFolds();
-    moveActiveToVisibleFold();
-    endResetModel();
-    emit foldsChanged();
-    emit selectionHasFoldsChanged();
-    if (selectionCount() != oldCount)
-        emit selectionCountChanged();
-    emitActiveChanged(previous);
+    if (!syncIncrementalStructureAndFolds(AssFile::COMMIT_FOLD)) {
+        const int previous = active_row_;
+        const int oldCount = selectionCount();
+        beginResetModel();
+        rebuildFolds();
+        moveActiveToVisibleFold();
+        endResetModel();
+        emit foldsChanged();
+        emit selectionHasFoldsChanged();
+        if (selectionCount() != oldCount)
+            emit selectionCountChanged();
+        emitActiveChanged(previous);
+    }
 }
 
 void SubtitleGridModel::emitSelectionChanged() {
@@ -187,6 +260,7 @@ void SubtitleGridModel::sanitizeSelection() {
 }
 
 void SubtitleGridModel::refresh() {
+    setLastSortField(-1);
     beginResetModel();
     rebuildRows();
 
@@ -233,12 +307,399 @@ int SubtitleGridModel::indexOf(const AssDialogue *line) const {
     return it == all_rows_.end() ? -1 : int(it - all_rows_.begin());
 }
 
+bool SubtitleGridModel::syncIncrementalStructureAndFolds(int commitType) {
+    if (!file_)
+        return false;
+
+    const int old_line_count = int(all_rows_.size());
+    const int old_active_row = active_row_;
+    const int old_selection_count = selectionCount();
+    const bool old_has_folds = folds_.hasMarkers();
+    const bool old_sel_has_folds = selectionHasFolds();
+    const AssDialogue *old_active_ptr = dialogueAt(active_row_);
+    const AssDialogue *old_anchor_ptr = dialogueAt(anchor_row_);
+    QSet<const AssDialogue *> old_selected_ptrs;
+    for (int row : selected_rows_) {
+        if (const auto *line = dialogueAt(row))
+            old_selected_ptrs.insert(line);
+    }
+
+    struct OldVisSnapshot {
+        const AssDialogue *ptr = nullptr;
+        int doc_row = -1;
+        int fold_role = NoFold;
+        int fold_depth = 0;
+        int fold_hidden = 0;
+        bool selected = false;
+        bool active = false;
+    };
+    std::vector<OldVisSnapshot> old_vis;
+    old_vis.reserve(visible_to_doc_.size());
+    for (int doc : visible_to_doc_) {
+        int depth = 0;
+        int hidden = 0;
+        const int frole = foldDisplayForDoc(folds_, doc, &depth, &hidden);
+        old_vis.push_back(OldVisSnapshot{
+            all_rows_[size_t(doc)],
+            doc,
+            frole,
+            depth,
+            hidden,
+            selected_rows_.contains(doc),
+            doc == active_row_,
+        });
+    }
+
+    std::vector<AssDialogue *> new_all_rows;
+    new_all_rows.reserve(file_->Events.size());
+    std::vector<CachedRow> new_row_cache;
+    new_row_cache.reserve(file_->Events.size());
+    for (auto &line : file_->Events) {
+        new_all_rows.push_back(&line);
+        new_row_cache.push_back(CachedRow{
+            int(line.Start),
+            int(line.End),
+            line.Layer,
+            line.Comment,
+            line.Style.get(),
+            line.Actor.get(),
+            line.Effect.get(),
+            line.Text.get(),
+        });
+    }
+
+    FoldState new_folds;
+    new_folds.rebuild(*file_, new_all_rows);
+    std::vector<int> new_vis_to_doc;
+    std::vector<int> new_doc_to_vis;
+    new_folds.buildMappings(new_vis_to_doc, new_doc_to_vis);
+
+    std::unordered_map<const AssDialogue *, int> new_vis_pos;
+    new_vis_pos.reserve(new_vis_to_doc.size());
+    for (size_t v = 0; v < new_vis_to_doc.size(); ++v)
+        new_vis_pos.emplace(new_all_rows[size_t(new_vis_to_doc[v])], int(v));
+
+    std::vector<int> working_vis_to_doc(old_vis.size(), -1);
+    std::unordered_map<const AssDialogue *, int> survivor_old_v;
+    survivor_old_v.reserve(old_vis.size());
+    int last_new_v = -1;
+    for (size_t i = 0; i < old_vis.size(); ++i) {
+        const auto it = new_vis_pos.find(old_vis[i].ptr);
+        if (it != new_vis_pos.end()) {
+            if (it->second <= last_new_v)
+                return false;
+            last_new_v = it->second;
+            working_vis_to_doc[i] = new_vis_to_doc[size_t(it->second)];
+            survivor_old_v.emplace(old_vis[i].ptr, int(i));
+        }
+    }
+
+    std::unordered_map<const AssDialogue *, int> new_doc_pos;
+    new_doc_pos.reserve(new_all_rows.size());
+    for (size_t d = 0; d < new_all_rows.size(); ++d)
+        new_doc_pos.emplace(new_all_rows[d], int(d));
+
+    int new_active = -1;
+    if (old_active_ptr) {
+        const auto it = new_doc_pos.find(old_active_ptr);
+        if (it != new_doc_pos.end())
+            new_active = it->second;
+    }
+    if (new_active < 0 && !new_all_rows.empty())
+        new_active = std::clamp(old_active_row, 0, int(new_all_rows.size()) - 1);
+
+    QSet<int> new_selection;
+    for (const AssDialogue *ptr : old_selected_ptrs) {
+        const auto it = new_doc_pos.find(ptr);
+        if (it != new_doc_pos.end())
+            new_selection.insert(it->second);
+    }
+
+    int new_anchor = -1;
+    if (old_anchor_ptr) {
+        const auto it = new_doc_pos.find(old_anchor_ptr);
+        if (it != new_doc_pos.end())
+            new_anchor = it->second;
+    }
+
+    const int visible_rep = new_folds.visibleRepresentative(new_active);
+    if (visible_rep >= 0 && visible_rep != new_active) {
+        new_active = visible_rep;
+        new_anchor = visible_rep;
+        new_selection.insert(visible_rep);
+    }
+
+    if (new_selection.isEmpty() && !new_all_rows.empty())
+        new_selection.insert(new_active >= 0 ? new_active : 0);
+    if (new_anchor < 0 || new_anchor >= int(new_all_rows.size()))
+        new_anchor = new_active;
+
+    const AssDialogue *new_active_ptr = (new_active >= 0 && new_active < int(new_all_rows.size()))
+        ? new_all_rows[size_t(new_active)] : nullptr;
+    bool collision_basis_changed = (old_active_ptr != new_active_ptr);
+    if (!collision_basis_changed && new_active_ptr && (commitType & AssFile::COMMIT_DIAG_TIME) != 0) {
+        const auto old_it = new_doc_pos.find(new_active_ptr);
+        if (old_it != new_doc_pos.end() && old_active_row >= 0 && old_active_row < int(row_cache_.size())) {
+            const auto &oc = row_cache_[size_t(old_active_row)];
+            const auto &nc = new_row_cache[size_t(old_it->second)];
+            if (oc.start_ms != nc.start_ms || oc.end_ms != nc.end_ms)
+                collision_basis_changed = true;
+        }
+    }
+
+    std::vector<CachedRow> old_row_cache = std::move(row_cache_);
+    all_rows_ = std::move(new_all_rows);
+    folds_ = std::move(new_folds);
+    doc_to_visible_ = std::move(new_doc_to_vis);
+    row_cache_ = std::move(new_row_cache);
+    visible_to_doc_ = std::move(working_vis_to_doc);
+    active_row_ = new_active;
+    selected_rows_ = std::move(new_selection);
+    anchor_row_ = new_anchor;
+
+    // Phase 1: remove rows from back to front so earlier indices stay valid.
+    for (int i = int(visible_to_doc_.size()) - 1; i >= 0; ) {
+        if (visible_to_doc_[size_t(i)] >= 0) {
+            --i;
+            continue;
+        }
+        int first = i;
+        while (first > 0 && visible_to_doc_[size_t(first - 1)] < 0)
+            --first;
+        beginRemoveRows(QModelIndex(), first, i);
+        visible_to_doc_.erase(visible_to_doc_.begin() + first, visible_to_doc_.begin() + i + 1);
+        endRemoveRows();
+        i = first - 1;
+    }
+
+    // Phase 2: insert new rows from front to back.
+    std::vector<bool> inserted(new_vis_to_doc.size(), false);
+    size_t k = 0;
+    size_t j = 0;
+    while (j < new_vis_to_doc.size()) {
+        if (k < visible_to_doc_.size() && visible_to_doc_[k] == new_vis_to_doc[j]) {
+            ++k;
+            ++j;
+            continue;
+        }
+        size_t j_end = j;
+        while (j_end + 1 < new_vis_to_doc.size()
+               && (k >= visible_to_doc_.size() || new_vis_to_doc[j_end + 1] != visible_to_doc_[k])) {
+            ++j_end;
+        }
+        const int first = int(j);
+        const int last = int(j_end);
+        beginInsertRows(QModelIndex(), first, last);
+        visible_to_doc_.insert(visible_to_doc_.begin() + ptrdiff_t(k),
+                               new_vis_to_doc.begin() + ptrdiff_t(j),
+                               new_vis_to_doc.begin() + ptrdiff_t(j_end + 1));
+        endInsertRows();
+        for (size_t idx = j; idx <= j_end; ++idx)
+            inserted[idx] = true;
+        k += (j_end - j + 1);
+        j = j_end + 1;
+    }
+
+    // Phase 3: emit targeted dataChanged for surviving rows whose properties changed.
+    std::vector<int> row_num_changed;
+    std::vector<int> detail_changed;
+    QSet<int> detail_roles;
+    for (size_t v = 0; v < visible_to_doc_.size(); ++v) {
+        if (inserted[v])
+            continue;
+        const int doc = visible_to_doc_[v];
+        const auto surv = survivor_old_v.find(all_rows_[size_t(doc)]);
+        if (surv == survivor_old_v.end())
+            continue;
+        const auto &ov = old_vis[size_t(surv->second)];
+
+        bool has_detail = false;
+        int depth = 0;
+        int hidden = 0;
+        const int frole = foldDisplayForDoc(folds_, doc, &depth, &hidden);
+        if (frole != ov.fold_role || depth != ov.fold_depth || hidden != ov.fold_hidden) {
+            detail_roles.insert(FoldRole);
+            detail_roles.insert(FoldDepthRole);
+            detail_roles.insert(FoldedHiddenCountRole);
+            has_detail = true;
+        }
+        if (selected_rows_.contains(doc) != ov.selected) {
+            detail_roles.insert(SelectedRole);
+            has_detail = true;
+        }
+        if ((doc == active_row_) != ov.active) {
+            detail_roles.insert(ActiveRole);
+            has_detail = true;
+        }
+        if ((commitType & (AssFile::COMMIT_DIAG_FULL | AssFile::COMMIT_STYLES)) != 0
+            && ov.doc_row >= 0 && ov.doc_row < int(old_row_cache.size())) {
+            const auto &oc = old_row_cache[size_t(ov.doc_row)];
+            const auto &nc = row_cache_[size_t(doc)];
+            if (oc.start_ms != nc.start_ms || oc.end_ms != nc.end_ms) {
+                detail_roles.insert(StartTimeRole);
+                detail_roles.insert(EndTimeRole);
+                detail_roles.insert(CpsRole);
+                detail_roles.insert(InFrameRole);
+                detail_roles.insert(CollisionRole);
+                has_detail = true;
+            }
+            if (oc.text != nc.text) {
+                detail_roles.insert(TextRole);
+                detail_roles.insert(DisplayTextRole);
+                detail_roles.insert(CpsRole);
+                has_detail = true;
+            }
+            if (oc.layer != nc.layer || oc.comment != nc.comment || oc.style != nc.style
+                || oc.actor != nc.actor || oc.effect != nc.effect) {
+                detail_roles.insert(LayerRole);
+                detail_roles.insert(CommentRole);
+                detail_roles.insert(StyleRole);
+                detail_roles.insert(ActorRole);
+                detail_roles.insert(EffectRole);
+                has_detail = true;
+            }
+        }
+        if (collision_basis_changed) {
+            detail_roles.insert(CollisionRole);
+            has_detail = true;
+        }
+
+        if (has_detail) {
+            if (doc != ov.doc_row) {
+                detail_roles.insert(RowNumberRole);
+                detail_roles.insert(DocRowRole);
+            }
+            detail_changed.push_back(int(v));
+        } else if (doc != ov.doc_row) {
+            row_num_changed.push_back(int(v));
+        }
+    }
+
+    emitDataChangedForVisibleRows(row_num_changed, {RowNumberRole, DocRowRole});
+    if (!detail_changed.empty()) {
+        QList<int> roles = detail_roles.values();
+        std::sort(roles.begin(), roles.end());
+        emitDataChangedForVisibleRows(detail_changed, roles);
+    }
+
+    if (lineCount() != old_line_count)
+        emit lineCountChanged();
+    if (folds_.hasMarkers() != old_has_folds || (commitType & AssFile::COMMIT_FOLD) != 0)
+        emit foldsChanged();
+    if (selectionHasFolds() != old_sel_has_folds || (commitType & AssFile::COMMIT_FOLD) != 0)
+        emit selectionHasFoldsChanged();
+    if (selectionCount() != old_selection_count)
+        emit selectionCountChanged();
+    if (active_row_ != old_active_row)
+        emit activeRowChanged();
+    if ((commitType & (AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_STYLES)) != 0)
+        emit gridStructureUpdated();
+    return true;
+}
+
+void SubtitleGridModel::syncIncrementalContent(int commitType, const AssDialogue *singleLine) {
+    auto rolesForMask = [](bool timeChanged, bool textChanged, bool metaChanged) {
+        QList<int> roles;
+        if (timeChanged)
+            roles << StartTimeRole << EndTimeRole << CpsRole << InFrameRole << CollisionRole;
+        if (textChanged)
+            roles << TextRole << DisplayTextRole << CpsRole;
+        if (metaChanged)
+            roles << LayerRole << CommentRole << StyleRole << ActorRole << EffectRole;
+        return roles;
+    };
+
+    if (singleLine) {
+        int row = -1;
+        if (active_row_ >= 0 && active_row_ < int(all_rows_.size())
+            && all_rows_[size_t(active_row_)] == singleLine)
+            row = active_row_;
+        else
+            row = indexOf(singleLine);
+
+        if (row >= 0) {
+            const AssDialogue *line = all_rows_[size_t(row)];
+            auto &cached = row_cache_[size_t(row)];
+            const bool timeChanged = int(line->Start) != cached.start_ms || int(line->End) != cached.end_ms;
+            const bool textChanged = line->Text.get() != cached.text;
+            const bool metaChanged = line->Layer != cached.layer || line->Comment != cached.comment
+                || line->Style.get() != cached.style || line->Actor.get() != cached.actor
+                || line->Effect.get() != cached.effect;
+            cached = CachedRow{
+                int(line->Start), int(line->End), line->Layer, line->Comment,
+                line->Style.get(), line->Actor.get(), line->Effect.get(), line->Text.get(),
+            };
+            QList<int> roles = rolesForMask(timeChanged, textChanged, metaChanged);
+            if (roles.isEmpty()) {
+                roles = rolesForMask((commitType & AssFile::COMMIT_DIAG_TIME) != 0,
+                                     (commitType & AssFile::COMMIT_DIAG_TEXT) != 0,
+                                     (commitType & AssFile::COMMIT_DIAG_META) != 0);
+            }
+            if (const int visible = visibleRowForDocRow(row); visible >= 0)
+                emit dataChanged(index(visible), index(visible), roles);
+            if ((commitType & AssFile::COMMIT_DIAG_TIME) != 0 && row == active_row_)
+                notifyCollisionChanged();
+            return;
+        }
+    }
+
+    if ((commitType & AssFile::COMMIT_DIAG_FULL) == 0) {
+        if ((commitType & AssFile::COMMIT_STYLES) != 0 && rowCount() > 0)
+            emit dataChanged(index(0), index(rowCount() - 1), {StyleRole});
+        return;
+    }
+
+    std::vector<int> changedVis;
+    bool anyTime = false;
+    bool anyText = false;
+    bool anyMeta = false;
+    bool activeTimeChanged = false;
+    for (size_t doc = 0; doc < all_rows_.size(); ++doc) {
+        const AssDialogue *line = all_rows_[doc];
+        auto &cached = row_cache_[doc];
+        const bool timeChanged = ((commitType & AssFile::COMMIT_DIAG_TIME) != 0)
+            && (int(line->Start) != cached.start_ms || int(line->End) != cached.end_ms);
+        const bool textChanged = ((commitType & AssFile::COMMIT_DIAG_TEXT) != 0)
+            && (line->Text.get() != cached.text);
+        const bool metaChanged = ((commitType & AssFile::COMMIT_DIAG_META) != 0)
+            && (line->Layer != cached.layer || line->Comment != cached.comment
+                || line->Style.get() != cached.style || line->Actor.get() != cached.actor
+                || line->Effect.get() != cached.effect);
+        if (!timeChanged && !textChanged && !metaChanged)
+            continue;
+        cached = CachedRow{
+            int(line->Start), int(line->End), line->Layer, line->Comment,
+            line->Style.get(), line->Actor.get(), line->Effect.get(), line->Text.get(),
+        };
+        anyTime |= timeChanged;
+        anyText |= textChanged;
+        anyMeta |= metaChanged;
+        if (int(doc) == active_row_ && timeChanged)
+            activeTimeChanged = true;
+        if (const int vis = visibleRowForDocRow(int(doc)); vis >= 0)
+            changedVis.push_back(vis);
+    }
+    if (!changedVis.empty())
+        emitDataChangedForVisibleRows(changedVis, rolesForMask(anyTime, anyText, anyMeta));
+    if (activeTimeChanged)
+        notifyCollisionChanged();
+}
+
 void SubtitleGridModel::onFileCommitted(int type, const AssDialogue *single_line) {
     if (!file_)
         return;
 
+    if (type == AssFile::COMMIT_NEW) {
+        setLastSortField(-1);
+        refreshPreservingActiveRow();
+        return;
+    }
+
     // Reorders preserve the selected dialogue identities and range anchor.
-    if (type == AssFile::COMMIT_ORDER) {
+    if ((type & AssFile::COMMIT_ORDER) != 0) {
+        if (!in_sort_all_)
+            setLastSortField(-1);
+        const int old_line_count = lineCount();
         const auto selection = selectedDialogues();
         auto *active = getActiveDialogue();
         auto *anchor = dialogueAt(anchor_row_);
@@ -254,7 +715,10 @@ void SubtitleGridModel::onFileCommitted(int type, const AssDialogue *single_line
         active_row_ = indexOf(active);
         anchor_row_ = indexOf(anchor);
         moveActiveToVisibleFold();
+        sanitizeSelection();
         endResetModel();
+        if (lineCount() != old_line_count)
+            emit lineCountChanged();
         emit foldsChanged();
         emit selectionHasFoldsChanged();
         if (old_count != selectionCount())
@@ -264,54 +728,86 @@ void SubtitleGridModel::onFileCommitted(int type, const AssDialogue *single_line
         return;
     }
 
-    // Changes to the shape of the line list invalidate the whole index.
-    if (type == AssFile::COMMIT_NEW
-        || (type & (AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_ORDER | AssFile::COMMIT_STYLES))
-               != 0) {
-        refreshPreservingActiveRow();
+    if ((type & (AssFile::COMMIT_DIAG_ADDREM | AssFile::COMMIT_FOLD)) != 0) {
+        if ((type & AssFile::COMMIT_DIAG_ADDREM) != 0)
+            setLastSortField(-1);
+        if (!syncIncrementalStructureAndFolds(type))
+            refreshPreservingActiveRow();
         return;
     }
 
-    if (type & AssFile::COMMIT_FOLD) {
-        refreshFoldVisibility();
-        if ((type & AssFile::COMMIT_DIAG_FULL) == 0)
-            return;
-    }
-
-    // A single line's content changed: touch just that row. The fast path is
-    // the currently selected line (the common case for the edit box).
-    if (single_line) {
-        int row = -1;
-        if (active_row_ >= 0 && active_row_ < int(all_rows_.size())
-            && all_rows_[size_t(active_row_)] == single_line)
-            row = active_row_;
-        else
-            row = indexOf(single_line);
-
-        if (row >= 0) {
-            notifyRowUpdated(row);
-            if ((type & AssFile::COMMIT_DIAG_TIME) != 0 && row == active_row_)
-                notifyCollisionChanged();
-            return;
-        }
-    }
-
-    // [Script Info] / attachment / extradata commits do not change a row's
-    // displayed data, so there is nothing to refresh.
-    if ((type & AssFile::COMMIT_DIAG_FULL) == 0)
+    if ((type & (AssFile::COMMIT_DIAG_FULL | AssFile::COMMIT_STYLES)) == 0)
         return;
 
-    // A content change that did not identify the affected line (batch metadata
-    // edit of a multi-row selection, replace-all): repaint the rows in place.
-    // A full model reset here would also reset the edit box's coalescing state
-    // and turn one typed batch edit into one undo step per keystroke.
-    if (rowCount())
-        emit dataChanged(index(0), index(rowCount() - 1));
+    syncIncrementalContent(type, single_line);
+    if ((type & AssFile::COMMIT_STYLES) != 0)
+        emit gridStructureUpdated();
 }
 
 void SubtitleGridModel::onRestored() {
-    // swap() replaced every AssDialogue in the file; all_rows_ is dangling.
-    refreshPreservingActiveRow();
+    setLastSortField(-1);
+    const int previous_active = active_row_;
+    const int previous_count = selectionCount();
+    const int old_vis_count = int(visible_to_doc_.size());
+
+    std::vector<AssDialogue *> new_all_rows;
+    std::vector<CachedRow> new_row_cache;
+    if (file_) {
+        new_all_rows.reserve(file_->Events.size());
+        new_row_cache.reserve(file_->Events.size());
+        for (auto &line : file_->Events) {
+            new_all_rows.push_back(&line);
+            new_row_cache.push_back(CachedRow{
+                int(line.Start), int(line.End), line.Layer, line.Comment,
+                line.Style.get(), line.Actor.get(), line.Effect.get(), line.Text.get(),
+            });
+        }
+    }
+    FoldState new_folds;
+    if (file_)
+        new_folds.rebuild(*file_, new_all_rows);
+    std::vector<int> new_vis_to_doc;
+    std::vector<int> new_doc_to_vis;
+    new_folds.buildMappings(new_vis_to_doc, new_doc_to_vis);
+    const int new_vis_count = int(new_vis_to_doc.size());
+
+    all_rows_ = std::move(new_all_rows);
+    folds_ = std::move(new_folds);
+    doc_to_visible_ = std::move(new_doc_to_vis);
+    row_cache_ = std::move(new_row_cache);
+    active_row_ = all_rows_.empty() ? -1 : std::clamp(previous_active, 0, lineCount() - 1);
+    moveActiveToVisibleFold();
+    sanitizeSelection();
+
+    if (new_vis_count > old_vis_count) {
+        visible_to_doc_.assign(new_vis_to_doc.begin(), new_vis_to_doc.begin() + old_vis_count);
+        beginInsertRows(QModelIndex(), old_vis_count, new_vis_count - 1);
+        visible_to_doc_ = std::move(new_vis_to_doc);
+        endInsertRows();
+        if (old_vis_count > 0)
+            emit dataChanged(index(0), index(old_vis_count - 1));
+    } else if (new_vis_count < old_vis_count) {
+        visible_to_doc_.assign(old_vis_count, 0);
+        for (int i = 0; i < new_vis_count; ++i)
+            visible_to_doc_[size_t(i)] = new_vis_to_doc[size_t(i)];
+        beginRemoveRows(QModelIndex(), new_vis_count, old_vis_count - 1);
+        visible_to_doc_ = std::move(new_vis_to_doc);
+        endRemoveRows();
+        if (new_vis_count > 0)
+            emit dataChanged(index(0), index(new_vis_count - 1));
+    } else {
+        visible_to_doc_ = std::move(new_vis_to_doc);
+        if (new_vis_count > 0)
+            emit dataChanged(index(0), index(new_vis_count - 1));
+    }
+
+    emit lineCountChanged();
+    emit foldsChanged();
+    emit selectionHasFoldsChanged();
+    if (previous_count != selectionCount())
+        emit selectionCountChanged();
+    emitActiveChanged(previous_active);
+    emit gridStructureUpdated();
 }
 
 int SubtitleGridModel::activeRow() const {
@@ -332,6 +828,64 @@ int SubtitleGridModel::visibleRowForDocRow(int docRow) const {
 
 int SubtitleGridModel::docRowForVisibleRow(int visibleRow) const {
     return visibleRow >= 0 && visibleRow < rowCount() ? visible_to_doc_[visibleRow] : -1;
+}
+
+bool SubtitleGridModel::isRowSelected(int docRow) const {
+    return selected_rows_.contains(docRow);
+}
+
+void SubtitleGridModel::beginDragSelection(int visibleRow, bool ctrl, bool shift) {
+    const int doc = docRowForVisibleRow(visibleRow);
+    if (doc < 0)
+        return;
+
+    if (shift) {
+        drag_mode_ = ctrl ? DragRangeAdd : DragRangeReplace;
+        drag_anchor_doc_row_ = (anchor_row_ >= 0 && anchor_row_ < lineCount()) ? anchor_row_ : doc;
+        drag_base_selection_ = ctrl ? selected_rows_ : QSet<int>{};
+        updateDragSelection(visibleRow);
+        return;
+    }
+
+    if (ctrl) {
+        toggleSelect(doc);
+        drag_mode_ = DragRangeAdd;
+        drag_anchor_doc_row_ = doc;
+        drag_base_selection_ = selected_rows_;
+        return;
+    }
+
+    selectOnly(doc);
+    drag_mode_ = DragRangeReplace;
+    drag_anchor_doc_row_ = doc;
+    drag_base_selection_.clear();
+}
+
+void SubtitleGridModel::updateDragSelection(int visibleRow) {
+    if (drag_mode_ == DragNone || rowCount() <= 0 || all_rows_.empty())
+        return;
+
+    visibleRow = std::clamp(visibleRow, 0, rowCount() - 1);
+    const int doc = docRowForVisibleRow(visibleRow);
+    if (doc < 0)
+        return;
+
+    const int anchor = std::clamp(drag_anchor_doc_row_, 0, int(all_rows_.size()) - 1);
+    const int lo = std::min(anchor, doc);
+    const int hi = std::max(anchor, doc);
+
+    QSet<int> selection = (drag_mode_ == DragRangeAdd) ? drag_base_selection_ : QSet<int>{};
+    for (int i = lo; i <= hi; ++i)
+        selection.insert(i);
+
+    anchor_row_ = anchor;
+    applySelection(selection, doc);
+}
+
+void SubtitleGridModel::endDragSelection() {
+    drag_mode_ = DragNone;
+    drag_anchor_doc_row_ = -1;
+    drag_base_selection_.clear();
 }
 
 void SubtitleGridModel::extendSelectionByVisibleRow(int direction) {
@@ -463,6 +1017,21 @@ AssDialogue *SubtitleGridModel::dialogueAt(int row) const {
 
 void SubtitleGridModel::applySelection(const QSet<int> &selection, int active) {
     const bool selection_changed = selected_rows_ != selection;
+    std::vector<int> changed_vis;
+    if (selection_changed && rowCount() > 0) {
+        for (int doc : selected_rows_) {
+            if (!selection.contains(doc)) {
+                if (const int vis = visibleRowForDocRow(doc); vis >= 0)
+                    changed_vis.push_back(vis);
+            }
+        }
+        for (int doc : selection) {
+            if (!selected_rows_.contains(doc)) {
+                if (const int vis = visibleRowForDocRow(doc); vis >= 0)
+                    changed_vis.push_back(vis);
+            }
+        }
+    }
     selected_rows_ = selection;
 
     const int previous = active_row_;
@@ -470,7 +1039,8 @@ void SubtitleGridModel::applySelection(const QSet<int> &selection, int active) {
 
     if (selection_changed) {
         emit selectionCountChanged();
-        emitSelectionChanged();
+        emitDataChangedForVisibleRows(changed_vis, {SelectedRole});
+        emit selectionHasFoldsChanged();
     }
     emitActiveChanged(previous);
 }
@@ -938,11 +1508,9 @@ void SubtitleGridModel::deleteRow(int row) {
     row = std::clamp(row, 0, int(all_rows_.size()) - 1);
     AssDialogue *target = all_rows_[size_t(row)];
 
-    // Unlink first, then free: the intrusive list does not own the line.
-    // Anything that still points at it is fixed up by the model reset that the
-    // Commit below triggers.
+    // Unlink first and keep alive until commit listeners have processed the removal.
     file_->Events.erase(file_->Events.iterator_to(*target));
-    delete target;
+    std::unique_ptr<AssDialogue> removed(target);
 
     // edit/line/delete in the wx frontend always leaves at least one line.
     if (file_->Events.empty()) {
@@ -1359,11 +1927,13 @@ void SubtitleGridModel::sortAllLines(int field) {
     const auto compare = lineComparator(field);
     if (!file_ || !compare || lineCount() < 2)
         return;
+    setLastSortField(field);
     if (std::is_sorted(all_rows_.begin(), all_rows_.end(), [compare](auto *left, auto *right) {
             return compare(*left, *right);
         }))
         return;
 
+    QScopedValueRollback<bool> guard(in_sort_all_, true);
     file_->Sort(compare);
     aegisub_qt::commit(file_, "Sort lines", AssFile::COMMIT_ORDER);
 }

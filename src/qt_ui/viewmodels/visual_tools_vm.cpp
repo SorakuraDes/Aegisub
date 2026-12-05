@@ -102,6 +102,7 @@ VisualToolsViewModel::VisualToolsViewModel(AssFile *file, SubtitleGridModel *gri
     commit_connection_ = file_->AddCommitListener(&VisualToolsViewModel::onFileCommitted, this);
     connect(grid_model_, &SubtitleGridModel::activeRowChanged, this, &VisualToolsViewModel::syncSelection);
     connect(grid_model_, &QAbstractItemModel::modelReset, this, &VisualToolsViewModel::syncSelection);
+    connect(grid_model_, &SubtitleGridModel::gridStructureUpdated, this, &VisualToolsViewModel::syncSelection);
     connect(undoManager, &UndoManager::restored, this, &VisualToolsViewModel::syncSelection);
     connect(video_vm_, &VideoViewModel::videoInfoChanged, this, &VisualToolsViewModel::handleDocumentReload);
     refresh();

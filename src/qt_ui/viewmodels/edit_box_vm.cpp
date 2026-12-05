@@ -316,6 +316,12 @@ EditBoxViewModel::EditBoxViewModel(SubtitleGridModel *model, AssFile *file,
             refreshAvailableStyles();
             reload();
         });
+        connect(model_, &SubtitleGridModel::gridStructureUpdated, this, [this] {
+            resetCoalescing();
+            refreshAvailableStyles();
+            reload();
+            emit externalReload();
+        });
     }
 
     if (file_)

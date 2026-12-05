@@ -316,6 +316,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage34_integration_test.cpp',
         'stage35a_integration_test.cpp',
         'stage35b_integration_test.cpp',
+        'stage36a_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -498,6 +499,12 @@ test('qt-stage35a-drop-menu-editbox', stage15_integration_test,
 
 test('qt-stage35b-export-resample-mismatch', stage15_integration_test,
     args: ['--stage35b'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage36a-grid-incremental-drag-sort', stage15_integration_test,
+    args: ['--stage36a'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )
