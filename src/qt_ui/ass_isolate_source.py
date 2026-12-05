@@ -7,7 +7,7 @@ from pathlib import Path
 
 source, output = map(Path, sys.argv[1:])
 text = source.read_text(encoding="utf-8")
-supported = {"ass_file.cpp", "ass_dialogue.cpp", "ass_override.cpp", "ass_style.cpp", "font_file_lister_gdi.cpp"}
+supported = {"ass_file.cpp", "ass_dialogue.cpp", "ass_override.cpp", "ass_style.cpp", "font_file_lister_gdi.cpp", "resolution_resampler.cpp"}
 if source.name not in supported:
     raise SystemExit(f"{source}: unsupported Qt source")
 
@@ -40,6 +40,13 @@ elif source.name == "ass_file.cpp":
     text, count = context_method.subn("", text)
     if count != 1:
         raise SystemExit(f"{source}: expected one context-dependent resolution overload")
+elif source.name == "resolution_resampler.cpp":
+    replace_once('#include "utils.h"\n', '#include "ass_core_util.h"\n')
+    replace_once('#include <wx/intl.h>\n', '#include "commit_bridge.h"\n')
+    replace_once(
+        'ass->Commit(_("resolution resampling"), AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_DIAG_FULL);',
+        'aegisub_qt::commit(ass, "resolution resampling", AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES | AssFile::COMMIT_DIAG_FULL);',
+    )
 else:
     replace_once('#include "utils.h"\n', '#include "ass_core_util.h"\n')
 if source.name == "ass_style.cpp":

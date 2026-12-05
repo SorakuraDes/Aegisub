@@ -1,25 +1,15 @@
 // The ASS headers must precede Qt's signals/slots macros.
 #include "../../ass_file.h"
-#include "../../ass_dialogue.h"
-#include "../../ass_style.h"
+#include "../../resolution_resampler.h"
 
-#include "../commit_bridge.h"
 #include "resample_vm.h"
-
-#include "../ass_tag_utils.h"
 #include "video_vm.h"
 
 #include <algorithm>
-#include <cmath>
-#include <limits>
-#include <string>
 
 namespace {
 
-int scaleMargin(int margin, double factor) {
-    return static_cast<int>(std::clamp(std::round(margin * factor), 0.0,
-                                      double(std::numeric_limits<int>::max())));
-}
+constexpr int kMatrixCount = 9; // None, TV.601, PC.601, TV.709, PC.709, TV.FCC, PC.FCC, TV.240M, PC.240M
 
 } // namespace
 
@@ -27,9 +17,13 @@ ResampleViewModel::ResampleViewModel(AssFile *file, VideoViewModel *videoVM, QOb
 : QObject(parent)
 , file_(file)
 , video_vm_(videoVM) {
-    if (video_vm_)
+    if (video_vm_) {
         connect(video_vm_, &VideoViewModel::videoInfoChanged,
                 this, &ResampleViewModel::videoDimensionsChanged);
+        connect(video_vm_, &VideoViewModel::videoDetailsChanged,
+                this, &ResampleViewModel::videoDimensionsChanged);
+    }
+    refreshSource();
 }
 
 int ResampleViewModel::videoWidth() const {
@@ -40,19 +34,38 @@ int ResampleViewModel::videoHeight() const {
     return video_vm_ && video_vm_->hasVideo() ? video_vm_->videoHeight() : 0;
 }
 
+int ResampleViewModel::videoMatrixIndex() const {
+    if (!video_vm_ || !video_vm_->hasVideo())
+        return static_cast<int>(YCbCrMatrix::rgb);
+    return static_cast<int>(MatrixFromString(video_vm_->realColorSpace().toStdString()));
+}
+
+QStringList ResampleViewModel::matrixNames() const {
+    QStringList names;
+    for (const auto &name : MatrixNames())
+        names.append(QString::fromStdString(name));
+    return names;
+}
+
 void ResampleViewModel::refreshSource() {
-    int width = 384, height = 288;
-    if (file_)
+    int width = 384;
+    int height = 288;
+    int matrixIndex = static_cast<int>(YCbCrMatrix::tv_709);
+    if (file_) {
         file_->GetResolution(width, height);
-    if (width == source_width_ && height == source_height_)
+        matrixIndex = static_cast<int>(MatrixFromString(file_->GetScriptInfo("YCbCr Matrix")));
+    }
+    if (width == source_width_ && height == source_height_ && matrixIndex == script_matrix_index_)
         return;
     source_width_ = width;
     source_height_ = height;
+    script_matrix_index_ = matrixIndex;
     emit sourceChanged();
 }
 
 bool ResampleViewModel::apply(const QString &width, const QString &height) {
-    bool validWidth, validHeight;
+    bool validWidth = false;
+    bool validHeight = false;
     const int targetWidth = width.toInt(&validWidth);
     const int targetHeight = height.toInt(&validHeight);
     if (!file_ || !validWidth || !validHeight || targetWidth < 1 || targetHeight < 1)
@@ -65,34 +78,52 @@ bool ResampleViewModel::apply(const QString &width, const QString &height) {
         targetHeight == file_->GetScriptInfoAsInt("PlayResY"))
         return true;
 
-    const double scaleX = double(targetWidth) / source_width_;
-    const double scaleY = double(targetHeight) / source_height_;
-    if (scaleX != 1 || scaleY != 1) {
-        for (auto &style : file_->Styles) {
-            style.fontsize = std::round(style.fontsize * scaleY);
-            style.outline_w *= scaleY;
-            style.shadow_w *= scaleY;
-            for (size_t i = 0; i < style.Margin.size(); ++i)
-                style.Margin[i] = scaleMargin(style.Margin[i], i < 2 ? scaleX : scaleY);
-            style.UpdateData();
-        }
-        for (auto &line : file_->Events) {
-            const auto &effect = line.Effect.get();
-            if (line.Comment && (effect.rfind("template", 0) == 0 || effect.rfind("code", 0) == 0))
-                continue; // Keep automation source intact, as in the wx implementation.
-            for (size_t i = 0; i < line.Margin.size(); ++i)
-                line.Margin[i] = scaleMargin(line.Margin[i], i < 2 ? scaleX : scaleY);
-            const auto &text = line.Text.get();
-            auto replacement = aegisub_qt::resampleLineTags(text, scaleX, scaleY);
-            if (replacement != text)
-                line.Text = std::move(replacement);
-        }
+    return applyWithArMode(targetWidth, targetHeight, static_cast<int>(ResampleARMode::Stretch));
+}
+
+bool ResampleViewModel::applyWithArMode(int destWidth, int destHeight, int arMode) {
+    if (!file_ || destWidth < 1 || destHeight < 1)
+        return false;
+    refreshSource();
+    if (source_width_ < 1 || source_height_ < 1)
+        return false;
+    return applyFull(source_width_, source_height_, destWidth, destHeight, arMode,
+                     0, 0, 0, 0,
+                     static_cast<int>(YCbCrMatrix::rgb),
+                     static_cast<int>(YCbCrMatrix::rgb));
+}
+
+bool ResampleViewModel::applyFull(int sourceX, int sourceY, int destX, int destY, int arMode,
+                                  int marginLeft, int marginRight, int marginTop, int marginBottom,
+                                  int sourceMatrixIndex, int destMatrixIndex) {
+    if (!file_ || sourceX < 1 || sourceY < 1 || destX < 1 || destY < 1)
+        return false;
+    if (arMode < 0 || arMode > static_cast<int>(ResampleARMode::Manual))
+        return false;
+    if (sourceMatrixIndex < 0 || sourceMatrixIndex >= kMatrixCount ||
+        destMatrixIndex < 0 || destMatrixIndex >= kMatrixCount)
+        return false;
+
+    const auto mode = static_cast<ResampleARMode>(arMode);
+    ResampleSettings settings{};
+    settings.source_x = sourceX;
+    settings.source_y = sourceY;
+    settings.dest_x = destX;
+    settings.dest_y = destY;
+    settings.ar_mode = mode;
+    settings.source_matrix = static_cast<YCbCrMatrix>(sourceMatrixIndex);
+    settings.dest_matrix = static_cast<YCbCrMatrix>(destMatrixIndex);
+
+    if (mode == ResampleARMode::Manual) {
+        if (sourceX + marginLeft + marginRight < 1 || sourceY + marginTop + marginBottom < 1)
+            return false;
+        settings.margin[0] = marginLeft;
+        settings.margin[1] = marginRight;
+        settings.margin[2] = marginTop;
+        settings.margin[3] = marginBottom;
     }
 
-    file_->SetScriptInfo("PlayResX", std::to_string(targetWidth));
-    file_->SetScriptInfo("PlayResY", std::to_string(targetHeight));
-    aegisub_qt::commit(file_, "resolution resampling",
-        AssFile::COMMIT_SCRIPTINFO | AssFile::COMMIT_STYLES | AssFile::COMMIT_DIAG_FULL);
+    ResampleResolution(file_, settings);
     refreshSource();
     return true;
 }

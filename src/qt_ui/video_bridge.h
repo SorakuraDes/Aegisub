@@ -79,6 +79,8 @@ public:
     /// otherwise the video provider's own frame rate. Unloaded when no video is
     /// open and no external timecodes are present.
     agi::vfr::Framerate FramerateSnapshot() const;
+    /// Frame rate reported by the open video provider alone (ignoring external timecodes).
+    agi::vfr::Framerate ProviderFramerateSnapshot() const;
     bool HasAudio() const;
     std::string DecoderName() const;
     /// Provider colour space and the source (pre-conversion) colour space.

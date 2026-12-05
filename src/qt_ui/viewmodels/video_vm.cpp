@@ -322,6 +322,10 @@ QString VideoViewModel::lastError() const { return last_error_; }
 bool VideoViewModel::autoSeekToActiveLine() const { return auto_seek_; }
 double VideoViewModel::fps() const { return bridge_->FPS(); }
 agi::vfr::Framerate VideoViewModel::framerateSnapshot() const { return bridge_->FramerateSnapshot(); }
+agi::vfr::Framerate VideoViewModel::providerFramerateSnapshot() const { return bridge_->ProviderFramerateSnapshot(); }
+agi::vfr::Framerate VideoViewModel::effectiveFramerateSnapshot() const {
+    return hasVideo() ? bridge_->FramerateSnapshot() : external_timecodes_;
+}
 
 bool VideoViewModel::decodeRawFrame(int frame, VideoFrame &output) const {
     return bridge_->DecodeFrameRaw(frame, output, nullptr);
@@ -1648,13 +1652,29 @@ bool VideoViewModel::setScriptResolutionToVideo() {
     return true;
 }
 
-bool VideoViewModel::resampleScriptToVideo() {
+bool VideoViewModel::resampleScriptToVideo(int arMode) {
     if (!resample_vm_ || !hasVideo() || videoWidth() <= 0 || videoHeight() <= 0)
         return false;
-    const bool ok = resample_vm_->apply(QString::number(videoWidth()), QString::number(videoHeight()));
+    const int clampedMode = std::clamp(arMode, 0, 2);
+    const bool ok = resample_vm_->applyWithArMode(videoWidth(), videoHeight(), clampedMode);
     if (ok)
         reloadSubtitlesAndRedraw();
     return ok;
+}
+
+int VideoViewModel::lastResolutionMismatchChoice() const {
+    if (!config::opt)
+        return 2;
+    return std::clamp<int>(int(OPT_GET("Video/Last Script Resolution Mismatch Choice")->GetInt()), 1, 4);
+}
+
+void VideoViewModel::setLastResolutionMismatchChoice(int choice) {
+    if (!config::opt)
+        return;
+    const int clamped = std::clamp(choice, 1, 4);
+    OPT_SET("Video/Last Script Resolution Mismatch Choice")->SetInt(clamped);
+    QString err;
+    aegisub_qt::FlushOptions(&err);
 }
 
 int VideoViewModel::frameAtTimeMs(int ms, bool end) const {
@@ -1717,13 +1737,16 @@ void VideoViewModel::onVideoOpened(const QString &name, bool allowMismatchPrompt
             aegisub_qt::commit(file_, "set script resolution from video", AssFile::COMMIT_SCRIPTINFO);
         } else if (sx > 0 && sy > 0 && !(sx % vx == 0 && sy % vy == 0)) {
             const int mode = std::clamp<int>(int(OPT_GET("Video/Script Resolution Mismatch")->GetInt()), 0, 3);
+            const double sar = double(sx) / sy;
+            const double var = double(vx) / vy;
+            const bool ar_changed = std::abs(sar - var) / var > .01;
             if (mode == 2) {
                 file_->SetScriptInfo("PlayResX", std::to_string(vx));
                 file_->SetScriptInfo("PlayResY", std::to_string(vy));
                 aegisub_qt::commit(file_, "change script resolution", AssFile::COMMIT_SCRIPTINFO);
-            } else if (mode == 3 && resample_vm_) {
+            } else if (mode == 3 && (!ar_changed || !allowMismatchPrompt) && resample_vm_) {
                 resample_vm_->apply(QString::number(vx), QString::number(vy));
-            } else if (mode == 1 && allowMismatchPrompt) {
+            } else if ((mode == 1 || (mode == 3 && ar_changed)) && allowMismatchPrompt) {
                 check_mismatch = true;
                 mismatch_sx = sx;
                 mismatch_sy = sy;

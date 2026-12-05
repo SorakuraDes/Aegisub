@@ -100,7 +100,7 @@ libaegisub_for_qt = static_library('aegisub-for-qt',
 qt_isolate_python = import('python').find_installation()
 ass_isolate_source = files('ass_isolate_source.py')
 ass_isolated_sources = []
-foreach source : ['ass_file', 'ass_dialogue', 'ass_override', 'ass_style']
+foreach source : ['ass_file', 'ass_dialogue', 'ass_override', 'ass_style', 'resolution_resampler']
     ass_isolated_sources += custom_target(source + '-qt-source',
         input: '../' + source + '.cpp',
         output: source + '_qt.cpp',
@@ -315,6 +315,7 @@ stage15_integration_test = executable('qt-stage15-integration-test',
         'stage33_integration_test.cpp',
         'stage34_integration_test.cpp',
         'stage35a_integration_test.cpp',
+        'stage35b_integration_test.cpp',
     ), qt6_resources, stage28a_moc,
     dependencies: [qt_frontend_dep, qt_test_dep],
     cpp_args: ['/utf-8', '-DAEGISUB_STAGE15_TEST'],
@@ -491,6 +492,12 @@ test('qt-stage34-titlebar', stage15_integration_test,
 
 test('qt-stage35a-drop-menu-editbox', stage15_integration_test,
     args: ['--stage35a'],
+    env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
+    timeout: 120,
+)
+
+test('qt-stage35b-export-resample-mismatch', stage15_integration_test,
+    args: ['--stage35b'],
     env: ['QT_QPA_PLATFORM=offscreen', 'QT_QUICK_BACKEND=software', 'QT_QPA_FONTDIR=C:/Windows/Fonts'],
     timeout: 120,
 )

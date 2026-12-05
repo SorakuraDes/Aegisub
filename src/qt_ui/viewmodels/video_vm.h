@@ -124,6 +124,8 @@ public:
     QString currentTimeText() const;
     double fps() const;
     agi::vfr::Framerate framerateSnapshot() const;
+    agi::vfr::Framerate providerFramerateSnapshot() const;
+    agi::vfr::Framerate effectiveFramerateSnapshot() const;
     bool decodeRawFrame(int frame, VideoFrame &output) const;
     int videoWidth() const;
     int videoHeight() const;
@@ -234,7 +236,9 @@ public:
     void setAudioViewModel(AudioViewModel *audio);
     void setResampleViewModel(ResampleViewModel *resample);
     Q_INVOKABLE bool setScriptResolutionToVideo();
-    Q_INVOKABLE bool resampleScriptToVideo();
+    Q_INVOKABLE bool resampleScriptToVideo(int arMode = 0);
+    Q_INVOKABLE int lastResolutionMismatchChoice() const;
+    Q_INVOKABLE void setLastResolutionMismatchChoice(int choice);
 
     /// Frame/time mapping used by the Shift Times frame mode. `end` selects the
     /// agi::vfr::END semantics (last frame on which a line ending at that time

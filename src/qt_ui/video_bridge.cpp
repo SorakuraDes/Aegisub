@@ -329,6 +329,9 @@ double VideoBridge::FPS() const {
     return impl_->effective_fps.IsLoaded() ? impl_->effective_fps.FPS() : 0.0;
 }
 agi::vfr::Framerate VideoBridge::FramerateSnapshot() const { return impl_->effective_fps; }
+agi::vfr::Framerate VideoBridge::ProviderFramerateSnapshot() const {
+    return impl_->provider ? impl_->provider_fps : agi::vfr::Framerate{};
+}
 bool VideoBridge::HasAudio() const { return impl_->provider && impl_->provider->HasAudio(); }
 
 void VideoBridge::SetExternalTimecodes(agi::vfr::Framerate const &framerate) {

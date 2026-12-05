@@ -709,7 +709,7 @@ int runStage16BIntegrationTest(QQmlApplicationEngine &engine) {
         return flag(exportDialog, "opened") && !exportFilter(configuredId) && selectedFilterId() != configuredId &&
                !flag(configure, "enabled") &&
                evaluateValue(exportDialog, QStringLiteral("JSON.stringify(orderedIds())")).toString() ==
-                   QStringLiteral("[-1]") && text(encoding, "currentText") == selectedEncoding;
+                   QStringLiteral("[-2,-1]") && text(encoding, "currentText") == selectedEncoding;
     }, timeout) && exportOpened.isEmpty(), "an open Export dialog retained the removed filter or lost surviving choices");
     CHECK(QMetaObject::invokeMethod(exportDialog, "close") && waitClosed(exportDialog), "could not dismiss the synced Export dialog");
     automation->addScripts({QUrl::fromLocalFile(script)});

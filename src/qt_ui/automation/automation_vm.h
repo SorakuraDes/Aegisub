@@ -30,6 +30,10 @@ class AutomationViewModel final : public QObject {
     Q_PROPERTY(QVariantList exportFilters READ exportFilters NOTIFY exportFiltersChanged)
     Q_PROPERTY(QStringList exportEncodings READ exportEncodings CONSTANT)
     Q_PROPERTY(QString exportEncoding READ exportEncoding NOTIFY exportFiltersChanged)
+    Q_PROPERTY(bool transformFramerateHasVideo READ transformFramerateHasVideo NOTIFY transformFramerateDefaultsChanged)
+    Q_PROPERTY(QString transformFramerateInitialInput READ transformFramerateInitialInput NOTIFY transformFramerateDefaultsChanged)
+    Q_PROPERTY(QString transformFramerateVideoFpsText READ transformFramerateVideoFpsText NOTIFY transformFramerateDefaultsChanged)
+    Q_PROPERTY(bool transformFramerateOutputIsVfr READ transformFramerateOutputIsVfr NOTIFY transformFramerateDefaultsChanged)
 public:
     AutomationViewModel(AssFile &file, SubtitleGridModel &grid, DocumentViewModel &document,
                         VideoViewModel &video, AudioViewModel &audio, TranslationService &i18n);
@@ -57,11 +61,16 @@ public:
     QVariantList exportFilters() const;
     QStringList exportEncodings() const;
     QString exportEncoding() const;
+    bool transformFramerateHasVideo() const;
+    QString transformFramerateInitialInput() const;
+    QString transformFramerateVideoFpsText() const;
+    bool transformFramerateOutputIsVfr() const;
     Q_INVOKABLE void cancelOperation();
     Q_INVOKABLE void completeDialog(const QVariant &button, const QVariantMap &values);
     Q_INVOKABLE void completeFile(const QList<QUrl> &urls);
     Q_INVOKABLE bool configureExportFilter(int id);
-    Q_INVOKABLE bool exportSubtitles(const QUrl &path, const QString &encoding, const QVariantList &orderedIds);
+    Q_INVOKABLE bool exportSubtitles(const QUrl &path, const QString &encoding, const QVariantList &orderedIds,
+                                     const QVariantMap &builtinOptions = {});
 
 signals:
     void operationChanged();
@@ -69,6 +78,7 @@ signals:
     void dialogRequested(const QVariantMap &request);
     void fileRequested(const QVariantMap &request);
     void exportFiltersChanged();
+    void transformFramerateDefaultsChanged();
     void scriptsChanged();
     void menuChanged();
     void executionError(const QString &message);

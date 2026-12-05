@@ -6,6 +6,24 @@
 
 > 计划：设置页与原版 Preferences 的对齐审计与分阶段执行清单见 [preferences-parity.md](preferences-parity.md)。开工前先读本文 §4（构建）、§5（坑）、§6（已知限制）、§7（验证方式）。
 
+## Stage 35B：Transform Framerate 导出滤镜、Resample 完整对齐与失配弹窗策略记忆
+
+基线：Stage 35A 之后。修改严格限定 `src/qt_ui/` 与本文件；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
+
+- **`Transform Framerate` 导出滤镜（对齐 `src/export_framerate.cpp`）**：
+  - [video_bridge.h](../src/qt_ui/video_bridge.h) / [video_bridge.cpp](../src/qt_ui/video_bridge.cpp) 与 [video_vm.h](../src/qt_ui/viewmodels/video_vm.h) / [video_vm.cpp](../src/qt_ui/viewmodels/video_vm.cpp) 新增 `ProviderFramerateSnapshot()`、`providerFramerateSnapshot()` 与 `effectiveFramerateSnapshot()`，将视频原生帧率与生效时间码（含外部 VFR 文件）暴露给导出流程。
+  - [automation_vm.h](../src/qt_ui/automation/automation_vm.h) / [automation_vm.cpp](../src/qt_ui/automation/automation_vm.cpp) 在 `exportFilters()` 中接入内置 `Transform Framerate`（`id = -2`，优先级 `1000`，与 `Fix Styles` 并列），扩展 `exportSubtitles()` 可选 `builtinOptions` 参数并在工作线程对字幕副本执行原版 `ConvertTime`、`TransformTimeTags`（`\move` / `\t` / `\fad` / `\fade` / `\k` 等相对时间与卡拉 OK 音节）及 `Reverse` 换算，不污染活动文档。
+  - [ExportSubtitlesDialog.qml](../src/qt_ui/ExportSubtitlesDialog.qml) 在勾选 `Transform Framerate` 后于下方展开零 wx 参数卡片（Input framerate + `From video`、Output `Variable`/`Constant:`、Reverse transformation），并以 `Material.elevation: 0` + 显式背景保证软件渲染下完全不透明；同步更新 [stage16b_integration_test.cpp](../src/qt_ui/stage16b_integration_test.cpp) `Select All` 后的内置滤镜预期（`[-2,-1]`）。
+- **`Resample Resolution` 完整对齐（对齐 `src/dialog_resample.cpp` & `src/resolution_resampler.cpp`）**：
+  - [ass_isolate_source.py](../src/qt_ui/ass_isolate_source.py) 与 [src/qt_ui/meson.build](../src/qt_ui/meson.build) 将原版 `src/resolution_resampler.cpp` 零 wx 隔离编译进 `ass_qt_core`（替换 `utils.h` 与 `<wx/intl.h>`，通过 `commit_bridge.h` 提交 `COMMIT_SCRIPTINFO | COMMIT_STYLES | COMMIT_DIAG_FULL`）。
+  - [resample_vm.h](../src/qt_ui/viewmodels/resample_vm.h) / [resample_vm.cpp](../src/qt_ui/viewmodels/resample_vm.cpp) 与 [ResampleDialog.qml](../src/qt_ui/ResampleDialog.qml) 完整接入 Source 分辨率覆盖（含 `From script`）、Destination 分辨率（含 `From video`）、4 种宽高比策略（Stretch / Add borders / Remove borders / Manual）、四边独立 Margin（Top/Bottom/Left/Right + `Symmetrical` 开关）及 9 种 YCbCr 色彩矩阵转换（`None`–`PC.240M`），单步提交可由一次 `Ctrl+Z` 完整撤销。
+- **分辨率失配弹窗策略选择与记忆（对齐 `src/dialog_video_properties.cpp`）**：
+  - `VideoViewModel` 新增 `lastResolutionMismatchChoice()`、`setLastResolutionMismatchChoice()` 与 `resampleScriptToVideo(int arMode = 0)`，持久化 `Video/Last Script Resolution Mismatch Choice` 并在 `Always resample`（mode 3）交互打开且宽高比变化时落回弹窗询问。
+  - [Main.qml](../src/qt_ui/Main.qml) 升级 `resolutionMismatchDialog`：宽高比变化时提供 4 项策略（Set to video resolution / Stretch / Add borders / Remove borders），等比失配时仅显示前 2 项并将记忆选项钳位至有效范围；取消不覆写记忆值；[translation_service.cpp](../src/qt_ui/viewmodels/translation_service.cpp) 补齐 `Top` / `Bottom` 与校验错误提示的简/繁中翻译。
+- **测试、视觉复验与零 wx 审计**：
+  - 新增 [stage35b_integration_test.cpp](../src/qt_ui/stage35b_integration_test.cpp) 并注册到 [src/qt_ui/meson.build](../src/qt_ui/meson.build)（`qt-stage35b-export-resample-mismatch`，`--stage35b`），覆盖 `Transform Framerate`（CFR/Reverse/VFR/UI/文档隔离）、`Resample Resolution`（4 种 AR 策略/四边独立边距/Source 覆盖/YCbCr 转换/单步 Undo）及 `resolutionMismatchDialog`（4 策略与记忆持久化）。
+  - Qt 单目标与全量双轨构建（[qt-build.log](../.build-tools/stage35b/qt-build.log)、[full-build.log](../.build-tools/stage35b/full-build.log)）均 EXIT 0；全量离屏 Qt 回归 `meson test -C build --no-rebuild -j1 'qt-*'` **33/33 PASS**（[qt-tests.log](../.build-tools/stage35b/qt-tests.log)）；全量零 wx 审计（[wx-audit.log](../.build-tools/stage35b/wx-audit.log)）覆盖 **160/160** 个 Qt 编译单元与有效依赖记录、wx 头/宏/PCH、`0/8` `libwx*.a` 及 `5/5` Qt PE 零 wx 导入均通过（`ZERO-WX AUDIT: PASS`）；8 张对话框截图（`ExportSubtitlesDialog` 展开 `Transform Framerate` 与 `ResampleDialog`，EN/zh_CN × Light/Dark，存放在 `.build-tools/stage35b/`）人工视觉复验不透明、无重叠无截断、对比度清晰。
+
 ## Stage 35A：文件拖放打开、命令行多文件分派、顶层菜单补挂与 EditBox 排版快捷栏
 
 基线：Stage 34B 之后。修改严格限定 `src/qt_ui/`、[docs/qt6-frontend.md](qt6-frontend.md) 与 [preferences-parity.md](preferences-parity.md)；未改原版 `src/`、`libaegisub/` 与根 `meson.build`。
@@ -904,7 +922,7 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
 - **样式管理器限制**：Stage 29B 已实现样式库（`AssStyleStorage`）与当前脚本双栏及多选操作，Stage 32A 已补齐 `ScaleX` / `ScaleY` / `Spacing` / `Angle` / `Encoding`；四个色块已接入 ColorPicker（颜色 + 不透明度单次提交），但预览是纯 QML `Text`，只反映字体/字号/粗斜下删/主色/描边色，不渲染 ASS 的阴影、不透明度混合等真实效果；删样式不做引用修复（与 wx 版一致，字幕行会保留指向已删除样式的名字）。
 - **菜单/工作区限制**：Qt Quick `Label` 不解析 `&` 助记符，菜单栏标题里的 `&` 被剥掉了（`Alt+F` 这类键盘导航不可用）；菜单的快捷键列由 `ShortcutMenuItem` 自绘，并由热键 ViewModel 动态提供提示；状态栏编码在新建文档和保存后固定显示 `UTF-8`（保存永远写 UTF-8）；主工具栏（`app/toggle/toolbar`）、工作区文件拖放（`DropArea`）与命令行多文件分派已分别在 Stage 33 与 Stage 35A 补齐，仍缺 `app/new_window` 多窗口入口。
 - **大文件性能**：`ListView` 已复用 delegate，但尚无分页/滚动加载。
-- **打开/保存编码与格式限制**：Stage 32C 已补齐指定编码打开（`subtitle/open/charset`）、另存编码选择器（`Save Subtitles with Charset...`）、MKV/MKA/MKS 内置字幕提取（`subtitle/open/video`）及 SRT `CanSave()` 有损预警告；仍不支持 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等扩展格式，内置 C++ 导出滤镜（`Fix Styles`、`Transform Framerate`）未接入。
+- **打开/保存编码与格式限制**：Stage 32C 已补齐指定编码打开（`subtitle/open/charset`）、另存编码选择器（`Save Subtitles with Charset...`）、MKV/MKA/MKS 内置字幕提取（`subtitle/open/video`）及 SRT `CanSave()` 有损预警告；Stage 35B 已接通内置 `Fix Styles` 与 `Transform Framerate` 导出滤镜；仍不支持 MicroDVD / TTXT / TranStation / Encore / Plain Text / EBU STL 等扩展格式。
 - **未保存确认框**：Stage 28A 已修复取消或写入失败时清除未命名文档后续动作；没有「稍后再说」以外的记忆。
 - **Properties 已补全**：8 个 Script Info 文本域、LayoutRes、YCbCr Matrix、WrapStyle、ScaledBorderAndShadow 与两个 From Video 均已接入；仍没有原版的 Help 按钮和“修改后立即生效”的逐字段提交（统一在 OK 时单次提交）。
 - **Dummy / Video Details / ColorPicker 限制**：Autosave 已在 Stage 29B 支持 `Path/Auto/Save`、`Path/Auto/Backup` 与 `?user/recovered` 三目录；Dummy 的非预设分辨率显示 `Custom`；Video Details 不显示 provider warning、颜色范围等底层字段；ColorPicker 无屏幕取色器、无 HSL 列，ASS 输入框为只读预览，最近色上限 32 且没有可见的清空按钮（VM 有 `clearRecentColors()`）。
@@ -953,8 +971,8 @@ bash .build-tools/build_ninja.sh src/qt_ui/aegisub-qt.exe   # 只编 Qt
    - 补齐 Rotate XY `\org` 原点手柄、Vector Clip 手绘/平滑手绘/框选子工具、Perspective `nofax/keep` 与外部平面模式。
 10. **主工具栏与工作区入口（大部分已完成：Stage 33 / 34 / 35A）**
     - Stage 33 已补齐主窗口顶部可开关工具栏（`app/toggle/toolbar`）及 `App/Show Toolbar`、`App/Toolbar Icon Size` 设置项；Stage 34 已补齐 Windows 自绘标题栏；Stage 35A 已补齐工作区文件拖放（`DropArea`）、命令行多文件按扩展名分派、顶层 `Subtitle` 菜单 `edit/line/join/as_karaoke` / `edit/line/recombine` 与 EditBox 排版快捷按钮栏（`B/I/U/S`、`Font`、`\1c`–`\4c`）。
-11. **Stage 31C-4（已完成）与内置导出滤镜**
-    - Stage 31C-4 已实现脚本内本地脚本列表、`$`/`~`/`/` 路径解析与 `Path/Automation/Base`；剩余工作为迁移原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜。
+11. **Stage 31C-4 与内置导出滤镜（已完成，Stage 35B）**
+    - Stage 31C-4 已实现脚本内本地脚本列表、`$`/`~`/`/` 路径解析与 `Path/Automation/Base`；Stage 35B 已完成原版 `Fix Styles` 与 `Transform Framerate` 内置导出滤镜迁移。
 
 #### P2 — 中低频辅助工具与体验打磨
 

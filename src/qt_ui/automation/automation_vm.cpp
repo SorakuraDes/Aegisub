@@ -1,5 +1,6 @@
 #include "export_writer.h"
 #include "libaegisub/charset_conv.h"
+#include "libaegisub/of_type_adaptor.h"
 #include "libaegisub/vfr.h"
 #include "automation_job.h"
 #include "libaegisub/exception.h"
@@ -22,6 +23,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QLocale>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QThread>
@@ -145,6 +147,95 @@ QVariantList menuItems(std::vector<MenuNode> &nodes, const QCollator &collator) 
                                    {QStringLiteral("children"), menuItems(node.children, collator)}});
     }
     return items;
+}
+
+struct TransformFramerateState {
+    agi::vfr::Framerate input;
+    agi::vfr::Framerate output;
+    AssDialogue *line = nullptr;
+    int newStart = 0;
+    int newEnd = 0;
+    int newK = 0;
+    int oldK = 0;
+
+    static int truncCs(int time) { return (time / 10) * 10; }
+
+    int convertTime(int time) const {
+        const int frame = output.FrameAtTime(time);
+        const int frameStart = output.TimeAtFrame(frame);
+        const int frameEnd = output.TimeAtFrame(frame + 1);
+        const int frameDur = frameEnd - frameStart;
+        const double dist = double(time - frameStart) / frameDur;
+
+        const int targetStart = input.TimeAtFrame(frame);
+        const int targetEnd = input.TimeAtFrame(frame + 1);
+        const int targetDur = targetEnd - targetStart;
+
+        return targetStart + targetDur * dist;
+    }
+
+    static void transformTimeTags(std::string const &, AssOverrideParameter *curParam, void *curData) {
+        const VariableDataType type = curParam->GetType();
+        if (type != VariableDataType::INT && type != VariableDataType::FLOAT) return;
+
+        auto *instance = static_cast<TransformFramerateState *>(curData);
+        AssDialogue *curDiag = instance->line;
+        const int parVal = curParam->Get<int>();
+
+        switch (curParam->classification) {
+            case AssParameterClass::RELATIVE_TIME_START: {
+                int value = instance->convertTime(truncCs(curDiag->Start) + parVal) - instance->newStart;
+                if (value == 0 && parVal != 0) value = 1;
+                curParam->Set(value);
+                break;
+            }
+            case AssParameterClass::RELATIVE_TIME_END:
+                curParam->Set(instance->newEnd - instance->convertTime(truncCs(curDiag->End) - parVal));
+                break;
+            case AssParameterClass::KARAOKE: {
+                const int start = curDiag->Start / 10 + instance->oldK + parVal;
+                const int value = (instance->convertTime(start * 10) - instance->newStart) / 10 - instance->newK;
+                instance->oldK += parVal;
+                instance->newK += value;
+                curParam->Set(value);
+                break;
+            }
+            default:
+                return;
+        }
+    }
+
+    void apply(AssFile &subs) {
+        if (!input.IsLoaded() || !output.IsLoaded()) return;
+        for (auto &curDialogue : subs.Events) {
+            line = &curDialogue;
+            newK = 0;
+            oldK = 0;
+            newStart = truncCs(convertTime(curDialogue.Start));
+            newEnd = truncCs(convertTime(curDialogue.End) + 9);
+
+            auto blocks = line->ParseTags();
+            for (auto block : blocks | agi::of_type<AssDialogueBlockOverride>())
+                block->ProcessParameters(transformTimeTags, this);
+            curDialogue.Start = newStart;
+            curDialogue.End = newEnd;
+            curDialogue.UpdateText(blocks);
+        }
+    }
+};
+
+bool parseFpsValue(const QVariant &value, double &out) {
+    if (!value.isValid() || value.isNull()) return false;
+    bool ok = false;
+    if (value.typeId() == QMetaType::Double || value.typeId() == QMetaType::Int
+        || value.typeId() == QMetaType::LongLong || value.typeId() == QMetaType::Float) {
+        out = value.toDouble(&ok);
+    } else {
+        const QString text = value.toString().trimmed();
+        if (text.isEmpty()) return false;
+        out = QLocale::c().toDouble(text, &ok);
+    }
+    return ok && std::isfinite(out) && out > 0.0 && out <= 1000.0;
 }
 } // namespace
 
@@ -397,6 +488,9 @@ AutomationViewModel::AutomationViewModel(AssFile &file, SubtitleGridModel &grid,
     connect(&document, &DocumentViewModel::filePathChanged, this, invalidate);
     connect(&document, &DocumentViewModel::documentReloaded, this, &AutomationViewModel::reloadLocalScripts);
     connect(&video, &VideoViewModel::videoInfoChanged, this, invalidate);
+    connect(&video, &VideoViewModel::hasVideoChanged, this, &AutomationViewModel::transformFramerateDefaultsChanged);
+    connect(&video, &VideoViewModel::videoInfoChanged, this, &AutomationViewModel::transformFramerateDefaultsChanged);
+    connect(&video, &VideoViewModel::timecodesChanged, this, &AutomationViewModel::transformFramerateDefaultsChanged);
     connect(&audio, &AudioViewModel::audioChanged, this, invalidate);
     connect(&i18n, &TranslationService::languageChanged, this, [this] {
         if (impl_->busy) return;
@@ -829,6 +923,29 @@ QString AutomationViewModel::exportEncoding() const {
     return exportEncodings().contains(value) ? value : QStringLiteral("Unicode (UTF-8)");
 }
 
+bool AutomationViewModel::transformFramerateHasVideo() const {
+    const auto output = impl_->video.effectiveFramerateSnapshot();
+    const auto provider = impl_->video.providerFramerateSnapshot();
+    const auto input = provider.IsLoaded() ? provider : output;
+    return input.IsLoaded();
+}
+
+QString AutomationViewModel::transformFramerateInitialInput() const {
+    const auto output = impl_->video.effectiveFramerateSnapshot();
+    const auto provider = impl_->video.providerFramerateSnapshot();
+    const auto input = provider.IsLoaded() ? provider : output;
+    return input.IsLoaded() ? QString::number(input.FPS(), 'f', 3) : QStringLiteral("23.976");
+}
+
+QString AutomationViewModel::transformFramerateVideoFpsText() const {
+    const auto output = impl_->video.effectiveFramerateSnapshot();
+    return output.IsLoaded() ? QString::number(output.FPS(), 'g', 6) : QStringLiteral("23.976");
+}
+
+bool AutomationViewModel::transformFramerateOutputIsVfr() const {
+    return impl_->video.effectiveFramerateSnapshot().IsVFR();
+}
+
 QVariantList AutomationViewModel::exportFilters() const {
     const auto selected = QString::fromStdString(impl_->file.Properties.export_filters).split(u'|');
     std::vector<QVariantMap> rows;
@@ -844,6 +961,8 @@ QVariantList AutomationViewModel::exportFilters() const {
     };
     add(-1, impl_->i18n.t(QStringLiteral("Fix Styles")),
         impl_->i18n.t(QStringLiteral("Fixes styles by replacing any style that isn't available on file with Default.")), -5000, false);
+    add(-2, impl_->i18n.t(QStringLiteral("Transform Framerate")),
+        impl_->i18n.t(QStringLiteral("Transform subtitle times, including those in override tags, from an input framerate to an output framerate.\n\nThis is useful for converting regular time subtitles to VFRaC time subtitles for hardsubbing.\nIt can also be used to convert subtitles to a different speed video, such as NTSC to PAL speedup.")), 1000, false);
     for (const auto &entry : impl_->entries) {
         const auto &filters = entry.script->filters();
         for (qsizetype i = 0; i < entry.filterIds.size(); ++i) {
@@ -902,7 +1021,8 @@ bool AutomationViewModel::configureExportFilter(int id) {
     return false;
 }
 
-bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encoding, const QVariantList &orderedIds) {
+bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encoding, const QVariantList &orderedIds,
+                                          const QVariantMap &builtinOptions) {
     if (impl_->busy || QThread::currentThread() != thread() || !url.isLocalFile()) return false;
     const auto name = impl_->i18n.t(QStringLiteral("Export Subtitles"));
     try {
@@ -917,7 +1037,21 @@ bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encodi
         const auto result = std::make_shared<Outcome>();
         impl_->job = std::make_shared<AutomationJob>();
         const auto state = impl_->job;
-        struct Step { LuaScript *script; int index; QVariantMap options; Host host; QString name; };
+        const auto effectiveFps = impl_->video.effectiveFramerateSnapshot();
+        const auto providerFps = impl_->video.providerFramerateSnapshot();
+        const QVariantMap tfOpts = builtinOptions.contains(QStringLiteral("transformFramerate"))
+            ? builtinOptions.value(QStringLiteral("transformFramerate")).toMap()
+            : builtinOptions;
+
+        struct Step {
+            int builtinId = 0;
+            LuaScript *script = nullptr;
+            int index = 0;
+            QVariantMap options;
+            Host host;
+            QString name;
+            std::shared_ptr<TransformFramerateState> tfState;
+        };
         std::vector<Step> steps;
         QSet<int> seen;
         for (const auto &value : orderedIds) {
@@ -925,15 +1059,51 @@ bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encodi
             if (seen.contains(id)) continue;
             seen.insert(id);
             if (id == -1) {
-                steps.push_back({nullptr, 0, {}, {}, impl_->i18n.t(QStringLiteral("Fix Styles"))});
+                steps.push_back({-1, nullptr, 0, {}, {}, impl_->i18n.t(QStringLiteral("Fix Styles")), {}});
+                continue;
+            }
+            if (id == -2) {
+                auto tf = std::make_shared<TransformFramerateState>();
+                if (tfOpts.contains(QStringLiteral("inputFps"))) {
+                    double fps = 0.0;
+                    if (!parseFpsValue(tfOpts.value(QStringLiteral("inputFps")), fps)) {
+                        impl_->job.reset();
+                        return reportError(name, impl_->i18n.t(QStringLiteral("Invalid input framerate.")));
+                    }
+                    tf->input = agi::vfr::Framerate(fps);
+                } else {
+                    tf->input = providerFps.IsLoaded() ? providerFps : effectiveFps;
+                }
+                const bool outputVfr = tfOpts.contains(QStringLiteral("outputVfr"))
+                    ? tfOpts.value(QStringLiteral("outputVfr")).toBool()
+                    : effectiveFps.IsVFR();
+                if (outputVfr) {
+                    if (!effectiveFps.IsLoaded()) {
+                        impl_->job.reset();
+                        return reportError(name, impl_->i18n.t(QStringLiteral("No variable framerate timecodes are loaded.")));
+                    }
+                    tf->output = effectiveFps;
+                } else if (tfOpts.contains(QStringLiteral("outputFps"))) {
+                    double fps = 0.0;
+                    if (!parseFpsValue(tfOpts.value(QStringLiteral("outputFps")), fps)) {
+                        impl_->job.reset();
+                        return reportError(name, impl_->i18n.t(QStringLiteral("Invalid output framerate.")));
+                    }
+                    tf->output = agi::vfr::Framerate(fps);
+                } else {
+                    tf->output = tf->input;
+                }
+                if (tfOpts.value(QStringLiteral("reverse"), false).toBool())
+                    std::swap(tf->input, tf->output);
+                steps.push_back({-2, nullptr, 0, {}, {}, impl_->i18n.t(QStringLiteral("Transform Framerate")), std::move(tf)});
                 continue;
             }
             bool found = false;
             for (const auto &entry : impl_->entries) {
                 const auto index = entry.filterIds.indexOf(id);
                 if (index < 0) continue;
-                steps.push_back({entry.script.get(), int(index), impl_->exportOptions.value(id),
-                                 impl_->workerHost(entry.path), entry.script->filters()[index].name});
+                steps.push_back({0, entry.script.get(), int(index), impl_->exportOptions.value(id),
+                                 impl_->workerHost(entry.path), entry.script->filters()[index].name, {}});
                 found = true;
                 break;
             }
@@ -946,11 +1116,15 @@ bool AutomationViewModel::exportSubtitles(const QUrl &url, const QString &encodi
                 for (const auto &step : steps) {
                     if (state->cancelled.load()) return;
                     { std::lock_guard lock(state->mutex); state->task = step.name; }
-                    if (!step.script) {
+                    if (step.builtinId == -1) {
                         QSet<QString> styles;
                         for (const auto &style : subs->GetStyles()) styles.insert(QString::fromStdString(style).toCaseFolded());
                         for (auto &line : subs->Events)
                             if (!styles.contains(QString::fromStdString(line.Style.get()).toCaseFolded())) line.Style = "Default";
+                        continue;
+                    }
+                    if (step.builtinId == -2 && step.tfState) {
+                        step.tfState->apply(*subs);
                         continue;
                     }
                     auto options = step.options;

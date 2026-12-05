@@ -581,6 +581,16 @@ bool TranslationService::load(const QString &code, Catalog &catalog) const {
         addQtLabel("Secondary Color", traditional ? QStringLiteral("次要色彩") : QStringLiteral("次要颜色"));
         addQtLabel("Outline Color", traditional ? QStringLiteral("邊框色彩") : QStringLiteral("边框颜色"));
         addQtLabel("Shadow Color", traditional ? QStringLiteral("陰影色彩") : QStringLiteral("阴影颜色"));
+        addQtLabel("Top", traditional ? QStringLiteral("上邊距") : QStringLiteral("上边距"));
+        addQtLabel("Bottom", traditional ? QStringLiteral("下邊距") : QStringLiteral("下边距"));
+        addQtLabel("Invalid resolution or margin offset.",
+                   traditional ? QStringLiteral("無效的解析度或邊距偏移。") : QStringLiteral("无效的分辨率或边距偏移。"));
+        addQtLabel("Invalid input framerate.",
+                   traditional ? QStringLiteral("無效的輸入影格率。") : QStringLiteral("无效的输入帧率。"));
+        addQtLabel("Invalid output framerate.",
+                   traditional ? QStringLiteral("無效的輸出影格率。") : QStringLiteral("无效的输出帧率。"));
+        addQtLabel("No variable framerate timecodes are loaded.",
+                   traditional ? QStringLiteral("未載入可變影格率時間碼。") : QStringLiteral("未加载可变帧率时间码。"));
     }
     catalog = std::move(next);
     return true;

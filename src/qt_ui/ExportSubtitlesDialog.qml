@@ -13,19 +13,69 @@ Dialog {
     closePolicy: Popup.CloseOnEscape
     title: i18n.t("Export")
     width: Math.max(0, Math.min(620, parent ? parent.width - 32 : 620))
-    height: Math.max(0, Math.min(480, parent ? parent.height - 32 : 480))
+    height: Math.max(0, Math.min(transformFramerateChecked ? 630 : 480, parent ? parent.height - 32 : 480))
     Material.theme: themeVM.darkMode ? Material.Dark : Material.Light
     Material.accent: themeVM.primary
     Material.background: themeVM.surfaceContainer
     Material.foreground: themeVM.onSurface
+    Material.elevation: 0
+
+    background: Rectangle {
+        radius: themeVM.radiusMedium
+        color: themeVM.surfaceContainer
+        border.color: themeVM.outlineVariant
+        border.width: 1
+    }
 
     readonly property var selectedFilter: filterList.currentItem
+    property bool transformFramerateChecked: false
+
+    function validFpsText(text) {
+        const trimmed = String(text).trim()
+        if (!trimmed.length)
+            return false
+        const num = Number(trimmed)
+        return Number.isFinite(num) && num > 0 && num <= 1000
+    }
+
+    function syncBuiltinPanelState() {
+        let tfChecked = false
+        for (let i = 0; i < filterModel.count; ++i) {
+            const row = filterModel.get(i)
+            if (row.filterId === -2 && row.isChecked) {
+                tfChecked = true
+                break
+            }
+        }
+        transformFramerateChecked = tfChecked
+    }
+
+    function resetTransformFramerateDefaults() {
+        const initial = automationVM.transformFramerateInitialInput
+        tfInputFps.text = initial
+        tfOutputFps.text = initial
+        if (automationVM.transformFramerateOutputIsVfr)
+            tfOutputVfr.checked = true
+        else
+            tfOutputCfr.checked = true
+        tfReverse.checked = false
+    }
+
+    function transformFramerateOptions() {
+        return {
+            inputFps: tfInputFps.text.trim(),
+            outputVfr: tfOutputVfr.checked && tfOutputVfr.enabled,
+            outputFps: tfOutputFps.text.trim(),
+            reverse: tfReverse.checked
+        }
+    }
 
     ListModel { id: filterModel }
 
     onAboutToShow: {
         filterModel.clear()
         refreshFilters()
+        resetTransformFramerateDefaults()
         filterList.currentIndex = filterModel.count ? 0 : -1
         const saved = encoding.find(automationVM.exportEncoding, Qt.MatchExactly)
         const utf8 = encoding.find("Unicode (UTF-8)", Qt.MatchExactly)
@@ -75,10 +125,12 @@ Dialog {
         for (let i = 0; i < filterModel.count; ++i) {
             if (filterModel.get(i).filterId === currentId) {
                 filterList.currentIndex = i
+                syncBuiltinPanelState()
                 return
             }
         }
         filterList.currentIndex = Math.min(Math.max(0, previousIndex), filterModel.count - 1)
+        syncBuiltinPanelState()
     }
 
     function moveFilter(direction) {
@@ -94,6 +146,7 @@ Dialog {
     function setAll(checked) {
         for (let i = 0; i < filterModel.count; ++i)
             filterModel.setProperty(i, "isChecked", checked)
+        syncBuiltinPanelState()
     }
 
     function orderedIds() {
@@ -133,7 +186,10 @@ Dialog {
                 highlighted: ListView.isCurrentItem
                 Accessible.name: filterName
                 onClicked: filterList.currentIndex = index
-                Keys.onSpacePressed: filterModel.setProperty(index, "isChecked", !isChecked)
+                Keys.onSpacePressed: {
+                    filterModel.setProperty(index, "isChecked", !isChecked)
+                    dialog.syncBuiltinPanelState()
+                }
                 contentItem: RowLayout {
                     CheckBox {
                         objectName: "exportFilter_" + filterRow.filterId
@@ -142,6 +198,7 @@ Dialog {
                         onToggled: {
                             filterList.currentIndex = filterRow.index
                             filterModel.setProperty(filterRow.index, "isChecked", checked)
+                            dialog.syncBuiltinPanelState()
                         }
                     }
                     Label {
@@ -198,7 +255,7 @@ Dialog {
 
         ScrollView {
             Layout.fillWidth: true
-            Layout.preferredHeight: 80
+            Layout.preferredHeight: dialog.transformFramerateChecked ? 64 : 80
             contentWidth: availableWidth
             clip: true
             TextArea {
@@ -208,6 +265,126 @@ Dialog {
                 text: dialog.selectedFilter ? dialog.selectedFilter.description : ""
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
+            }
+        }
+
+        Rectangle {
+            id: transformFrameratePanel
+            objectName: "transformFrameratePanel"
+            visible: dialog.transformFramerateChecked
+            Layout.fillWidth: true
+            implicitHeight: tfInner.implicitHeight + 20
+            color: themeVM.surfaceContainerLow
+            border.color: themeVM.outlineVariant
+            border.width: 1
+            radius: themeVM.radiusMedium
+
+            ColumnLayout {
+                id: tfInner
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                spacing: 6
+
+                Label {
+                    text: i18n.t("Transform Framerate")
+                    font.bold: true
+                    color: themeVM.onSurface
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 12
+                    rowSpacing: 6
+
+                    Label {
+                        text: i18n.t("Input framerate: ")
+                        color: themeVM.onSurface
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        TextField {
+                            id: tfInputFps
+                            objectName: "tfInputFpsField"
+                            Accessible.name: i18n.t("Input framerate: ")
+                            Layout.preferredWidth: 110
+                            implicitHeight: themeVM.controlHeight
+                            selectByMouse: true
+                            validator: DoubleValidator { bottom: 0.0001; top: 1000.0; decimals: 6; locale: "C" }
+                        }
+
+                        Button {
+                            id: tfFromVideo
+                            objectName: "tfFromVideoButton"
+                            text: i18n.t("From video")
+                            enabled: automationVM.transformFramerateHasVideo
+                            onClicked: tfInputFps.text = automationVM.transformFramerateVideoFpsText
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    Label {
+                        text: i18n.t("Output: ")
+                        color: themeVM.onSurface
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 8
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        RadioButton {
+                            id: tfOutputVfr
+                            objectName: "tfOutputVfrRadio"
+                            text: i18n.t("Variable")
+                            enabled: automationVM.transformFramerateOutputIsVfr
+                            onEnabledChanged: {
+                                if (!enabled && checked)
+                                    tfOutputCfr.checked = true
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            RadioButton {
+                                id: tfOutputCfr
+                                objectName: "tfOutputCfrRadio"
+                                text: i18n.t("Constant: ")
+                                checked: true
+                            }
+
+                            TextField {
+                                id: tfOutputFps
+                                objectName: "tfOutputFpsField"
+                                Accessible.name: i18n.t("Constant: ")
+                                Layout.preferredWidth: 110
+                                implicitHeight: themeVM.controlHeight
+                                selectByMouse: true
+                                enabled: tfOutputCfr.checked
+                                validator: DoubleValidator { bottom: 0.0001; top: 1000.0; decimals: 6; locale: "C" }
+                            }
+
+                            Item { Layout.fillWidth: true }
+                        }
+                    }
+
+                    CheckBox {
+                        id: tfReverse
+                        objectName: "tfReverseCheck"
+                        Layout.columnSpan: 2
+                        text: i18n.t("Reverse transformation")
+                    }
+                }
             }
         }
 
@@ -229,6 +406,9 @@ Dialog {
             objectName: "exportSaveButton"
             text: i18n.t("Export...")
             enabled: !automationVM.busy && encoding.currentIndex >= 0
+                && (!dialog.transformFramerateChecked
+                    || (dialog.validFpsText(tfInputFps.text)
+                        && (tfOutputVfr.checked || dialog.validFpsText(tfOutputFps.text))))
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: target.open()
         }
@@ -250,9 +430,10 @@ Dialog {
         onAccepted: {
             const selectedEncoding = encoding.currentText
             const ids = dialog.orderedIds()
+            const tfOpts = dialog.transformFramerateOptions()
             const output = selectedFile
             dialog.close()
-            automationVM.exportSubtitles(output, selectedEncoding, ids)
+            automationVM.exportSubtitles(output, selectedEncoding, ids, tfOpts)
         }
     }
 }

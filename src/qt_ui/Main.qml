@@ -1331,19 +1331,34 @@ ApplicationWindow {
         objectName: "resolutionMismatchDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(460, mainWindow.width - 32)
+        width: Math.min(520, mainWindow.width - 32)
         modal: true
+        Material.elevation: 0
         title: i18n.t("Resolution mismatch")
         property int scriptWidth: 0
         property int scriptHeight: 0
         property int videoWidth: 0
         property int videoHeight: 0
+        readonly property bool arChanged: {
+            if (scriptWidth <= 0 || scriptHeight <= 0 || videoWidth <= 0 || videoHeight <= 0)
+                return false
+            const sar = scriptWidth / scriptHeight
+            const varRatio = videoWidth / videoHeight
+            return Math.abs(sar - varRatio) / varRatio > 0.01
+        }
         standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: mismatchSetRadio.checked = true
+        onAboutToShow: {
+            const saved = videoVM.lastResolutionMismatchChoice()
+            const choice = Math.max(1, Math.min(saved, arChanged ? 4 : 2))
+            mismatchSetRadio.checked = (choice === 1)
+            mismatchResampleRadio.checked = (choice === 2)
+            mismatchAddBordersRadio.checked = (choice === 3)
+            mismatchRemoveBordersRadio.checked = (choice === 4)
+        }
         contentItem: ColumnLayout {
             spacing: 8
             Label {
-                Layout.fillWidth: true
+                Layout.preferredWidth: Math.min(472, mainWindow.width - 80)
                 wrapMode: Text.Wrap
                 color: themeVM.onSurface
                 text: i18n.t("The resolution of the loaded video and the resolution specified for the subtitles don't match.")
@@ -1359,14 +1374,39 @@ ApplicationWindow {
             RadioButton {
                 id: mismatchResampleRadio
                 objectName: "resolutionMismatchResampleRadio"
-                text: i18n.t("Resample script")
+                text: resolutionMismatchDialog.arChanged
+                    ? i18n.t("Resample script (stretch to new aspect ratio)")
+                    : i18n.t("Resample script")
+            }
+            RadioButton {
+                id: mismatchAddBordersRadio
+                objectName: "resolutionMismatchAddBordersRadio"
+                visible: resolutionMismatchDialog.arChanged
+                text: i18n.t("Resample script (add borders)")
+            }
+            RadioButton {
+                id: mismatchRemoveBordersRadio
+                objectName: "resolutionMismatchRemoveBordersRadio"
+                visible: resolutionMismatchDialog.arChanged
+                text: i18n.t("Resample script (remove borders)")
             }
         }
         onAccepted: {
-            if (mismatchResampleRadio.checked)
-                videoVM.resampleScriptToVideo()
-            else
+            let choice = 1
+            if (resolutionMismatchDialog.arChanged && mismatchRemoveBordersRadio.checked) {
+                choice = 4
+                videoVM.resampleScriptToVideo(2)
+            } else if (resolutionMismatchDialog.arChanged && mismatchAddBordersRadio.checked) {
+                choice = 3
+                videoVM.resampleScriptToVideo(1)
+            } else if (mismatchResampleRadio.checked) {
+                choice = 2
+                videoVM.resampleScriptToVideo(0)
+            } else {
+                choice = 1
                 videoVM.setScriptResolutionToVideo()
+            }
+            videoVM.setLastResolutionMismatchChoice(choice)
         }
     }
 
